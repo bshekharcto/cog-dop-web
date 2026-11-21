@@ -1,0 +1,68 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { filter, map } from 'rxjs';
+import { Bell, ChevronDown, CircleHelp, LogOut, LucideAngularModule, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun, User, X } from 'lucide-angular';
+import { AuthService } from '../core/auth.service';
+import { ThemeService } from '../core/theme.service';
+import { NAV, titleFor } from '../core/nav';
+import { AlertPopupsComponent } from '../shared/alert-popups/alert-popups.component';
+import { LangSwitchComponent } from '../ui/lang-switch.component';
+import { TooltipDirective } from '../ui/tooltip.directive';
+
+@Component({
+  selector: 'app-shell',
+  standalone: true,
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideAngularModule, AlertPopupsComponent, LangSwitchComponent, TooltipDirective],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  templateUrl: './shell.component.html',
+})
+export class ShellComponent {
+  private readonly router = inject(Router);
+  private readonly auth = inject(AuthService);
+  protected readonly theme = inject(ThemeService);
+  protected readonly user = this.auth.user;
+  protected readonly initials = computed(() => {
+    const n = this.user()?.userName?.trim() ?? '';
+    const parts = n.split(/[\s._-]+/).filter(Boolean);
+    return ((parts[0]?.[0] ?? '?') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+  });
+
+  protected readonly nav = NAV;
+  /** On a tablet the menu starts as icons only, so the screen keeps its width. */
+  protected readonly collapsed = signal(typeof window !== 'undefined' && window.innerWidth < 1280);
+  protected readonly drawer = signal(false);
+
+  /** True on a desktop-size screen (the sidebar is then a fixed column, not a phone drawer). */
+  private readonly desktop = signal(typeof matchMedia === 'function' && matchMedia('(min-width: 1024px)').matches);
+  /** Icons only: collapsed AND desktop. On a phone the opened drawer always shows the names. */
+  protected readonly compact = computed(() => this.collapsed() && this.desktop());
+
+  protected readonly menuOpen = signal(false);
+  protected readonly icons = { sun: Sun, moon: Moon, bell: Bell, help: CircleHelp, logout: LogOut, menu: Menu, close: X, collapse: PanelLeftClose, expand: PanelLeftOpen, user: User, chevron: ChevronDown };
+
+  private readonly url = toSignal(
+    this.router.events.pipe(
+      filter((e): e is NavigationEnd => e instanceof NavigationEnd),
+      map(e => e.urlAfterRedirects)
+    ),
+    { initialValue: this.router.url }
+  );
+  protected readonly title = computed(() => titleFor(this.url()));
+  protected readonly isControlRoom = computed(() => (this.url() || '').includes('control-room'));
+
+  constructor() {
+    const mq = typeof matchMedia === 'function' ? matchMedia('(min-width: 1024px)') : null;
+    if (mq) {
+      const on = (e: MediaQueryListEvent) => this.desktop.set(e.matches);
+      mq.addEventListener('change', on);
+      inject(DestroyRef).onDestroy(() => mq.removeEventListener('change', on));
+    }
+    // close the phone drawer after every navigation
+    this.router.events.pipe(filter(e => e instanceof NavigationEnd)).subscribe(() => this.drawer.set(false));
+  }
+
+  protected signOut(): void {
+    this.auth.logout();
+  }
+}

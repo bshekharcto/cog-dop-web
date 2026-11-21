@@ -1,0 +1,111 @@
+@let v = vehicle();
+<header class="flex items-start gap-3 border-b border-line px-4 py-3">
+  <div class="min-w-0 flex-1">
+    <div class="flex flex-wrap items-center gap-2">
+      <h2 class="text-lg font-semibold text-ink">{{ v.regNo }}</h2>
+      <ui-badge [tone]="statusTone[v.status]">{{ statusLabel[v.status] }}</ui-badge>
+    </div>
+    <p class="mt-0.5 truncate text-sm text-ink-muted">{{ v.routeName }} · {{ v.vehicleType }} · {{ v.ownership === 'hired' ? 'Hired' : 'Departmental' }}</p>
+  </div>
+  <button type="button" class="rounded-lg p-1.5 text-ink-muted hover:bg-line-soft hover:text-ink" (click)="closed.emit()" aria-label="Close vehicle details">
+    <lucide-icon [img]="icons.x" class="h-5 w-5"></lucide-icon>
+  </button>
+</header>
+
+<div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4">
+  <dl class="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+    <div><dt class="text-xs text-ink-muted">Last update</dt><dd class="font-medium text-ink">{{ ago(v.lastUpdate) }}</dd></div>
+    <div><dt class="text-xs text-ink-muted">Speed</dt><dd class="font-medium text-ink">{{ v.status === 'offline' ? 'Not reporting' : (v.speedKmph | number: '1.0-0') + ' km/h' }}</dd></div>
+    <div><dt class="text-xs text-ink-muted">Direction</dt><dd class="font-medium text-ink">{{ v.status === 'offline' ? 'Not reporting' : direction(v.heading) }}</dd></div>
+    <div><dt class="text-xs text-ink-muted">Against timetable</dt><dd class="font-medium text-ink">{{ delay(v) }}</dd></div>
+    <div><dt class="text-xs text-ink-muted">Next stop</dt><dd class="font-medium text-ink">{{ v.nextStop || 'None' }}</dd></div>
+    <div><dt class="text-xs text-ink-muted">ETA at next stop</dt><dd class="font-medium text-ink">{{ v.etaMin !== null && v.etaMin !== undefined ? v.etaMin + ' min' : 'Not available' }}</dd></div>
+    <div class="col-span-2"><dt class="text-xs text-ink-muted">Mail load (India Post IT 2.0)</dt><dd class="font-medium text-ink">{{ load(v) }}</dd></div>
+  </dl>
+
+  @if (alerts().length > 0) {
+    <section aria-label="Open alerts" class="space-y-2">
+      <h3 class="text-xs font-semibold uppercase tracking-wide text-ink-muted">Open alerts</h3>
+      @for (a of alerts(); track a.id) {
+        <div class="flex items-center gap-3 rounded-lg border px-3 py-2" [class]="a.severity === 'critical' ? 'border-bad/40 bg-bad-wash' : 'border-warn/40 bg-warn-wash'">
+          <div class="min-w-0 flex-1">
+            <p class="text-sm font-medium text-ink">{{ a.severity === 'critical' ? 'Critical' : 'Warning' }}: {{ alertLabel[a.type] }}</p>
+            <p class="text-xs" [class]="overdue(a) ? 'font-medium text-bad' : 'text-ink-muted'">{{ countdown(a) }}</p>
+          </div>
+          <button type="button" class="btn btn-secondary" [disabled]="busy().has(a.id)" (click)="acknowledge(a)">{{ busy().has(a.id) ? 'Saving' : 'Acknowledge' }}</button>
+        </div>
+      }
+    </section>
+  }
+
+  <section aria-label="Driver" class="space-y-2">
+    <h3 class="text-xs font-semibold uppercase tracking-wide text-ink-muted">Driver</h3>
+    <div class="flex items-center gap-3">
+      <div class="min-w-0 flex-1">
+        <p class="text-sm font-medium text-ink">{{ v.driverName || 'No driver on file' }}</p>
+        <p class="text-xs text-ink-muted">{{ v.driverPhone || 'No phone number on file' }}@if (v.driverLicence) { · Licence {{ v.driverLicence }} }</p>
+        @if (v.contractor) { <p class="text-xs text-ink-muted">Contractor: {{ v.contractor }}</p> }
+      </div>
+      @if (v.driverPhone) {
+        <a class="btn btn-secondary" [href]="'tel:' + v.driverPhone" [attr.aria-label]="'Call ' + v.driverName">
+          <lucide-icon [img]="icons.phone" class="h-4 w-4"></lucide-icon> Call
+        </a>
+      }
+    </div>
+  </section>
+
+  <section aria-label="Current trip" class="space-y-2">
+    <h3 class="text-xs font-semibold uppercase tracking-wide text-ink-muted">Current trip</h3>
+    @let t = trip();
+    @if (t.status === 'loading' && !t.data) {
+      <p class="text-sm text-ink-muted" role="status">Loading the trip</p>
+    }
+    @if (t.status === 'error') {
+      <p class="flex flex-wrap items-center gap-2 text-sm text-bad" role="alert">
+        The trip could not be loaded.
+        <button type="button" class="btn btn-secondary" (click)="retryTrip()">Try again</button>
+      </p>
+    }
+    @if (t.data; as tr) {
+      <p class="text-sm font-medium text-ink">{{ tr.from }} to {{ tr.to }}</p>
+      <app-stop-timeline [trip]="tr" />
+      <a class="btn btn-secondary" [routerLink]="['/trips/replay', tr.id]">Replay this trip</a>
+    } @else if (t.status === 'ready') {
+      <p class="text-sm text-ink-muted">No trip is running for this vehicle now. A trip starts when the vehicle leaves its first stop.</p>
+    }
+  </section>
+
+  <section aria-label="Tracking device" class="space-y-2">
+    <h3 class="text-xs font-semibold uppercase tracking-wide text-ink-muted">Tracking device</h3>
+    <dl class="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+      @for (f of facts(); track f.label) {
+        <div>
+          <dt class="text-xs text-ink-muted">{{ f.label }}</dt>
+          <dd class="font-medium" [class]="f.tone === 'bad' ? 'text-bad' : f.tone === 'warn' ? 'text-warn' : 'text-ink'">{{ f.text }}</dd>
+        </div>
+      }
+    </dl>
+    <button type="button" class="btn btn-ghost" [attr.aria-expanded]="packetOpen()" (click)="packetOpen.set(!packetOpen())">
+      {{ packetOpen() ? 'Hide last packet' : 'Show last packet' }}
+    </button>
+    @if (packetOpen()) {
+      @let p = packet();
+      @if (p.status === 'error') {
+        <p class="text-sm text-bad" role="alert">The packet could not be loaded. Close and open it again.</p>
+      } @else if (!p.data) {
+        <p class="text-sm text-ink-muted" role="status">Loading the packet</p>
+      } @else {
+        <div class="overflow-x-auto rounded-lg border border-line">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-canvas text-ink-muted"><tr><th class="px-2 py-1.5 font-medium">Field</th><th class="px-2 py-1.5 font-medium">Value</th><th class="px-2 py-1.5 font-medium">Meaning</th></tr></thead>
+            <tbody>
+              @for (r of p.data; track r.field) {
+                <tr class="border-t border-line-soft"><td class="px-2 py-1.5 font-mono text-ink-2">{{ r.field }}</td><td class="px-2 py-1.5 text-ink">{{ r.value }}</td><td class="px-2 py-1.5 text-ink-muted">{{ r.meaning }}</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    }
+  </section>
+</div>

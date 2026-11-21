@@ -1,0 +1,133 @@
+<div class="space-y-4">
+  <!-- Summary strip -->
+  <div class="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+    <ui-kpi label="Healthy" [value]="list()?.counts?.ok ?? '-'" hint="Reporting normally" [icon]="icons.ok" tone="good" />
+    <ui-kpi label="Warning" [value]="list()?.counts?.warning ?? '-'" hint="Battery, GPS, signal or firmware" [icon]="icons.warn" tone="warn" />
+    <ui-kpi label="Critical" [value]="list()?.counts?.critical ?? '-'" hint="Offline, power cut or battery" [icon]="icons.bad" tone="bad" />
+    <ui-kpi label="Offline" [value]="offline() ?? '-'" hint="No packet within the offline limit" [icon]="icons.offline" tone="neutral" />
+    <ui-kpi label="Need a ticket" [value]="list()?.counts?.noTicket ?? '-'" hint="Faulty, no vendor ticket yet" [icon]="icons.ticket" tone="brand" />
+  </div>
+
+  <!-- Filters -->
+  <div class="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface p-3 shadow-card">
+    <div class="w-full sm:w-48">
+      <ui-select label="Circle" [options]="circleOptions()" [value]="scope.circle" (valueChange)="setCircle($event)" />
+    </div>
+    <div class="w-full sm:w-56">
+      <ui-select label="Route" [options]="routeOptions()" [value]="routeId()" (valueChange)="setRoute($event)" placeholder="All routes" [clearable]="true" />
+    </div>
+    <div class="min-w-0 flex-1 basis-56">
+      <label class="label" for="dev-search">Search</label>
+      <div class="relative">
+        <lucide-icon [img]="icons.search" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true"></lucide-icon>
+        <input id="dev-search" type="search" class="input w-full !pl-9" placeholder="Vehicle number or device IMEI" [value]="search()" (input)="onSearch($event)" />
+      </div>
+    </div>
+    <div role="group" aria-label="Health status" class="flex flex-wrap gap-1 rounded-lg bg-canvas p-1">
+      @for (l of levels; track l.id) {
+        <button type="button" class="rounded-md px-3 py-1.5 text-sm font-medium transition-colors"
+          [class]="level() === l.id ? 'bg-surface text-ink shadow-card' : 'text-ink-muted hover:text-ink'"
+          [attr.aria-pressed]="level() === l.id" (click)="setLevel(l.id)">{{ l.label }}</button>
+      }
+    </div>
+  </div>
+
+  <ui-card [flush]="true" title="Devices" [subtitle]="list() ? list()!.total + ' match' : ''">
+    @if (state().status === 'error' && !list()) {
+      <ui-empty title="Could not load the devices" text="The device list did not load. Check the connection and try again." [icon]="icons.offline">
+        <button type="button" class="btn btn-primary" (click)="retry()">Try again</button>
+      </ui-empty>
+    } @else if (state().status === 'loading' && !list()) {
+      <div class="space-y-2 p-4" aria-busy="true" aria-label="Loading devices">
+        @for (i of [1, 2, 3, 4, 5, 6]; track i) { <div class="h-11 animate-pulse rounded-lg bg-line-soft"></div> }
+      </div>
+    } @else if (list()) {
+@let l = list()!;
+      @if (state().status === 'error') {
+        <p class="border-b border-line bg-warn-wash px-4 py-2 text-sm text-warn" role="alert">
+          The list could not refresh and may be out of date.
+          <button type="button" class="font-medium underline" (click)="retry()">Try again</button>
+        </p>
+      }
+      @if (l.rows.length === 0) {
+        <ui-empty title="No devices match" [text]="filtered ? 'Change or clear the filters to see more devices.' : 'There are no devices in this circle.'" [icon]="icons.search">
+          @if (filtered) { <button type="button" class="btn btn-secondary" (click)="clearFilters()">Clear filters</button> }
+        </ui-empty>
+      } @else {
+        <div class="overflow-x-auto" [class.opacity-60]="state().status === 'loading'">
+          <table class="w-full min-w-[960px] text-sm">
+            <thead>
+              <tr class="border-b border-line text-left text-xs uppercase tracking-wide text-ink-muted">
+                <th scope="col" class="px-4 py-2.5 font-medium">Vehicle</th>
+                <th scope="col" class="px-3 py-2.5 font-medium">Health and reasons</th>
+                <th scope="col" class="px-3 py-2.5 font-medium">Internal battery</th>
+                <th scope="col" class="px-3 py-2.5 font-medium">Vehicle power</th>
+                <th scope="col" class="px-3 py-2.5 font-medium">Network</th>
+                <th scope="col" class="px-3 py-2.5 font-medium">GPS</th>
+                <th scope="col" class="px-3 py-2.5 font-medium">Last packet</th>
+                <th scope="col" class="px-4 py-2.5 text-right font-medium">Ticket</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (d of l.rows; track d.vehicleId) {
+                <tr class="cursor-pointer border-b border-line-soft align-top hover:bg-canvas" (click)="open(d)">
+                  <td class="px-4 py-3">
+                    <button type="button" class="text-left font-semibold text-ink hover:text-red" (click)="open(d); $event.stopPropagation()">{{ d.regNo }}</button>
+                    <p class="text-xs text-ink-muted">{{ d.routeName }}</p>
+                    <p class="text-xs text-ink-muted">{{ d.circle }}</p>
+                  </td>
+                  <td class="px-3 py-3">
+                    <dop-level [level]="d.level" />
+                    @if (d.issues.length) {
+                      <ul class="mt-1.5 space-y-0.5 text-xs text-ink-2">
+                        @for (i of d.issues; track i.type) {
+                          <li><span class="font-medium" [class]="i.level === 'critical' ? 'text-bad' : 'text-warn'">{{ i.label }}</span>&ngsp;<span class="text-ink-muted">{{ i.detail }}</span></li>
+                        }
+                      </ul>
+                    }
+                  </td>
+                  <td class="px-3 py-3"><dop-meter kind="battery" [value]="d.internalBatteryV" /></td>
+                  <td class="px-3 py-3">
+                    @if (d.powerConnected === undefined) { <span class="text-xs text-ink-muted">{{ notReported }}</span> }
+                    @else {
+                      <p class="text-xs font-medium" [class]="d.powerConnected ? 'text-ink-2' : 'text-bad'">{{ d.powerConnected ? 'Connected' : 'Cut' }}</p>
+                      <p class="text-xs text-ink-muted">{{ volts(d.mainVoltage) }}</p>
+                    }
+                  </td>
+                  <td class="px-3 py-3"><dop-meter kind="signal" [value]="d.gsmSignal" /></td>
+                  <td class="px-3 py-3 text-xs">
+                    @if (d.gpsFix === undefined) { <span class="text-ink-muted">{{ notReported }}</span> }
+                    @else {
+                      <p [class]="d.gpsFix ? 'text-ink-2' : 'font-medium text-warn'">{{ d.gpsFix ? 'Fix' : 'No fix' }}</p>
+                      @if (d.satellites !== undefined) { <p class="text-ink-muted">{{ d.satellites }} satellites</p> }
+                    }
+                  </td>
+                  <td class="whitespace-nowrap px-3 py-3 text-xs text-ink-2">{{ ago(d.lastPacketAt) }}</td>
+                  <td class="px-4 py-3 text-right">
+                    @if (d.ticketCode) {
+                      <button type="button" class="text-sm font-medium text-red hover:underline" (click)="showTicket.emit(d.ticketCode); $event.stopPropagation()">{{ d.ticketCode }}</button>
+                    } @else if (d.canRaiseTicket) {
+                      <button type="button" class="btn btn-secondary !h-8 !px-3 !text-xs" (click)="startRaise(d); $event.stopPropagation()">Raise ticket</button>
+                    } @else {
+                      <span class="text-xs text-ink-muted">None needed</span>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <ui-pager [page]="page()" [pageSize]="size" [total]="l.total" (pageChange)="page.set($event)" />
+      }
+    }
+  </ui-card>
+</div>
+
+<dop-device-drawer [device]="selected()" (closed)="setDrawer(false)" (raise)="startRaise($event)" (showTicket)="showTicket.emit($event)" />
+
+@if (raising(); as d) {
+  <dop-text-dialog title="Raise a vendor ticket" [hint]="'Vehicle ' + d.regNo + '. Say what is wrong and what the vendor should check.'"
+    action="Raise ticket" [busy]="busy()" [(text)]="raiseNote" (submit)="submitRaise()" (cancel)="raising.set(null)">
+    <ui-select label="Fault" [options]="typeOptions" [value]="raiseType()" (valueChange)="raiseType.set($any($event))" />
+  </dop-text-dialog>
+}

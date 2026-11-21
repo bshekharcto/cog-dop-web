@@ -1,0 +1,148 @@
+<div class="space-y-4">
+  <!-- summary -->
+  <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <ui-kpi label="Open alerts" [value]="counts()?.open ?? '–'" [tone]="(counts()?.open ?? 0) > 0 ? 'warn' : 'neutral'" />
+    <ui-kpi label="Critical, open" [value]="counts()?.critical ?? '–'" [tone]="(counts()?.critical ?? 0) > 0 ? 'bad' : 'neutral'" />
+    <ui-kpi label="Overdue to acknowledge" hint="Not acknowledged within 5 minutes" [value]="counts()?.ackLate ?? '–'" [tone]="(counts()?.ackLate ?? 0) > 0 ? 'warn' : 'neutral'" />
+    <ui-kpi label="Acknowledged today" [value]="counts()?.acknowledgedToday ?? '–'" />
+  </div>
+
+  <!-- filters -->
+  <div class="space-y-2.5 rounded-xl border border-line bg-surface p-3 shadow-card">
+    <div class="flex flex-wrap items-center gap-2.5">
+      <div role="group" aria-label="Status" class="inline-flex shrink-0 rounded-lg border border-line bg-canvas p-0.5">
+        @for (s of statusOptions; track s.id) {
+          <button type="button" class="h-9 whitespace-nowrap rounded-md px-3 text-sm font-medium" [attr.aria-pressed]="status() === s.id"
+            [class]="status() === s.id ? 'bg-surface text-ink shadow-card' : 'text-ink-muted hover:text-ink'" (click)="status.set(s.id)">{{ s.label }}</button>
+        }
+      </div>
+      <div role="group" aria-label="Severity" class="inline-flex shrink-0 rounded-lg border border-line bg-canvas p-0.5">
+        @for (s of severityOptions; track s.id) {
+          <button type="button" class="h-9 whitespace-nowrap rounded-md px-3 text-sm font-medium" [attr.aria-pressed]="severity() === s.id"
+            [class]="severity() === s.id ? 'bg-surface text-ink shadow-card' : 'text-ink-muted hover:text-ink'" (click)="severity.set(s.id)">{{ s.label }}</button>
+        }
+      </div>
+      <label class="relative min-w-[13rem] flex-1">
+        <span class="sr-only">Find an alert</span>
+        <lucide-icon [img]="icons.search" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true"></lucide-icon>
+        <input type="search" class="input !pl-9" placeholder="Find by registration, driver or route" [value]="search()" (input)="setSearch($event)" autocomplete="off" />
+      </label>
+    </div>
+    <div [class]="circleOptions().length > 1 ? 'grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3' : 'grid grid-cols-1 gap-2.5 sm:grid-cols-2'">
+      <ui-select label="Alert type" placeholder="All types" [options]="typeOptions" [value]="type()" (valueChange)="type.set($event)" [clearable]="true" />
+      @if (circleOptions().length > 1) {
+        <ui-select label="Circle" placeholder="All circles" [options]="circleOptions()" [value]="circle() === 'all' ? '' : circle()" (valueChange)="setCircle($event)" [clearable]="true" />
+      }
+      <ui-date-range [from]="dateRange().from" [to]="dateRange().to" (rangeChange)="dateRange.set($event)" placeholder="Selective dates..." />
+    </div>
+  </div>
+
+  <!-- pop-up and sound controls -->
+  <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+    <div class="flex items-center gap-2" role="group" aria-label="Which alerts pop up">
+      <span class="font-medium text-ink-2" title="Alerts stay in this list whichever you choose. Critical only is recommended.">Pop-ups</span>
+      <div class="inline-flex rounded-lg border border-line bg-canvas p-0.5">
+        @for (m of popupModes; track m.id) {
+          <button type="button" class="h-8 rounded-md px-3 text-sm font-medium" [attr.aria-pressed]="popupMode() === m.id"
+            [class]="popupMode() === m.id ? 'bg-surface text-ink shadow-card' : 'text-ink-muted hover:text-ink'" (click)="setPopups(m.id)">{{ m.label }}</button>
+        }
+      </div>
+    </div>
+    <button type="button" class="btn btn-secondary !h-8" role="switch" [attr.aria-checked]="soundOn()" title="A short beep when a new critical alert arrives" (click)="toggleSound()">
+      <lucide-icon [img]="soundOn() ? icons.on : icons.off" class="h-4 w-4" aria-hidden="true"></lucide-icon>
+      Sound: {{ soundOn() ? 'On' : 'Off' }}
+    </button>
+  </div>
+
+  <!-- queue -->
+  <section class="overflow-hidden rounded-xl border border-line bg-surface shadow-card" aria-label="Alerts">
+    @if (selectedCount() > 0) {
+      <div class="flex items-center justify-between gap-3 border-b border-line bg-red-wash px-4 py-2 text-sm" role="status">
+        <span class="font-medium text-ink">{{ selectedCount() }} selected</span>
+        <span class="flex gap-2">
+          <button type="button" class="btn btn-ghost" (click)="selected.set(noneSelected)">Clear</button>
+          <button type="button" class="btn btn-primary" (click)="acknowledgeSelected()">Acknowledge selected</button>
+        </span>
+      </div>
+    }
+
+    @if (state().status === 'error' && !state().data) {
+      <ui-empty title="The alerts could not be loaded" [text]="state().error || 'Check the connection and try again.'">
+        <button type="button" class="btn btn-secondary" (click)="reload()">Try again</button>
+      </ui-empty>
+    } @else if (state().status === 'loading' && !state().data) {
+      <div class="space-y-2 p-4" aria-busy="true" aria-label="Loading alerts">
+        @for (i of [1, 2, 3, 4, 5]; track i) { <div class="h-12 animate-pulse rounded-lg bg-line-soft"></div> }
+      </div>
+    } @else if (rows().length === 0) {
+      <ui-empty [icon]="icons.done" title="No alerts here"
+        [text]="filtered() ? 'Nothing matches these filters.' : status() === 'open' ? 'Every alert has been acknowledged. New alerts appear here and as pop-ups.' : 'No alerts in this view yet.'">
+        @if (filtered()) { <button type="button" class="btn btn-secondary" (click)="clearFilters()">Clear filters</button> }
+      </ui-empty>
+    } @else {
+      <div class="ui-scroll overflow-x-auto">
+        <div class="min-w-[1000px]" [class.opacity-60]="state().status === 'loading'">
+          <div class="grid grid-cols-[2.5rem_minmax(14rem,2.2fr)_minmax(9rem,1.3fr)_minmax(9rem,1.2fr)_minmax(9rem,1fr)_minmax(10rem,1.1fr)_minmax(15rem,1.8fr)] items-center gap-3 border-b border-line bg-canvas px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-ink-2">
+            <span>
+              <input type="checkbox" class="h-4 w-4 accent-[#A91D22]" aria-label="Select all open alerts" [checked]="allSelected()" [disabled]="openRows().length === 0" (change)="toggleAll()" />
+            </span>
+            <span>Alert</span><span>Vehicle</span><span>Driver</span><span>Raised</span><span>Status</span><span class="text-right">Actions</span>
+          </div>
+          <cdk-virtual-scroll-viewport [itemSize]="rowH" class="ui-scroll !h-[min(34rem,60vh)]">
+            <div *cdkVirtualFor="let a of rows(); trackBy: trackAlert"
+              class="grid grid-cols-[2.5rem_minmax(14rem,2.2fr)_minmax(9rem,1.3fr)_minmax(9rem,1.2fr)_minmax(9rem,1fr)_minmax(10rem,1.1fr)_minmax(15rem,1.8fr)] items-center gap-3 border-b border-line-soft px-4 text-sm"
+              [class.bg-bad-wash]="isOpen(a) && a.severity === 'critical'" [class.text-ink-muted]="!isOpen(a)" [style.height.px]="rowH">
+              <span>
+                @if (isOpen(a)) {
+                  <input type="checkbox" class="h-4 w-4 accent-[#A91D22]" [attr.aria-label]="'Select ' + label[a.type] + ' of ' + a.regNo" [checked]="selected().has(a.id)" (change)="toggleRow(a)" />
+                }
+              </span>
+              <span class="flex min-w-0 items-center gap-2">
+                <ui-badge [tone]="sevTone(a.severity)" [dot]="false">
+                  <lucide-icon [img]="a.severity === 'critical' ? icons.crit : icons.warn" class="mr-1 inline h-3.5 w-3.5" aria-hidden="true"></lucide-icon>{{ a.severity === 'critical' ? 'Critical' : 'Warning' }}
+                </ui-badge>
+                <span class="truncate font-medium" [class.text-ink]="isOpen(a)">{{ label[a.type] }}</span>
+              </span>
+              <span class="min-w-0">
+                <span class="block truncate font-semibold" [class.text-ink]="isOpen(a)">{{ a.regNo }}</span>
+                <span class="block truncate text-xs text-ink-muted">{{ a.routeName || 'Route not on file' }}</span>
+              </span>
+              <span class="min-w-0">
+                <span class="block truncate">{{ a.driverName || 'Not on file' }}</span>
+                <span class="block truncate text-xs text-ink-muted">{{ a.driverPhone || 'No phone on file' }}</span>
+              </span>
+              <span>
+                <span class="block">{{ a.raisedAt | date: 'dd MMM, HH:mm' }}</span>
+                <span class="block text-xs text-ink-muted">{{ ago(a) }}</span>
+              </span>
+              <span>
+                @if (isOpen(a)) {
+                  <ui-badge [tone]="overdue(a) ? 'bad' : 'warn'">{{ countdown(a) }}</ui-badge>
+                } @else {
+                  <ui-badge tone="good">Acknowledged</ui-badge>
+                  <span class="mt-0.5 block text-xs text-ink-muted">{{ a.acknowledgedAt | date: 'dd MMM, HH:mm' }}</span>
+                }
+              </span>
+              <span class="flex items-center justify-end gap-1.5">
+                @if (isOpen(a)) {
+                  <button type="button" class="btn btn-primary !h-8 !px-3" [disabled]="busy().has(a.id)" (click)="acknowledge(a)">{{ busy().has(a.id) ? 'Saving' : 'Acknowledge' }}</button>
+                }
+                <a class="btn btn-secondary !h-8 !px-2.5" routerLink="/control-room" [queryParams]="{ vehicle: a.vehicleId }" [attr.aria-label]="'View ' + a.regNo + ' on the map'" title="View vehicle on the map">
+                  <lucide-icon [img]="icons.map" class="h-4 w-4" aria-hidden="true"></lucide-icon>
+                </a>
+                <a class="btn btn-secondary !h-8 !px-2.5" routerLink="/alerts/register" [queryParams]="{ alert: a.id, vehicle: a.regNo }" [attr.aria-label]="'Open an incident for ' + a.regNo" title="Open an incident">
+                  <lucide-icon [img]="icons.incident" class="h-4 w-4" aria-hidden="true"></lucide-icon>
+                </a>
+              </span>
+            </div>
+          </cdk-virtual-scroll-viewport>
+        </div>
+      </div>
+      <p class="border-t border-line px-4 py-2 text-xs text-ink-muted">
+        @if (total() > rows().length) { Showing the first {{ rows().length }} of {{ total() }}. Narrow the filters to see the rest. }
+        @else { {{ rows().length }} alert{{ rows().length === 1 ? '' : 's' }}. }
+        SOS, power cut, tamper and harsh driving come from the device; the other alerts are worked out from positions and the timetable.
+      </p>
+    }
+  </section>
+</div>

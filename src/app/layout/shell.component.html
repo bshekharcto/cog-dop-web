@@ -1,0 +1,154 @@
+<div class="min-h-screen bg-canvas">
+  <!-- Phone drawer backdrop -->
+  @if (drawer()) {
+    <div class="fixed inset-0 z-30 bg-black/40 lg:hidden" (click)="drawer.set(false)" aria-hidden="true"></div>
+  }
+
+  <!-- Sidebar -->
+  <aside
+    class="fixed inset-y-0 left-0 z-40 flex flex-col bg-red-deep text-white transition-[width,transform] duration-200"
+    [class.lg:w-[72px]]="compact()"
+    [class.w-64]="true"
+    [class.-translate-x-full]="!drawer()"
+    [class.lg:translate-x-0]="true"
+    aria-label="Main navigation">
+    <div class="flex h-16 shrink-0 items-center gap-3 px-4" [class.lg:justify-center]="compact()">
+      <div class="flex h-10 shrink-0 items-center justify-center rounded-md bg-white" [class.px-1.5]="!compact()" [class.lg:w-12]="compact()">
+        <img src="brand/india-post-logo.png" alt="India Post" class="w-auto" [class.h-8]="!compact()" [class.lg:h-6]="compact()" />
+      </div>
+      @if (!compact()) {
+        <div class="min-w-0 leading-tight">
+          <p class="truncate font-deva text-lg font-semibold" lang="hi">भारतीय डाक</p>
+          <p class="truncate text-xs text-white/70">Vehicle tracking</p>
+        </div>
+      }
+      <button type="button" class="ml-auto rounded-md p-1.5 text-white/80 hover:bg-white/10 lg:hidden" (click)="drawer.set(false)" aria-label="Close menu">
+        <lucide-icon [img]="icons.close" class="h-5 w-5"></lucide-icon>
+      </button>
+    </div>
+
+    <nav class="flex-1 overflow-y-auto px-3 pb-4">
+      @for (group of nav; track $index) {
+        <div class="mt-4 first:mt-2">
+          @if (group.title && !compact()) {
+            <p class="px-3 pb-1.5 text-xs font-medium text-white/60">{{ group.title }}</p>
+          } @else if (group.title) {
+            <div class="mx-3 mb-2 border-t border-white/15"></div>
+          }
+          <ul class="space-y-0.5">
+            @for (item of group.items; track item.path) {
+              <li>
+                <a [routerLink]="'/' + item.path" routerLinkActive="is-active" [uiTooltip]="item.label" [uiTooltipDisabled]="!compact()" [attr.aria-label]="compact() ? item.label : null"
+                  class="nav-link group relative flex h-10 items-center gap-3 rounded-md px-3 text-sm font-medium text-white/85 transition-colors hover:bg-white/10 hover:text-white">
+                  <lucide-icon [img]="item.icon" class="h-[18px] w-[18px] shrink-0"></lucide-icon>
+                  @if (!compact()) { <span class="truncate">{{ item.label }}</span> }
+                </a>
+              </li>
+            }
+          </ul>
+        </div>
+      }
+    </nav>
+
+    <div class="mx-3 mb-2">
+      @if (!compact()) {
+        <div class="flex items-center justify-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 transition-colors hover:bg-white/10">
+          <img src="brand/cognecto-mark.svg" alt="Cognecto" class="h-5 w-5 shrink-0" />
+          <div class="flex items-baseline gap-1">
+            <span class="text-[10px] font-medium text-white/50">Powered by</span>
+            <span class="text-xs font-bold tracking-wide text-white">Cognecto</span>
+          </div>
+        </div>
+      } @else {
+        <img src="brand/cognecto-mark.svg" alt="Powered by Cognecto" uiTooltip="Powered by Cognecto" class="mx-auto h-8 w-8 transition-transform hover:scale-105" />
+      }
+    </div>
+
+    <button type="button" (click)="collapsed.set(!collapsed())"
+      class="mx-3 mb-3 hidden h-10 items-center gap-3 rounded-md px-3 text-sm text-white/75 hover:bg-white/10 hover:text-white lg:flex"
+      [attr.aria-label]="compact() ? 'Expand menu' : 'Collapse menu'"
+      uiTooltip="Expand menu" [uiTooltipDisabled]="!compact()">
+      <lucide-icon [img]="compact() ? icons.expand : icons.collapse" class="h-[18px] w-[18px] shrink-0"></lucide-icon>
+      @if (!compact()) { <span>Collapse</span> }
+    </button>
+  </aside>
+
+  <!-- Main column -->
+  <div class="transition-[padding] duration-200" [class.lg:pl-64]="!compact()" [class.lg:pl-[72px]]="compact()">
+    <header class="sticky top-0 z-20 border-b-2 border-gold bg-surface">
+      <div class="flex h-16 items-center gap-3 px-4 sm:px-6">
+        <button type="button" class="rounded-md p-2 text-ink-2 hover:bg-line-soft lg:hidden" (click)="drawer.set(true)" aria-label="Open menu">
+          <lucide-icon [img]="icons.menu" class="h-5 w-5"></lucide-icon>
+        </button>
+
+        <h1 class="truncate text-lg font-semibold text-ink">{{ title() }}</h1>
+
+        <div class="ml-auto flex items-center gap-1.5">
+          <ui-lang-switch class="mr-1 hidden sm:block" />
+          <button type="button" (click)="theme.toggle()"
+            class="flex h-10 w-10 items-center justify-center rounded-md text-ink-2 hover:bg-line-soft"
+            [attr.aria-label]="theme.isDark() ? 'Switch to light mode' : 'Switch to dark mode'"
+            [title]="theme.isDark() ? 'Light mode' : 'Dark mode'">
+            <lucide-icon [img]="theme.isDark() ? icons.sun : icons.moon" class="h-5 w-5"></lucide-icon>
+          </button>
+          <a routerLink="/alerts" class="flex h-10 w-10 items-center justify-center rounded-md text-ink-2 hover:bg-line-soft" aria-label="Alerts">
+            <lucide-icon [img]="icons.bell" class="h-5 w-5"></lucide-icon>
+          </a>
+
+          @if (user(); as u) {
+            <!-- Avatar dropdown -->
+            <div class="relative ml-1 border-l border-line pl-3">
+              <button
+                type="button"
+                (click)="menuOpen.set(!menuOpen())"
+                class="flex h-9 w-9 items-center justify-center rounded-full bg-red-wash text-sm font-semibold text-red ring-offset-1 transition-all hover:ring-2 hover:ring-red/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red/40"
+                [title]="u.userName"
+                [attr.aria-expanded]="menuOpen()"
+                aria-haspopup="true">
+                {{ initials() }}
+              </button>
+
+              @if (menuOpen()) {
+                <!-- Click-outside backdrop -->
+                <div class="fixed inset-0 z-40" (click)="menuOpen.set(false)" aria-hidden="true"></div>
+
+                <!-- Dropdown panel -->
+                <div class="absolute right-0 top-full z-50 mt-2 w-60 overflow-hidden rounded-xl border border-line bg-surface shadow-pop" role="menu">
+
+                  <!-- User info header -->
+                  <div class="flex items-center gap-3 px-4 py-3.5 border-b border-line">
+                    <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-wash text-sm font-bold text-red">{{ initials() }}</span>
+                    <div class="min-w-0">
+                      <p class="truncate text-sm font-semibold text-ink">{{ u.userName }}</p>
+                      <p class="truncate text-xs text-ink-muted capitalize">{{ u.roles[0] || 'Admin' }}</p>
+                    </div>
+                  </div>
+
+                  <div class="py-1">
+                    <a routerLink="/help" (click)="menuOpen.set(false)" role="menuitem"
+                      class="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-ink hover:bg-line-soft transition-colors">
+                      <lucide-icon [img]="icons.help" class="h-4 w-4 shrink-0 text-ink-2"></lucide-icon>
+                      Help
+                    </a>
+                    <div class="my-1 border-t border-line-soft"></div>
+                    <button type="button" (click)="signOut()" role="menuitem"
+                      class="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-semibold text-bad hover:bg-bad-wash/20 transition-colors">
+                      <lucide-icon [img]="icons.logout" class="h-4 w-4 shrink-0"></lucide-icon>
+                      Log out
+                    </button>
+                  </div>
+                </div>
+              }
+            </div>
+          }
+        </div>
+      </div>
+    </header>
+
+    <app-alert-popups />
+
+    <main [class]="isControlRoom() ? 'p-2 sm:p-2.5' : 'p-4 sm:p-6'">
+      <router-outlet />
+    </main>
+  </div>
+</div>

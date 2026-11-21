@@ -1,0 +1,251 @@
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, HostListener, inject, NgZone, signal, viewChild } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { Bell, Layers, List, LucideAngularModule, Maximize, Minimize, Minus, Plus, Search, TriangleAlert, X } from 'lucide-angular';
+import { BehaviorSubject, catchError, EMPTY, map, of, switchMap, tap } from 'rxjs';
+import { DopFeed } from '../../data/dop-feed';
+import { agoText } from '../../data/dop-format';
+import { DopScopeService } from '../../data/dop-scope.service';
+import { DopAlert, DopRoute, DopVehicle, FleetState, STATUS_LABEL, VehicleStatus } from '../../data/dop.models';
+import { VehicleDetailComponent } from '../../shared/vehicle-detail/vehicle-detail.component';
+import { EmptyStateComponent, Opt, SelectComponent } from '../../ui';
+import { AlertLevel, FleetMapComponent } from './fleet-map.component';
+import { STATUS_DOT, VehicleListComponent } from './vehicle-list.component';
+
+type StatusFilter = VehicleStatus | 'all';
+
+const STATUSES: VehicleStatus[] = ['running', 'idle', 'halted', 'offline'];
+/** What needs a person first: silent devices, then stopped vehicles. */
+const ATTENTION: Record<VehicleStatus, number> = { offline: 0, halted: 1, idle: 2, running: 3 };
+const alertRank = (l: AlertLevel | undefined): number => (l === 'critical' ? 0 : l === 'warning' ? 1 : 2);
+
+function readFlag(key: string, fallback: boolean): boolean {
+  try {
+    const v = localStorage.getItem(key);
+    return v === null ? fallback : v === '1';
+  } catch {
+    return fallback;
+  }
+}
+function saveFlag(key: string, on: boolean): void {
+  try {
+    localStorage.setItem(key, on ? '1' : '0');
+  } catch {
+    /* not remembered in this browser */
+  }
+}
+
+/**
+ * Control room (tender 2.5 A.1, A.2): the whole fleet on one map, with counts, filters and a list
+ * to find a vehicle. Everything comes from the one shared fleet picture (fleet$); filters work on
+ * that small object in the browser. The selected vehicle lives in the address (?vehicle=ID).
+ */
+@Component({
+  selector: 'app-control-room',
+  standalone: true,
+  host: { class: 'block w-full h-full min-h-0 flex-1 flex flex-col' },
+  imports: [RouterLink, LucideAngularModule, SelectComponent, EmptyStateComponent, FleetMapComponent, VehicleListComponent, VehicleDetailComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  templateUrl: './control-room.page.html',
+})
+export class ControlRoomPage {
+  protected readonly feed = inject(DopFeed);
+  protected readonly scope = inject(DopScopeService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly zone = inject(NgZone);
+
+  protected readonly fleetMap = viewChild<FleetMapComponent>('fleetMap');
+  protected readonly mapType = signal<'hybrid' | 'roadmap'>('hybrid');
+
+  protected readonly icons = { bell: Bell, layers: Layers, list: List, fit: Maximize, search: Search, warn: TriangleAlert, x: X, fullscreen: Maximize, exitFullscreen: Minimize, plus: Plus, minus: Minus };
+  protected readonly statuses = STATUSES;
+  protected readonly statusLabel = STATUS_LABEL;
+  protected readonly dot = STATUS_DOT;
+
+  // ---- data ----------------------------------------------------------------------------------
+  private readonly retry$ = new BehaviorSubject<void>(undefined);
+  protected readonly fleet = signal<FleetState | null>(null);
+  protected readonly failed = signal(false);
+
+  protected readonly circle = toSignal(this.scope.circle$, { initialValue: this.scope.circle });
+  protected readonly circleOptions = computed<Opt[]>(() => [{ value: 'all', label: 'All circles' }, ...this.scope.circles.map(c => ({ value: c, label: c }))]);
+
+  /** Routes for the route filter and the route / stop layers; a failure only means those draw nothing. */
+  protected readonly routes = toSignal(
+    this.scope.circle$.pipe(switchMap(() => this.feed.routes().pipe(catchError(() => of([] as DopRoute[]))))),
+    { initialValue: [] as DopRoute[] }
+  );
+  protected readonly routeOptions = computed<Opt[]>(() => this.routes().map(r => ({ value: r.id, label: r.name, hint: r.circle })));
+
+  /** Server clock, ticking every second (outside the zone) for "updated N s ago". */
+  private readonly clock = signal(this.feed.now());
+  protected readonly ageText = computed(() => {
+    const f = this.fleet();
+    return f ? agoText(f.serverTime, this.clock()) : '';
+  });
+  protected readonly stale = computed(() => {
+    const f = this.fleet();
+    return !!f && this.clock() - f.serverTime > this.feed.pollSeconds * 2000 + 5000;
+  });
+
+  // ---- filters -------------------------------------------------------------------------------
+  protected readonly status = signal<StatusFilter>('all');
+  protected readonly routeId = signal('');
+  protected readonly query = signal('');
+  protected readonly alertsOnly = signal(false);
+  private readonly fitN = signal(0);
+  private readonly acked = signal<ReadonlySet<string>>(new Set());
+
+  // ---- layers and panels (remembered per browser) --------------------------------------------
+  protected readonly isFullscreen = signal(false);
+  protected readonly showVehicles = signal(true);
+  protected readonly showRoutes = signal(readFlag('dop.cr.routes', true));
+  protected readonly showStops = signal(readFlag('dop.cr.stops', false));
+  protected readonly layersOpen = signal(false);
+  protected readonly narrow = signal(window.innerWidth < 1024);
+  protected readonly listOpen = signal(window.innerWidth < 1024 ? false : readFlag('dop.cr.list', true));
+
+  protected readonly selectedId = toSignal(this.route.queryParamMap.pipe(map(p => p.get('vehicle'))), { initialValue: null });
+
+  /** Open alerts of the picture, minus the ones acknowledged here (the next poll catches up). */
+  private readonly openAlerts = computed<DopAlert[]>(() => (this.fleet()?.alerts.unacknowledged ?? []).filter(a => !this.acked().has(a.id)));
+  protected readonly levels = computed(() => {
+    const m = new Map<string, AlertLevel>();
+    for (const a of this.openAlerts()) if (m.get(a.vehicleId) !== 'critical') m.set(a.vehicleId, a.severity);
+    return m;
+  });
+  protected readonly alertCounts = computed(() => {
+    const f = this.fleet();
+    if (!f) return { open: 0, critical: 0 };
+    const all = f.alerts.unacknowledged;
+    const hidden = all.length - this.openAlerts().length;
+    const ackedCritical = all.filter(a => this.acked().has(a.id) && a.severity === 'critical').length;
+    return { open: Math.max(0, f.alerts.open - hidden), critical: Math.max(0, f.alerts.critical - ackedCritical) };
+  });
+  protected readonly alertVehicles = computed(() => this.levels().size);
+
+  /** The vehicles that pass the filters, most urgent first. The map draws all of them, the list scrolls through them. */
+  protected readonly filtered = computed<DopVehicle[]>(() => {
+    const f = this.fleet();
+    if (!f) return [];
+    const st = this.status();
+    const rid = this.routeId();
+    const q = this.query().trim().toLowerCase();
+    const only = this.alertsOnly();
+    const lv = this.levels();
+    return f.vehicles
+      .filter(v => (st === 'all' || v.status === st) && (!rid || v.routeId === rid) && (!only || lv.has(v.id)) && (!q || `${v.regNo} ${v.routeName} ${v.driverName}`.toLowerCase().includes(q)))
+      .sort((a, b) => alertRank(lv.get(a.id)) - alertRank(lv.get(b.id)) || ATTENTION[a.status] - ATTENTION[b.status] || a.regNo.localeCompare(b.regNo));
+  });
+
+  protected readonly selected = computed<DopVehicle | null>(() => {
+    const id = this.selectedId();
+    return id ? (this.fleet()?.vehicles.find(v => v.id === id) ?? null) : null;
+  });
+  protected readonly selectedAlerts = computed(() => this.openAlerts().filter(a => a.vehicleId === this.selectedId()));
+  protected readonly focusRouteId = computed(() => this.routeId() || this.selected()?.routeId || null);
+  protected readonly isFocusedView = computed(() => this.circle() !== 'all' || !!this.routeId() || !!this.selectedId());
+  protected readonly fitKey = computed(() => `${this.status()}|${this.routeId()}|${this.query().trim()}|${this.alertsOnly()}|${this.fitN()}|${this.circle()}`);
+  protected readonly filtering = computed(() => this.status() !== 'all' || !!this.routeId() || !!this.query() || this.alertsOnly());
+
+  constructor() {
+    this.retry$
+      .pipe(
+        tap(() => this.failed.set(false)),
+        switchMap(() =>
+          this.feed.fleet$.pipe(
+            tap(f => {
+              this.fleet.set(f);
+              this.failed.set(false);
+            }),
+            catchError(() => {
+              this.failed.set(true);
+              return EMPTY;
+            })
+          )
+        ),
+        takeUntilDestroyed()
+      )
+      .subscribe();
+
+    let timer: ReturnType<typeof setInterval> | undefined;
+    this.zone.runOutsideAngular(() => {
+      timer = setInterval(() => this.clock.set(this.feed.now()), 1000);
+    });
+    inject(DestroyRef).onDestroy(() => clearInterval(timer));
+  }
+
+  @HostListener('window:resize')
+  protected onResize(): void {
+    const n = window.innerWidth < 1024;
+    if (n === this.narrow()) return;
+    this.narrow.set(n);
+    this.listOpen.set(n ? false : readFlag('dop.cr.list', true));
+  }
+
+  @HostListener('document:keydown.escape')
+  protected onEscape(): void {
+    if (this.selectedId()) this.select(null);
+  }
+
+  protected reload(): void {
+    this.retry$.next();
+  }
+
+  protected toggleFullscreen(): void {
+    this.isFullscreen.set(!this.isFullscreen());
+  }
+
+  protected setStatus(s: VehicleStatus | 'all'): void {
+    this.status.set(this.status() === s ? 'all' : s);
+  }
+
+  protected onQuery(e: Event): void {
+    this.query.set((e.target as HTMLInputElement).value);
+  }
+
+  protected clearFilters(): void {
+    this.status.set('all');
+    this.routeId.set('');
+    this.query.set('');
+    this.alertsOnly.set(false);
+  }
+
+  /** The address holds the selection, so a reload or a shared link keeps it. */
+  protected select(id: string | null): void {
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { vehicle: id }, queryParamsHandling: 'merge', replaceUrl: true });
+    if (id && this.narrow()) this.listOpen.set(false);
+  }
+
+  protected fitAll(): void {
+    if (this.selectedId()) this.select(null);
+    this.fitN.update(n => n + 1);
+  }
+
+  /** From a vehicle back to the list of all vehicles. */
+  protected backToList(): void {
+    this.select(null);
+    this.listOpen.set(true);
+    this.fitAll();
+  }
+
+  protected toggleList(): void {
+    this.listOpen.update(o => !o);
+    if (!this.narrow()) saveFlag('dop.cr.list', this.listOpen());
+  }
+
+  protected toggleRoutes(): void {
+    this.showRoutes.update(o => !o);
+    saveFlag('dop.cr.routes', this.showRoutes());
+  }
+
+  protected toggleStops(): void {
+    this.showStops.update(o => !o);
+    saveFlag('dop.cr.stops', this.showStops());
+  }
+
+  protected onAcknowledged(id: string): void {
+    this.acked.update(s => new Set(s).add(id));
+  }
+}

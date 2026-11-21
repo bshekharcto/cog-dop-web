@@ -1,0 +1,214 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer components {
+  .btn {
+    @apply inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary { @apply bg-red text-white shadow-card hover:bg-red-deep; }
+  .btn-secondary { @apply border border-line-strong bg-surface text-ink hover:bg-line-soft; }
+  .btn-ghost { @apply text-ink-2 hover:bg-line-soft; }
+  .btn-danger { @apply bg-bad text-white hover:opacity-90; }
+  .input {
+    @apply h-10 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-muted/70 hover:border-ink-muted focus:border-red focus:outline-none focus:ring-2 focus:ring-red/25;
+  }
+  .label { @apply mb-1.5 block text-sm font-medium text-ink-2; }
+  .page { @apply mx-auto w-full max-w-[1600px] space-y-5; }
+  .th-muted { @apply text-xs font-medium text-ink-muted; }
+}
+
+// India Post design tokens. Brand colours come from the India Post logo (red field, gold curves).
+// Status colours are kept apart from the brand red: an error is always crimson with an icon and a word.
+:root {
+  // channel form of each colour, so Tailwind can apply opacity (bg-ink/40)
+  --ip-red-rgb: 169 29 34;
+  --ip-red-deep-rgb: 110 16 21;
+  --ip-red-wash-rgb: 251 236 235;
+  --ip-gold-rgb: 242 183 5;
+  --ip-gold-wash-rgb: 255 246 214;
+  --ip-gold-ink-rgb: 122 90 0;
+  --ink-rgb: 28 31 38;
+  --ink-2-rgb: 61 68 82;
+  --ink-muted-rgb: 93 102 118;
+  --line-rgb: 225 228 234;
+  --line-strong-rgb: 170 177 189;
+  --line-soft-rgb: 238 240 244;
+  --canvas-rgb: 244 245 247;
+  --surface-rgb: 255 255 255;
+  --good-rgb: 23 116 74;
+  --good-wash-rgb: 232 245 238;
+  --warn-rgb: 163 82 0;
+  --warn-wash-rgb: 255 241 219;
+  --bad-rgb: 196 22 42;
+  --bad-wash-rgb: 253 232 234;
+  --info-rgb: 29 87 168;
+  --info-wash-rgb: 232 240 251;
+
+  --ip-red: #a91d22;
+  --ip-red-deep: #6e1015;
+  --ip-red-wash: #fbeceb;
+  --ip-gold: #f2b705;
+  --ip-gold-wash: #fff6d6;
+  --ip-gold-ink: #7a5a00;
+
+  --ink: #1c1f26;
+  --ink-2: #3d4452;
+  --ink-muted: #5d6676; // 5.6:1 on white
+  --line: #e1e4ea;
+  --line-soft: #eef0f4;
+  --line-strong: #aab1bd; // borders of inputs and buttons
+  --canvas: #f4f5f7;
+  --surface: #ffffff;
+
+  --good: #17744a;
+  --good-wash: #e8f5ee;
+  --warn: #a35200;
+  --warn-wash: #fff1db;
+  --bad: #c4162a;
+  --bad-wash: #fde8ea;
+  --info: #1d57a8;
+  --info-wash: #e8f0fb;
+
+  --focus: #1d57a8;
+  color-scheme: light;
+}
+
+// Dark mode: the same names with night values (switched by data-theme on <html>, see core/theme.service.ts)
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --ip-red: #d93a40;
+  --ip-red-rgb: 217 58 64;
+  --ip-red-deep: #2a0b0e;
+  --ip-red-deep-rgb: 42 11 14;
+  --ip-red-wash: #3a1b1f;
+  --ip-red-wash-rgb: 58 27 31;
+  --ip-gold: #f2b705;
+  --ip-gold-rgb: 242 183 5;
+  --ip-gold-wash: #3a2f0a;
+  --ip-gold-wash-rgb: 58 47 10;
+  --ip-gold-ink: #f3cf5c;
+  --ip-gold-ink-rgb: 243 207 92;
+  --ink: #e8ebf0;
+  --ink-rgb: 232 235 240;
+  --ink-2: #c5cbd6;
+  --ink-2-rgb: 197 203 214;
+  --ink-muted: #9aa3b2;
+  --ink-muted-rgb: 154 163 178;
+  --line: #2b323d;
+  --line-rgb: 43 50 61;
+  --line-soft: #222831;
+  --line-soft-rgb: 34 40 49;
+  --line-strong: #4b5565;
+  --line-strong-rgb: 75 85 101;
+  --canvas: #0e1116;
+  --canvas-rgb: 14 17 22;
+  --surface: #171b22;
+  --surface-rgb: 23 27 34;
+  --good: #4cc38a;
+  --good-rgb: 76 195 138;
+  --good-wash: #11301f;
+  --good-wash-rgb: 17 48 31;
+  --warn: #f0a24b;
+  --warn-rgb: 240 162 75;
+  --warn-wash: #3a2a0c;
+  --warn-wash-rgb: 58 42 12;
+  --bad: #ff6b78;
+  --bad-rgb: 255 107 120;
+  --bad-wash: #3f1519;
+  --bad-wash-rgb: 63 21 25;
+  --info: #6aa6f2;
+  --info-rgb: 106 166 242;
+  --info-wash: #14283f;
+  --info-wash-rgb: 20 40 63;
+  --focus: #7db2f5;
+}
+
+// brand red as text needs a lighter red on a dark page
+:root[data-theme='dark'] .text-red,
+:root[data-theme='dark'] .hover\:text-red:hover {
+  color: #ff8a8f;
+}
+
+html {
+  font-size: 16px;
+}
+
+// icons follow the size classes of their host (h-4 w-4 ...) instead of the default 24px
+lucide-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+// lucide-angular copies the host classes onto the svg too; undo layout classes there so they apply once
+lucide-icon > svg {
+  width: 100%;
+  height: 100%;
+  margin: 0 !important;
+  position: static !important;
+  inset: auto !important;
+  transform: none !important;
+}
+
+// thin scrollbar for lists inside panels
+.ui-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.ui-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.ui-scroll::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+// the virtual-scroll wrapper must not grow with its rows (it caused a horizontal scrollbar)
+cdk-virtual-scroll-viewport .cdk-virtual-scroll-content-wrapper {
+  width: 100%;
+}
+
+// a routed page is a custom element (inline by default); make it a block so spacing and widths work
+router-outlet + * {
+  display: block;
+}
+
+body {
+  margin: 0;
+  font-family: 'IBM Plex Sans', 'IBM Plex Sans Devanagari', system-ui, 'Segoe UI', sans-serif;
+  color: var(--ink);
+  background: var(--canvas);
+  font-feature-settings: 'tnum' 1; // aligned digits in tables and counters
+  -webkit-font-smoothing: antialiased;
+}
+
+// sidebar: the open screen gets a lighter field and a gold bar on its left edge
+.nav-link.is-active {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.nav-link.is-active::before {
+  content: '';
+  position: absolute;
+  left: -12px;
+  top: 8px;
+  bottom: 8px;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--ip-gold);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

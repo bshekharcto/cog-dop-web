@@ -1,0 +1,112 @@
+@let c = counts();
+<div class="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+  <ui-kpi label="Active incidents" [value]="c?.active ?? '–'" [icon]="icons.active" [tone]="c && c.active > 0 ? 'info' : 'neutral'" />
+  <ui-kpi label="Escalated" [value]="c?.escalated ?? '–'" hint="Floor manager or above" [icon]="icons.escalated" [tone]="c && c.escalated > 0 ? 'warn' : 'neutral'" />
+  <ui-kpi [label]="'Not acknowledged in ' + ackMin + ' min'" [value]="c?.ackLate ?? '–'" [icon]="icons.ackLate" [tone]="c && c.ackLate > 0 ? 'bad' : 'neutral'" />
+  <ui-kpi label="Past solving time" [value]="c?.pastDeadline ?? '–'" [icon]="icons.past" [tone]="c && c.pastDeadline > 0 ? 'bad' : 'neutral'" />
+  <ui-kpi label="Resolved today" [value]="c?.resolvedToday ?? '–'" [hint]="avgText()" [icon]="icons.done" [tone]="'good'" />
+</div>
+
+<section class="mt-5 rounded-xl border border-line bg-surface shadow-card" aria-label="Incident register">
+  <div class="flex flex-wrap items-center gap-2.5 border-b border-line-soft p-3.5">
+    <inc-segmented label="Status" [items]="statusItems" [value]="tab()" (valueChange)="tab.set($event); page.set(1)" />
+    <div class="w-44">
+      <ui-select [options]="typeOptions" [value]="type()" (valueChange)="type.set($event); page.set(1)" label="Incident type" />
+    </div>
+    <label class="flex h-10 shrink-0 items-center gap-2 whitespace-nowrap text-sm text-ink-2">
+      <input type="checkbox" [checked]="escalatedOnly()" (change)="escalatedOnly.set(!escalatedOnly()); page.set(1)" />
+      Escalated only
+    </label>
+    <div class="relative min-w-[12rem] flex-1">
+      <label class="sr-only" for="inc-search">Search incidents</label>
+      <lucide-icon [img]="icons.search" class="pointer-events-none absolute left-3 top-3 h-4 w-4 text-ink-muted" aria-hidden="true"></lucide-icon>
+      <input id="inc-search" class="input !pl-9" type="search" placeholder="Search code, vehicle, route or driver" [ngModel]="search()" (ngModelChange)="onSearch($event)" />
+    </div>
+    <div class="ml-auto flex shrink-0 items-center gap-2">
+      <button type="button" class="btn btn-secondary" (click)="refresh()" aria-label="Refresh the register">
+        <lucide-icon [img]="icons.refresh" class="h-4 w-4" aria-hidden="true"></lucide-icon>
+      </button>
+      <button type="button" class="btn btn-primary" (click)="formOpen.set(true)">
+        <lucide-icon [img]="icons.plus" class="h-4 w-4" aria-hidden="true"></lucide-icon> Log incident
+      </button>
+    </div>
+  </div>
+
+  <inc-state [status]="state().status" [hasData]="!!state().data" [error]="state().error" title="The incident register could not be loaded" [rowCount]="8" (retry)="refresh()">
+    @if (rows().length === 0) {
+      <ui-empty title="No incidents match" text="Change the status or type, clear the search, or log an incident by hand." />
+    } @else {
+      <div class="ui-scroll max-h-[min(36rem,62vh)] overflow-auto">
+        <table class="w-full min-w-[980px] text-left text-sm">
+          <thead class="sticky top-0 z-10 bg-surface">
+            <tr class="border-b border-line-soft">
+              <th scope="col" class="th-muted px-4 py-2.5">Incident</th>
+              <th scope="col" class="th-muted px-3 py-2.5">Vehicle</th>
+              <th scope="col" class="th-muted px-3 py-2.5">Level</th>
+              <th scope="col" class="th-muted px-3 py-2.5">Acknowledge</th>
+              <th scope="col" class="th-muted px-3 py-2.5">Solving time</th>
+              <th scope="col" class="th-muted px-3 py-2.5">Status</th>
+              <th scope="col" class="th-muted px-3 py-2.5">Last note</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of rows(); track r.incident.id) {
+              @let st = statusOf(r.incident);
+              <tr class="cursor-pointer border-b border-line-soft align-top hover:bg-canvas" (click)="openIncident(r.incident)">
+                <td class="px-4 py-3">
+                  <button type="button" class="text-left font-medium text-ink hover:underline" (click)="openIncident(r.incident); $event.stopPropagation()" [attr.aria-label]="'Open ' + r.incident.code">{{ r.incident.code }}</button>
+                  <p class="text-ink-2">{{ label[r.incident.type] }}</p>
+                  <p class="text-xs text-ink-muted">{{ fmt(r.incident.openedAt) }}</p>
+                </td>
+                <td class="px-3 py-3">
+                  <p class="font-medium text-ink">{{ r.incident.regNo }}</p>
+                  <p class="text-xs text-ink-muted">{{ r.incident.routeName }}</p>
+                  <p class="text-xs text-ink-muted">{{ r.incident.driverName }}</p>
+                </td>
+                <td class="px-3 py-3">
+                  <ui-badge [tone]="levelTone(r.t.level)">Level {{ r.t.level }}</ui-badge>
+                  <p class="mt-1 text-xs text-ink-muted">{{ r.t.levelLabel }}</p>
+                  @if (!r.t.closed) { <p class="text-xs text-ink-muted">{{ nextLevelText(r.t) }}</p> }
+                </td>
+                <td class="px-3 py-3">
+                  @if (r.t.closed) {
+                    <span class="text-ink-muted">–</span>
+                  } @else if (r.t.ackLeftMs === null) {
+                    <ui-badge tone="good">Acknowledged</ui-badge>
+                  } @else {
+                    <ui-badge [tone]="r.t.ackLeftMs < 0 ? 'bad' : 'warn'">{{ leftText(r.t.ackLeftMs) }}</ui-badge>
+                  }
+                </td>
+                <td class="w-44 px-3 py-3">
+                  @if (r.t.closed) {
+                    <span class="text-ink-2">Resolved in {{ resolvedIn(r.incident) }}</span>
+                  } @else {
+                    <div class="h-1.5 overflow-hidden rounded-full bg-line-soft"><div class="h-full rounded-full" [class]="tone[barTone(r.t)]" [style.width.%]="r.t.usedPct"></div></div>
+                    <p class="mt-1 text-xs" [class]="r.t.pastResolveDeadline ? 'font-medium text-bad' : 'text-ink-muted'">
+                      {{ timerText(r.t.resolveLeftMs) }} {{ r.t.pastResolveDeadline ? 'past the target' : 'left' }}
+                    </p>
+                    @if (r.t.needsVendor) { <p class="text-xs font-medium text-bad">Needs vendor ticket</p> }
+                    @if (r.t.kpiBreach) { <p class="text-xs font-medium text-bad">Target breached</p> }
+                  }
+                </td>
+                <td class="px-3 py-3"><ui-badge [tone]="st.tone">{{ st.text }}</ui-badge></td>
+                <td class="max-w-[16rem] px-3 py-3 text-ink-2"><p class="line-clamp-2">{{ lastNote(r.incident) || '–' }}</p></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <ui-pager [page]="page()" [pageSize]="pageSize" [total]="state().data?.total ?? 0" (pageChange)="page.set($event)" />
+    }
+  </inc-state>
+</section>
+
+<ui-drawer [(open)]="detailOpen" [title]="selected() ? selected()!.code + ' · ' + label[selected()!.type] : 'Incident'" width="560px">
+  @if (selected(); as s) {
+    <inc-detail [incident]="s" [now]="now()" (changed)="onChanged($event)" />
+  }
+</ui-drawer>
+
+<ui-drawer [(open)]="formOpen" title="Log an incident" width="480px">
+  <inc-form [vehicles]="vehicles()" (created)="onCreated($event)" (cancel)="formOpen.set(false)" />
+</ui-drawer>

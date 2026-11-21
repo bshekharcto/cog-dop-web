@@ -1,0 +1,169 @@
+<div class="space-y-4">
+  <div class="grid grid-cols-2 gap-3 xl:grid-cols-4">
+    <ui-kpi label="Open tickets" [value]="list()?.counts?.open ?? '-'"
+      [hint]="list() ? list()!.counts.waiting + ' waiting for a vendor number, ' + list()!.counts.withVendor + ' with the vendor' : ''" [icon]="icons.open" tone="info" />
+    <ui-kpi label="Past target" [value]="list()?.counts?.overdue ?? '-'" hint="Offline 8 h, tamper and power cut 4 h, others 24 h" [icon]="icons.late" tone="bad" />
+    <ui-kpi label="Resolved today" [value]="list()?.counts?.resolvedToday ?? '-'" [icon]="icons.done" tone="good" />
+    <ui-kpi label="Fixed within target" [value]="list()?.counts?.withinTargetPct == null ? '-' : list()!.counts.withinTargetPct + '%'"
+      [hint]="list()?.counts?.avgFixMs == null ? '' : 'Average fix time ' + spanText(list()!.counts.avgFixMs!)" [icon]="icons.clock" tone="neutral" />
+  </div>
+
+  <div class="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface p-3 shadow-card">
+    <div role="group" aria-label="Ticket status" class="flex gap-1 rounded-lg bg-canvas p-1">
+      @for (t of tabs; track t.id) {
+        <button type="button" class="rounded-md px-3 py-1.5 text-sm font-medium transition-colors"
+          [class]="tab() === t.id ? 'bg-surface text-ink shadow-card' : 'text-ink-muted hover:text-ink'"
+          [attr.aria-pressed]="tab() === t.id" (click)="setTab(t.id)">{{ t.label }}</button>
+      }
+    </div>
+    <div class="w-full sm:w-56">
+      <ui-select label="Fault" [options]="typeOptions" [value]="type()" (valueChange)="setType($event)" placeholder="All faults" [clearable]="true" />
+    </div>
+    <div class="min-w-0 flex-1 basis-56">
+      <label class="label" for="tk-search">Search</label>
+      <div class="relative">
+        <lucide-icon [img]="icons.search" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true"></lucide-icon>
+        <input id="tk-search" type="search" class="input w-full !pl-9" placeholder="Ticket, vehicle, IMEI or vendor number" [value]="search()" (input)="onSearch($event)" />
+      </div>
+    </div>
+    <div class="flex gap-2">
+      <button type="button" class="btn btn-secondary" [disabled]="!list()?.rows?.length" (click)="exportCsv(list()!.rows)">
+        <lucide-icon [img]="icons.download" class="h-4 w-4" aria-hidden="true"></lucide-icon>Export CSV
+      </button>
+      <button type="button" class="btn btn-primary" (click)="startRaise()">Raise ticket</button>
+    </div>
+  </div>
+
+  <ui-card [flush]="true" title="Vendor tickets" [subtitle]="list() ? list()!.total + ' match' : ''">
+    @if (state().status === 'error' && !list()) {
+      <ui-empty title="Could not load the tickets" text="The ticket list did not load. Check the connection and try again.">
+        <button type="button" class="btn btn-primary" (click)="retry()">Try again</button>
+      </ui-empty>
+    } @else if (state().status === 'loading' && !list()) {
+      <div class="space-y-2 p-4" aria-busy="true" aria-label="Loading tickets">
+        @for (i of [1, 2, 3, 4, 5]; track i) { <div class="h-11 animate-pulse rounded-lg bg-line-soft"></div> }
+      </div>
+    } @else if (list()) {
+@let l = list()!;
+      @if (state().status === 'error') {
+        <p class="border-b border-line bg-warn-wash px-4 py-2 text-sm text-warn" role="alert">
+          The list could not refresh and may be out of date. <button type="button" class="font-medium underline" (click)="retry()">Try again</button>
+        </p>
+      }
+      @if (l.rows.length === 0) {
+        <ui-empty title="No tickets" [text]="filtered || tab() !== 'open' ? 'No ticket matches. Change the filters.' : 'There are no open vendor tickets.'" [icon]="icons.done">
+          @if (filtered || tab() !== 'open') { <button type="button" class="btn btn-secondary" (click)="clearFilters()">Clear filters</button> }
+        </ui-empty>
+      } @else {
+        <div class="overflow-x-auto" [class.opacity-60]="state().status === 'loading'">
+          <table class="w-full min-w-[900px] text-sm">
+            <thead>
+              <tr class="border-b border-line text-left text-xs uppercase tracking-wide text-ink-muted">
+                <th scope="col" class="px-4 py-2.5 font-medium">Ticket</th>
+                <th scope="col" class="px-3 py-2.5 font-medium">Vehicle</th>
+                <th scope="col" class="px-3 py-2.5 font-medium">Fault</th>
+                <th scope="col" class="px-3 py-2.5 font-medium">Status</th>
+                <th scope="col" class="px-3 py-2.5 font-medium">Time to target</th>
+                <th scope="col" class="px-3 py-2.5 font-medium">Vendor number</th>
+                <th scope="col" class="px-4 py-2.5 font-medium">Opened</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (t of l.rows; track t.id) {
+                @let k = timers(t);
+                @let tone = clockTone(k);
+                <tr class="cursor-pointer border-b border-line-soft align-top hover:bg-canvas" [class.bg-canvas]="selected()?.id === t.id" (click)="open(t)">
+                  <td class="px-4 py-3"><button type="button" class="font-semibold text-ink hover:text-red" (click)="open(t); $event.stopPropagation()">{{ t.code }}</button></td>
+                  <td class="px-3 py-3"><p class="font-medium text-ink">{{ t.regNo }}</p><p class="text-xs text-ink-muted">{{ t.routeName }}</p></td>
+                  <td class="px-3 py-3 text-ink-2">{{ label[t.type] }}</td>
+                  <td class="px-3 py-3"><ui-badge [tone]="statusMeta[t.status].tone">{{ statusMeta[t.status].label }}</ui-badge></td>
+                  <td class="px-3 py-3">
+                    <p class="text-xs font-medium" [class]="textTone(tone)">{{ clockText(k) }}</p>
+                    <span class="mt-1 block h-1.5 w-28 overflow-hidden rounded-full bg-line" aria-hidden="true">
+                      <span class="block h-full rounded-full" [class]="solid(tone)" [style.width.%]="k.usedPct"></span>
+                    </span>
+                    <p class="mt-0.5 text-xs text-ink-muted">Target {{ k.targetHours }} h</p>
+                  </td>
+                  <td class="px-3 py-3 text-ink-2">{{ t.vendorRef ?? 'Not given yet' }}</td>
+                  <td class="whitespace-nowrap px-4 py-3 text-xs text-ink-2">{{ t.openedAt | date: 'dd MMM, HH:mm' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <ui-pager [page]="page()" [pageSize]="size" [total]="l.total" (pageChange)="page.set($event)" />
+      }
+    }
+  </ui-card>
+</div>
+
+<ui-drawer [open]="selected() !== null" (openChange)="setDrawer($event)" [title]="selected()?.code ?? ''" width="520px">
+  @if (selected(); as t) {
+    @let k = timers(t);
+    @let tone = clockTone(k);
+    <div class="space-y-5">
+      <section>
+        <div class="flex flex-wrap items-center gap-2">
+          <ui-badge [tone]="statusMeta[t.status].tone">{{ statusMeta[t.status].label }}</ui-badge>
+          <span class="text-sm text-ink-muted">{{ label[t.type] }}</span>
+        </div>
+        <div class="mt-3 rounded-lg border border-line p-3">
+          <p class="text-sm font-semibold" [class]="textTone(tone)">{{ clockText(k) }}</p>
+          <span class="mt-2 block h-2 overflow-hidden rounded-full bg-line" aria-hidden="true">
+            <span class="block h-full rounded-full" [class]="solid(tone)" [style.width.%]="k.usedPct"></span>
+          </span>
+          <p class="mt-1.5 text-xs text-ink-muted">Target {{ k.targetHours }} h. Due {{ k.dueAt | date: 'dd MMM, HH:mm' }}.</p>
+        </div>
+        <div class="mt-3 flex flex-wrap gap-2">
+          @if (t.status !== 'resolved') {
+            <button type="button" class="btn btn-primary" (click)="ask('resolve', t)">Resolve</button>
+            <button type="button" class="btn btn-secondary" (click)="ask('vendor-ref', t)">{{ t.vendorRef ? 'Change vendor number' : 'Add vendor number' }}</button>
+          } @else {
+            <button type="button" class="btn btn-secondary" (click)="ask('reopen', t)">Reopen</button>
+          }
+          <button type="button" class="btn btn-secondary" (click)="ask('note', t)">Add note</button>
+        </div>
+      </section>
+
+      <section>
+        <h3 class="mb-2 text-sm font-semibold text-ink">Details</h3>
+        <dl class="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg border border-line p-3 text-sm">
+          <div><dt class="text-xs text-ink-muted">Vehicle</dt><dd class="mt-0.5 text-ink">{{ t.regNo }}</dd></div>
+          <div><dt class="text-xs text-ink-muted">Route</dt><dd class="mt-0.5 text-ink">{{ t.routeName }}</dd></div>
+          <div><dt class="text-xs text-ink-muted">Device IMEI</dt><dd class="mt-0.5 text-ink">{{ t.deviceImei }}</dd></div>
+          <div><dt class="text-xs text-ink-muted">Vendor number</dt><dd class="mt-0.5 text-ink">{{ t.vendorRef ?? 'Not given yet' }}</dd></div>
+          <div><dt class="text-xs text-ink-muted">Opened</dt><dd class="mt-0.5 text-ink">{{ t.openedAt | date: 'dd MMM, HH:mm' }} by {{ t.openedBy }}</dd></div>
+          @if (t.resolvedAt) { <div><dt class="text-xs text-ink-muted">Resolved</dt><dd class="mt-0.5 text-ink">{{ t.resolvedAt | date: 'dd MMM, HH:mm' }}</dd></div> }
+        </dl>
+        @if (t.detail) { <p class="mt-2 text-sm text-ink-2">{{ t.detail }}</p> }
+        @if (t.resolution) { <p class="mt-2 rounded-lg bg-good-wash px-3 py-2 text-sm text-good">Resolution: {{ t.resolution }}</p> }
+      </section>
+
+      <section>
+        <h3 class="mb-2 text-sm font-semibold text-ink">History</h3>
+        <ol class="space-y-3 border-l border-line pl-4">
+          @for (a of t.actions; track $index) {
+            <li class="relative text-sm">
+              <span class="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-ink-muted" aria-hidden="true"></span>
+              <p class="text-xs text-ink-muted"><span class="font-medium text-ink-2">{{ a.by }}</span> · {{ a.at | date: 'dd MMM, HH:mm' }}</p>
+              <p class="text-ink">{{ a.text }}</p>
+            </li>
+          }
+        </ol>
+      </section>
+    </div>
+  }
+</ui-drawer>
+
+@if (dialog(); as d) {
+  @if (info(); as i) {
+    <dop-text-dialog [title]="i.title" [hint]="d.ticket ? d.ticket.code + ' · ' + d.ticket.regNo + '. ' + i.hint : i.hint" [action]="i.action"
+      [required]="i.required" [valid]="dialogValid()" [busy]="busy()" [(text)]="text" (submit)="submit()" (cancel)="cancel()">
+      @if (d.kind === 'raise') {
+        <ui-select label="Vehicle" [options]="vehicleOptions()" [value]="newVehicle()" (valueChange)="newVehicle.set($event)" placeholder="Choose a vehicle" />
+        <ui-select label="Fault" [options]="typeOptions" [value]="newType()" (valueChange)="newType.set($any($event))" />
+        <p class="text-xs text-ink-muted">Vendor target: {{ targets[newType()] }} h</p>
+      }
+    </dop-text-dialog>
+  }
+}

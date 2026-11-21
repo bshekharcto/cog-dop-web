@@ -1,0 +1,211 @@
+<div class="flex flex-col gap-2 w-full h-[calc(100dvh-5.35rem)] min-h-[520px] transition-all duration-200"
+  [class.fixed]="isFullscreen()"
+  [class.inset-0]="isFullscreen()"
+  [class.z-50]="isFullscreen()"
+  [class.bg-canvas]="isFullscreen()"
+  [class.p-2.5]="isFullscreen()"
+  [class.h-screen]="isFullscreen()"
+  [class.w-screen]="isFullscreen()">
+
+  <!-- Command Header: High-Density Executive Telemetry Bar (Always visible in normal & full screen!) -->
+  <div class="flex flex-wrap items-center gap-2 rounded-xl border border-line/80 bg-surface/95 px-3 py-1.5 shadow-xs backdrop-blur-md shrink-0">
+    <div class="w-36"><ui-select label="Circle" [options]="circleOptions()" [value]="circle()" (valueChange)="scope.set($event)" /></div>
+    <div class="w-44"><ui-select label="Route" placeholder="All routes" [options]="routeOptions()" [(value)]="routeId" [clearable]="true" /></div>
+
+    <div class="h-6 w-px bg-line/80 mx-1 hidden sm:block"></div>
+
+    <!-- Status pill groups with compact design -->
+    <div class="flex flex-wrap gap-1.5" role="group" aria-label="Show vehicles by status">
+      @for (s of statuses; track s) {
+        <button type="button" class="group flex h-7 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition-all"
+          [class]="status() === s ? 'border-red-deep bg-red-wash text-red-deep font-semibold shadow-xs' : 'border-line/70 bg-surface text-ink-2 hover:border-ink-muted hover:bg-canvas'"
+          [attr.aria-pressed]="status() === s" [disabled]="!fleet()" (click)="setStatus(s)">
+          <span class="h-2 w-2 rounded-full transition-transform group-hover:scale-125" [class]="dot[s]" aria-hidden="true"></span>
+          {{ statusLabel[s] }}
+          <span class="rounded bg-black/5 px-1.5 py-0.2 text-[10px] font-bold text-ink" [class.bg-red-wash]="status() === s">
+            {{ fleet() ? fleet()!.counts[s] : '–' }}
+          </span>
+        </button>
+      }
+    </div>
+
+    <div class="ml-auto flex flex-wrap items-center gap-2">
+      @let ac = alertCounts();
+      <a routerLink="/alerts" class="flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold shadow-xs transition-transform active:scale-95"
+        [class]="ac.critical > 0 ? 'border-bad bg-bad-wash text-bad animate-pulse' : ac.open > 0 ? 'border-warn bg-warn-wash text-warn' : 'border-line bg-surface text-ink-2 hover:border-ink-muted'"
+        [attr.aria-label]="'Open alerts ' + ac.open + ', critical ' + ac.critical">
+        <lucide-icon [img]="icons.bell" class="h-3.5 w-3.5"></lucide-icon>
+        @if (ac.open === 0) { Nominal } @else { {{ ac.critical }} Crit · {{ ac.open }} Alerts }
+      </a>
+
+      <!-- Fullscreen Toggle Button in Command Bar -->
+      <button type="button" (click)="toggleFullscreen()"
+        class="flex h-7 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-xs font-semibold text-ink-2 shadow-xs hover:border-red hover:text-red transition-all"
+        [title]="isFullscreen() ? 'Exit Full Screen' : 'Full Screen View'">
+        <lucide-icon [img]="isFullscreen() ? icons.exitFullscreen : icons.fullscreen" class="h-3.5 w-3.5"></lucide-icon>
+        <span class="hidden sm:inline">{{ isFullscreen() ? 'Exit Full' : 'Full View' }}</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="relative flex min-h-0 flex-1 overflow-hidden rounded-xl border border-line/80 bg-surface shadow-card">
+    <!-- Collapsible telemetry list sidebar with glassmorphism header -->
+    @if (listOpen() && !selectedId()) {
+      <aside class="absolute inset-y-0 left-0 z-20 flex w-[min(340px,94%)] flex-col border-r border-line bg-surface/98 backdrop-blur-md lg:static lg:w-80 lg:shrink-0" aria-label="Vehicles">
+        <div class="space-y-2 border-b border-line/70 p-3 bg-canvas/40">
+          <label class="relative block">
+            <span class="sr-only">Find a vehicle</span>
+            <lucide-icon [img]="icons.search" class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"></lucide-icon>
+            <input type="search" class="input h-8 pl-8 text-xs" placeholder="Search Reg No, Route, or Driver..." autocomplete="off" [value]="query()" (input)="onQuery($event)" />
+          </label>
+          <div class="flex items-center justify-between gap-2 text-[11px] text-ink-muted">
+            <span role="status" class="font-medium text-ink-2"><strong class="font-bold text-ink">{{ filtered().length }}</strong> of {{ fleet()?.vehicles?.length ?? 0 }} vehicles</span>
+            <button type="button" class="rounded-md border px-2 py-0.5 font-semibold transition-colors"
+              [class]="alertsOnly() ? 'border-bad bg-bad text-white' : 'border-line bg-surface text-ink-2 hover:border-bad/50'"
+              [attr.aria-pressed]="alertsOnly()" [disabled]="alertVehicles() === 0 && !alertsOnly()" (click)="alertsOnly.set(!alertsOnly())">
+              Alerts only ({{ alertVehicles() }})
+            </button>
+          </div>
+        </div>
+        <div class="min-h-0 flex-1">
+          @if (!fleet()) {
+            @if (failed()) {
+              <ui-empty title="Fleet feed offline" text="Check server connection.">
+                <button type="button" class="btn btn-secondary text-xs h-7 px-2" (click)="reload()">Reconnect</button>
+              </ui-empty>
+            } @else {
+              <p class="p-3 text-xs font-medium text-ink-muted" role="status">Connecting to fleet feed...</p>
+            }
+          } @else if (filtered().length === 0) {
+            <ui-empty [title]="fleet()!.vehicles.length === 0 ? 'No vehicles connected' : 'No matches found'"
+              [text]="fleet()!.vehicles.length === 0 ? 'Waiting for asset telemetry.' : 'Try adjusting the search query.'">
+              @if (filtering()) { <button type="button" class="btn btn-secondary text-xs h-7 px-2" (click)="clearFilters()">Clear filters</button> }
+            </ui-empty>
+          } @else {
+            <app-vehicle-list [vehicles]="filtered()" [alerts]="levels()" [selectedId]="selectedId()" (select)="select($event)" />
+          }
+        </div>
+      </aside>
+    }
+
+    <!-- Vehicle Details Panel with Floating Header -->
+    @if (selectedId()) {
+      <aside class="absolute inset-y-0 left-0 z-30 w-full max-w-[420px] border-r border-line bg-surface shadow-pop lg:static lg:w-[400px] lg:max-w-none lg:shrink-0 lg:shadow-none" aria-label="Vehicle">
+        @if (selected(); as v) {
+          <app-vehicle-detail [vehicle]="v" [alerts]="selectedAlerts()" (closed)="select(null)" (acknowledged)="onAcknowledged($event)" />
+        } @else if (fleet()) {
+          <div class="flex h-full flex-col items-start gap-2 bg-surface p-4">
+            <strong class="text-xs font-bold text-ink">Vehicle not found</strong>
+            <span class="text-xs text-ink-muted">It may belong to another postal circle or is currently inactive.</span>
+            <button type="button" class="btn btn-secondary text-xs h-7 px-2" (click)="select(null)">Back to all vehicles</button>
+          </div>
+        } @else {
+          <div class="h-full bg-surface p-4 text-xs text-ink-muted" role="status">Loading vehicle telemetry...</div>
+        }
+      </aside>
+    }
+
+    <!-- Map Canvas Area -->
+    <div class="relative min-w-0 flex-1">
+      <app-fleet-map #fleetMap [vehicles]="filtered()" [alerts]="levels()" [selectedId]="selectedId()" [routes]="routes()"
+        [showVehicles]="showVehicles()" [showRoutes]="showRoutes()" [showStops]="showStops()" [focusRouteId]="focusRouteId()"
+        [isFocusedView]="isFocusedView()" [mapType]="mapType()" [fitKey]="fitKey()" [pollSeconds]="feed.pollSeconds" [padRight]="0" (vehicleSelect)="select($event)" />
+
+      <!-- Unified Top-Left Control Panel: Map Style & Overlays (Solid Background Light & Dark) -->
+      <div class="absolute left-3 top-3 z-10 flex flex-col gap-2 rounded-xl border border-line bg-surface p-2 shadow-card text-ink" [class.w-52]="!isFullscreen()" [class.w-auto]="isFullscreen()">
+        <!-- Segmented Map / Satellite Switcher with Solid High-Contrast Background -->
+        <div class="flex items-center rounded-lg bg-canvas p-1 border border-line/60" role="group" aria-label="Map style">
+          <button type="button" (click)="mapType.set('roadmap')"
+            class="flex-1 rounded-md px-2.5 py-1.5 text-xs font-bold transition-all text-center"
+            [class]="mapType() === 'roadmap' ? 'bg-surface text-ink shadow-sm' : 'text-ink-2 hover:text-ink'">
+            Map
+          </button>
+          <button type="button" (click)="mapType.set('hybrid')"
+            class="flex-1 rounded-md px-2.5 py-1.5 text-xs font-bold transition-all text-center"
+            [class]="mapType() === 'hybrid' ? 'bg-surface text-ink shadow-sm' : 'text-ink-2 hover:text-ink'">
+            Satellite
+          </button>
+        </div>
+
+        <!-- Layer toggles: hidden in fullscreen -->
+        @if (!isFullscreen()) {
+          <div class="h-px bg-line/80 my-0.5"></div>
+          <div class="flex flex-col gap-1" role="group" aria-label="Map layers">
+            <!-- Mail Vans -->
+            <button type="button" (click)="showVehicles.set(!showVehicles())"
+              class="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all text-left"
+              [class]="showVehicles() ? 'bg-canvas text-ink border border-line/70 shadow-xs' : 'text-ink-2 hover:bg-canvas hover:text-ink'">
+              <span class="h-2.5 w-2.5 rounded-full shrink-0" [class]="showVehicles() ? 'bg-[#17744a]' : 'bg-gray-400'"></span>
+              <span>Mail Vans ({{ filtered().length }})</span>
+            </button>
+            <!-- MMS Routes -->
+            <button type="button" (click)="toggleRoutes()"
+              class="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all text-left"
+              [class]="showRoutes() ? 'bg-canvas text-ink border border-line/70 shadow-xs' : 'text-ink-2 hover:bg-canvas hover:text-ink'">
+              <span class="h-2.5 w-2.5 rounded-full border-2 shrink-0" [class]="showRoutes() ? 'border-[#FFE600] bg-[#FFE600]' : 'border-gray-400'"></span>
+              <span>MMS Routes</span>
+            </button>
+            <!-- Post Offices & Geofences -->
+            <button type="button" (click)="toggleStops()"
+              class="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all text-left"
+              [class]="showStops() ? 'bg-canvas text-ink border border-line/70 shadow-xs' : 'text-ink-2 hover:bg-canvas hover:text-ink'">
+              <span class="h-2.5 w-2.5 rounded-full shrink-0" [class]="showStops() ? 'bg-[#F2B705]' : 'bg-gray-400'"></span>
+              <span>Post Offices &amp; Geofences</span>
+            </button>
+          </div>
+        }
+      </div>
+
+      <!-- Top-Right Actions Capsule with Solid Background -->
+      <div class="absolute right-3 top-3 z-10 flex items-center gap-1.5 rounded-xl border border-line bg-surface p-1.5 shadow-card text-ink">
+        <button type="button" (click)="selectedId() ? backToList() : toggleList()"
+          class="flex h-7 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-ink hover:bg-canvas transition-colors"
+          [title]="selectedId() ? 'Back to fleet list' : listOpen() ? 'Hide fleet list' : 'Show fleet list'">
+          <lucide-icon [img]="icons.list" class="h-3.5 w-3.5 text-ink-2"></lucide-icon>
+          <span>{{ selectedId() ? 'Fleet list' : listOpen() ? 'Hide fleet' : 'Show fleet' }}</span>
+        </button>
+        <div class="h-4 w-px bg-line"></div>
+        <button type="button" (click)="fitAll()"
+          class="flex h-7 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-ink hover:bg-canvas transition-colors"
+          title="Fit all vehicles in view">
+          <lucide-icon [img]="icons.fit" class="h-3.5 w-3.5 text-ink-2"></lucide-icon>
+          <span>Fit all</span>
+        </button>
+        <div class="h-4 w-px bg-line"></div>
+        <span class="inline-flex items-center gap-1.5 px-2 text-[11px] font-bold"
+          [class]="stale() || failed() ? 'text-warn' : 'text-good'">
+          <span class="h-2 w-2 rounded-full bg-current animate-pulse" aria-hidden="true"></span>
+          {{ stale() ? 'Latency ' + ageText() : 'Live · ' + ageText() }}
+        </span>
+      </div>
+
+      <!-- Custom Zoom Controls with Solid Background -->
+      <div class="absolute bottom-5 right-4 z-10 flex flex-col rounded-xl border border-line bg-surface shadow-card overflow-hidden text-ink">
+        <button type="button" (click)="fleetMap.zoomIn()"
+          class="flex h-8 w-8 items-center justify-center text-ink hover:bg-canvas transition-colors"
+          title="Zoom in">
+          <lucide-icon [img]="icons.plus" class="h-4 w-4"></lucide-icon>
+        </button>
+        <div class="h-px w-full bg-line"></div>
+        <button type="button" (click)="fleetMap.zoomOut()"
+          class="flex h-8 w-8 items-center justify-center text-ink hover:bg-canvas transition-colors"
+          title="Zoom out">
+          <lucide-icon [img]="icons.minus" class="h-4 w-4"></lucide-icon>
+        </button>
+      </div>
+
+      @if (failed() && fleet()) {
+        <div class="absolute inset-x-3 bottom-3 z-10 flex flex-wrap items-center gap-2.5 rounded-xl border border-warn bg-warn-wash px-3 py-2 text-xs font-medium text-warn shadow-pop sm:inset-x-auto sm:left-4" role="alert">
+          <lucide-icon [img]="icons.warn" class="h-3.5 w-3.5 shrink-0"></lucide-icon>
+          Live stream interrupted. Showing cached state.
+          <button type="button" class="btn btn-secondary h-6 px-1.5 text-[11px]" (click)="reload()">Retry</button>
+        </div>
+      }
+    </div>
+  </div>
+</div>
+
+
+
+
+

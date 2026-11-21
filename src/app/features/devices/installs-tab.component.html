@@ -1,0 +1,139 @@
+<div class="space-y-4">
+  <div class="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface p-3 shadow-card">
+    <div role="group" aria-label="Installation stage" class="flex flex-wrap gap-1 rounded-lg bg-canvas p-1">
+      <button type="button" class="rounded-md px-3 py-1.5 text-sm font-medium transition-colors"
+        [class]="stage() === 'all' ? 'bg-surface text-ink shadow-card' : 'text-ink-muted hover:text-ink'"
+        [attr.aria-pressed]="stage() === 'all'" (click)="stage.set('all')">All <span class="ml-1 text-xs text-ink-muted">{{ all().length }}</span></button>
+      @for (s of stages; track s; let i = $index) {
+        <button type="button" class="rounded-md px-3 py-1.5 text-sm font-medium transition-colors"
+          [class]="stage() === s ? 'bg-surface text-ink shadow-card' : 'text-ink-muted hover:text-ink'"
+          [attr.aria-pressed]="stage() === s" (click)="stage.set(s)">{{ i + 1 }}. {{ meta[s].label }} <span class="ml-1 text-xs text-ink-muted">{{ count(s) }}</span></button>
+      }
+    </div>
+    <div class="ml-auto"><button type="button" class="btn btn-primary" (click)="ask('new', null)">Request installation</button></div>
+  </div>
+
+  <ui-card [flush]="true" title="Installation requests" [subtitle]="all().length + ' in total'">
+    @if (state().status === 'error' && !state().data) {
+      <ui-empty title="Could not load the installation requests" text="The list did not load. Check the connection and try again.">
+        <button type="button" class="btn btn-primary" (click)="retry()">Try again</button>
+      </ui-empty>
+    } @else if (state().status === 'loading' && !state().data) {
+      <div class="space-y-2 p-4" aria-busy="true" aria-label="Loading requests">
+        @for (i of [1, 2, 3, 4]; track i) { <div class="h-11 animate-pulse rounded-lg bg-line-soft"></div> }
+      </div>
+    } @else if (shown().length === 0) {
+      <ui-empty title="No installation requests" text="Use Request installation when a vehicle has no tracking device yet." [icon]="icons.wrench" />
+    } @else {
+      <div class="overflow-x-auto">
+        <table class="w-full min-w-[760px] text-sm">
+          <thead>
+            <tr class="border-b border-line text-left text-xs uppercase tracking-wide text-ink-muted">
+              <th scope="col" class="px-4 py-2.5 font-medium">Request</th>
+              <th scope="col" class="px-3 py-2.5 font-medium">Vehicle</th>
+              <th scope="col" class="px-3 py-2.5 font-medium">Circle</th>
+              <th scope="col" class="px-3 py-2.5 font-medium">Stage</th>
+              <th scope="col" class="px-3 py-2.5 font-medium">Visit</th>
+              <th scope="col" class="px-4 py-2.5 text-right font-medium">Next step</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of shown(); track r.id) {
+              <tr class="cursor-pointer border-b border-line-soft hover:bg-canvas" [class.bg-canvas]="selected()?.id === r.id" (click)="open(r)">
+                <td class="px-4 py-3">
+                  <button type="button" class="font-semibold text-ink hover:text-red" (click)="open(r); $event.stopPropagation()">{{ r.code }}</button>
+                  <p class="text-xs text-ink-muted">{{ r.requestedAt | date: 'dd MMM' }} by {{ r.requestedBy }}</p>
+                </td>
+                <td class="px-3 py-3 font-medium text-ink">{{ r.regNo }}</td>
+                <td class="px-3 py-3 text-ink-2">{{ r.circle }}</td>
+                <td class="px-3 py-3"><ui-badge [tone]="meta[r.status].tone">{{ meta[r.status].label }}</ui-badge></td>
+                <td class="px-3 py-3 text-ink-2">{{ r.scheduledFor ? (r.scheduledFor | date: 'dd MMM yyyy') : 'Not scheduled' }}</td>
+                <td class="px-4 py-3 text-right">
+                  @if (next(r); as n) {
+                    <button type="button" class="btn btn-secondary !h-8 !px-3 !text-xs" (click)="ask(n.kind, r); $event.stopPropagation()">{{ n.label }}</button>
+                  } @else { <span class="text-xs text-ink-muted">Done</span> }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </ui-card>
+</div>
+
+<ui-drawer [open]="selected() !== null" (openChange)="setDrawer($event)" [title]="selected()?.code ?? ''" width="480px">
+  @if (selected(); as r) {
+    <div class="space-y-5">
+      <section>
+        <p class="text-sm text-ink-muted">{{ r.regNo }} · {{ r.circle }}</p>
+        <ol class="mt-3 space-y-3">
+          @for (s of stages; track s; let i = $index) {
+            @let st = step(r, i);
+            <li class="flex items-center gap-3">
+              <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+                [class]="st === 'done' ? 'bg-good text-white' : st === 'now' ? 'bg-red text-white' : 'bg-line text-ink-muted'" aria-hidden="true">
+                @if (st === 'done') { <lucide-icon [img]="icons.done" class="h-3.5 w-3.5"></lucide-icon> } @else { {{ i + 1 }} }
+              </span>
+              <span class="text-sm" [class]="st === 'todo' ? 'text-ink-muted' : 'font-medium text-ink'">{{ meta[s].label }}
+                <span class="sr-only">{{ st === 'done' ? ', done' : st === 'now' ? ', current step' : ', not yet' }}</span></span>
+            </li>
+          }
+        </ol>
+        <div class="mt-4 flex flex-wrap gap-2">
+          @if (next(r); as n) { <button type="button" class="btn btn-primary" (click)="ask(n.kind, r)">{{ n.label }}</button> }
+          <button type="button" class="btn btn-secondary" (click)="ask('note', r)">Add note</button>
+        </div>
+      </section>
+
+      <section>
+        <h3 class="mb-2 text-sm font-semibold text-ink">Request</h3>
+        <dl class="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg border border-line p-3 text-sm">
+          <div><dt class="text-xs text-ink-muted">Vehicle</dt><dd class="mt-0.5 text-ink">{{ r.regNo }}</dd></div>
+          <div><dt class="text-xs text-ink-muted">Circle</dt><dd class="mt-0.5 text-ink">{{ r.circle }}</dd></div>
+          <div><dt class="text-xs text-ink-muted">Contact</dt><dd class="mt-0.5 text-ink">{{ r.contact || 'Not given' }}</dd></div>
+          <div><dt class="text-xs text-ink-muted">Visit</dt><dd class="mt-0.5 text-ink">{{ r.scheduledFor ? (r.scheduledFor | date: 'dd MMM yyyy') : 'Not scheduled' }}</dd></div>
+          <div class="col-span-2"><dt class="text-xs text-ink-muted">Requested</dt><dd class="mt-0.5 text-ink">{{ r.requestedAt | date: 'dd MMM, HH:mm' }} by {{ r.requestedBy }}</dd></div>
+        </dl>
+      </section>
+
+      <section>
+        <h3 class="mb-2 text-sm font-semibold text-ink">History</h3>
+        <ol class="space-y-3 border-l border-line pl-4">
+          @for (h of r.history; track $index) {
+            <li class="relative text-sm">
+              <span class="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-ink-muted" aria-hidden="true"></span>
+              <p class="text-xs text-ink-muted"><span class="font-medium text-ink-2">{{ h.by }}</span> · {{ h.at | date: 'dd MMM, HH:mm' }}</p>
+              <p class="text-ink">{{ h.text }}</p>
+            </li>
+          }
+        </ol>
+      </section>
+    </div>
+  }
+</ui-drawer>
+
+@if (dialog(); as d) {
+  @if (info(); as i) {
+    <dop-text-dialog [title]="i.title" [hint]="d.req ? d.req.code + ' · ' + d.req.regNo + '. ' + i.hint : i.hint" [action]="i.action"
+      [required]="i.required" [valid]="valid()" [busy]="busy()" [(text)]="text" (submit)="submit()" (cancel)="cancel()">
+      @if (d.kind === 'new') {
+        <div>
+          <label class="label" for="in-reg">Vehicle registration</label>
+          <input id="in-reg" type="text" class="input w-full" autocomplete="off" [value]="regNo()" (input)="onInput(regNo, $event)" />
+        </div>
+        <ui-select label="Circle" [options]="circleOptions()" [value]="circleName()" (valueChange)="circleName.set($event)" placeholder="Choose a circle" />
+        <div>
+          <label class="label" for="in-contact">Contact at the site (optional)</label>
+          <input id="in-contact" type="text" class="input w-full" autocomplete="off" [value]="contact()" (input)="onInput(contact, $event)" />
+        </div>
+      }
+      @if (d.kind === 'schedule') {
+        <div>
+          <label class="label" for="in-date">Visit date</label>
+          <input id="in-date" type="date" class="input w-full" [min]="today()" [value]="date()" (input)="onInput(date, $event)" />
+        </div>
+      }
+    </dop-text-dialog>
+  }
+}

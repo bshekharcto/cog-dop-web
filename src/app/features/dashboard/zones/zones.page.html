@@ -1,0 +1,81 @@
+<p class="flex items-start gap-2 text-sm text-ink-muted" role="note">
+  Zones are drawn and edited in the Control room map. This screen only shows them.
+  <a routerLink="/control-room" class="font-medium text-red hover:underline">Open the Control room</a>
+</p>
+
+<dash-state [status]="state().status" [hasData]="!!state().data" [empty]="zones().length === 0"
+  emptyTitle="No zones yet" emptyText="Draw a zone in the Control room map and it shows up here."
+  errorTitle="The zones could not be loaded" [error]="state().error" (retry)="reload()">
+  @if (state().data; as z) {
+    <div class="space-y-5">
+      <!-- zone list and map -->
+      <div class="grid gap-5 lg:grid-cols-12">
+        <ui-card class="lg:col-span-4" [title]="'Zones (' + z.zones.length + ')'" subtitle="Choose a zone to highlight it and filter the events." [flush]="true">
+          <ul class="max-h-[520px] divide-y divide-line-soft overflow-y-auto" aria-label="Zones">
+            @for (x of z.zones; track x.id) {
+              <li>
+                <button type="button" class="flex w-full items-center gap-3 px-5 py-3 text-left hover:bg-canvas"
+                  [class.bg-red-wash]="selectedId() === x.id" [attr.aria-pressed]="selectedId() === x.id" (click)="select(x)">
+                  <span class="h-8 w-1 shrink-0 rounded-full" [style.background]="typeColor[x.type]" aria-hidden="true"></span>
+                  <span class="min-w-0 flex-1">
+                    <span class="block truncate text-sm font-medium text-ink">{{ x.name }}</span>
+                    <span class="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
+                      <ui-badge [tone]="typeTone[x.type]">{{ typeLabel[x.type] }}</ui-badge>
+                      <span>{{ x.circle }}</span>
+                      <span>{{ x.shape === 'circle' ? 'Circle, ' + (x.radiusM ?? 0) + ' m' : 'Polygon' }}</span>
+                    </span>
+                  </span>
+                  <span class="text-right">
+                    <span class="block text-xl font-semibold leading-none tabular-nums text-ink">{{ x.insideNow }}</span>
+                    <span class="text-xs text-ink-muted">inside</span>
+                  </span>
+                </button>
+              </li>
+            }
+          </ul>
+        </ui-card>
+
+        <ui-card class="lg:col-span-8" title="Zone map" subtitle="Vehicles inside a zone now are counted in the list." [flush]="true">
+          <div class="h-[420px] md:h-[520px]"><dash-zones-map [zones]="z.zones" [vehicles]="z.vehicles" [selectedId]="selectedId()" (zoneClick)="selectedId.set($event)" /></div>
+          <ul class="flex flex-wrap gap-x-5 gap-y-1 border-t border-line-soft px-5 py-2.5 text-xs text-ink-2" aria-label="Map key">
+            @for (t of types; track t.id) {
+              <li class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-sm" [style.background]="t.color" aria-hidden="true"></span>{{ t.label }}</li>
+            }
+            <li class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-info" aria-hidden="true"></span>Vehicle</li>
+            <li class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-ink-muted" aria-hidden="true"></span>Vehicle, device offline</li>
+          </ul>
+        </ui-card>
+      </div>
+
+      <!-- events -->
+      <ui-card title="Zone events, last 24 hours" [subtitle]="selected() ? 'Zone: ' + selected()!.name : 'All zones. Newest first.'" [flush]="true">
+        <div actions class="flex flex-wrap items-center gap-2">
+          <div class="w-44"><ui-select label="Severity" [options]="severityOpts" [(value)]="severity" /></div>
+          <div class="w-48"><ui-select label="Event type" [options]="kindOpts" [(value)]="kind" /></div>
+          <div class="w-44"><ui-select label="Circle" [options]="circleOpts()" [(value)]="circle" /></div>
+          @if (selectedId()) {
+            <button type="button" class="btn btn-secondary" (click)="selectedId.set(null)">Show all zones</button>
+          }
+        </div>
+        <ui-grid [rows]="events()" [columns]="eventCols" [autoHeight]="true" paging="client" [pageSize]="10" />
+        @if (events().length === 0) {
+          <p class="px-5 py-4 text-sm text-ink-muted">No zone event matches the filters.</p>
+        }
+      </ui-card>
+
+      <div class="grid gap-5 xl:grid-cols-2">
+        <ui-card [title]="'Skipped checkpoints (' + z.skipped.length + ')'" subtitle="Checkpoints a trip did not pass in the last 24 hours. Choose a row to replay the trip." [flush]="true">
+          @if (z.skipped.length) {
+            <ui-grid [rows]="z.skipped" [columns]="skippedCols" [autoHeight]="true" paging="client" [pageSize]="10" (rowClicked)="openTrip($event)" />
+          } @else {
+            <p class="px-5 py-6 text-sm text-ink-muted">No checkpoint was skipped in the last 24 hours.</p>
+          }
+        </ui-card>
+
+        <ui-card title="Touchpoint adherence" subtitle="Latest trip of each route: toll plazas and checkpoints, planned against actual pass time." [flush]="true">
+          <ui-grid [rows]="z.touchpoints" [columns]="touchCols" [autoHeight]="true" paging="client" [pageSize]="10" />
+        </ui-card>
+      </div>
+    </div>
+  }
+</dash-state>

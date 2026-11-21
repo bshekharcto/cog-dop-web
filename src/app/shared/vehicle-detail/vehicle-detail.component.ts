@@ -1,0 +1,173 @@
+import { DecimalPipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, NgZone, output, signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { RouterLink } from '@angular/router';
+import { LucideAngularModule, Phone, X } from 'lucide-angular';
+import { map, merge, of, Subject, switchMap, tap, withLatestFrom } from 'rxjs';
+import { MAX_SIGNAL, WEAK_SIGNAL } from '../../data/dop-device-rules';
+import { DopFeed } from '../../data/dop-feed';
+import { agoText, countdownText, delayText } from '../../data/dop-format';
+import { Loadable, loadable } from '../../data/dop-load';
+import { ALERT_LABEL, DopAlert, DopTrip, DopVehicle, STATUS_LABEL, VehicleStatus } from '../../data/dop.models';
+import { BadgeComponent, Tone, ToastService } from '../../ui';
+import { StopTimelineComponent } from '../stop-timeline/stop-timeline.component';
+
+interface Fact {
+  label: string;
+  text: string;
+  tone: 'bad' | 'warn' | '';
+}
+
+type Packet = { field: string; value: string; meaning: string }[];
+
+const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+export const STATUS_TONE: Record<VehicleStatus, Tone> = { running: 'good', idle: 'warn', halted: 'info', offline: 'bad' };
+
+/**
+ * The vehicle panel of the control room: who and where, open alerts (acknowledge here), the driver,
+ * the current trip with its stops, what the tracking device reports, and its last raw packet.
+ * The trip is fetched only for the open vehicle, and again when it sends a new packet.
+ */
+@Component({
+  selector: 'app-vehicle-detail',
+  standalone: true,
+  imports: [DecimalPipe, RouterLink, LucideAngularModule, BadgeComponent, StopTimelineComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex h-full min-h-0 flex-col bg-surface' },
+  templateUrl: './vehicle-detail.component.html',
+})
+export class VehicleDetailComponent {
+  private readonly feed = inject(DopFeed);
+  private readonly toast = inject(ToastService);
+  private readonly zone = inject(NgZone);
+
+  readonly vehicle = input.required<DopVehicle>();
+  /** Open alerts of this vehicle. */
+  readonly alerts = input<DopAlert[]>([]);
+  readonly closed = output<void>();
+  /** An alert was acknowledged on the server; the screen can drop it at once. */
+  readonly acknowledged = output<string>();
+
+  protected readonly icons = { x: X, phone: Phone };
+  protected readonly statusLabel = STATUS_LABEL;
+  protected readonly statusTone = STATUS_TONE;
+  protected readonly alertLabel = ALERT_LABEL;
+  protected readonly busy = signal<ReadonlySet<string>>(new Set());
+
+  /** Server time, ticking once a second for the countdowns and the "ago" texts (outside the zone). */
+  protected readonly now = signal(this.feed.now());
+
+  private readonly retry$ = new Subject<void>();
+  private readonly lastTrip = new Map<string, DopTrip | null>();
+
+  /** Changes when the open vehicle, its trip or its packet changes. */
+  private readonly key = computed(() => {
+    const v = this.vehicle();
+    return `${v.id}|${v.tripId}|${v.lastUpdate}`;
+  });
+
+  protected readonly trip = toSignal(
+    merge(
+      toObservable(this.key).pipe(map(() => this.vehicle())),
+      this.retry$.pipe(
+        withLatestFrom(toObservable(this.vehicle)),
+        map(([, v]) => v)
+      )
+    ).pipe(
+      switchMap(v =>
+        loadable<DopTrip | null>(
+          this.feed.trips({ state: 'running', routeId: '', q: v.regNo, page: 0, size: 1 }).pipe(map(l => (l.rows[0]?.vehicleId === v.id ? l.rows[0] : null))),
+          this.lastTrip.get(v.id) ?? null
+        ).pipe(
+          tap(l => {
+            if (l.status === 'ready') this.lastTrip.set(v.id, l.data);
+          })
+        )
+      )
+    ),
+    { initialValue: { status: 'loading', data: null, error: '' } as Loadable<DopTrip | null> }
+  );
+
+  protected readonly facts = computed<Fact[]>(() => {
+    const v = this.vehicle();
+    const weak = v.gsmSignal < WEAK_SIGNAL;
+    return [
+      { label: 'Ignition', text: v.ignition ? 'On' : 'Off', tone: '' },
+      { label: 'Vehicle power', text: v.powerConnected ? 'Connected' : 'Cut', tone: v.powerConnected ? '' : 'bad' },
+      { label: 'Vehicle voltage', text: `${v.mainBatteryV.toFixed(1)} V`, tone: '' },
+      { label: 'Internal battery', text: `${v.internalBatteryV.toFixed(2)} V`, tone: '' },
+      { label: 'GPS', text: `${v.gpsFix ? 'Fix' : 'No fix'}, ${v.satellites} satellites`, tone: v.gpsFix ? '' : 'bad' },
+      { label: 'GSM signal', text: `${v.gsmSignal} of ${MAX_SIGNAL}${weak ? ' (weak)' : ''}`, tone: weak ? 'warn' : '' },
+      { label: 'Firmware', text: v.firmware || 'Not reported', tone: '' },
+      { label: 'IMEI', text: v.deviceImei || 'Not reported', tone: '' },
+    ];
+  });
+
+  protected readonly packetOpen = signal(false);
+  protected readonly packet = signal<Loadable<Packet>>({ status: 'loading', data: null, error: '' });
+
+  constructor() {
+    let timer: ReturnType<typeof setInterval> | undefined;
+    this.zone.runOutsideAngular(() => {
+      timer = setInterval(() => this.now.set(this.feed.now()), 1000);
+    });
+    inject(DestroyRef).onDestroy(() => clearInterval(timer));
+
+    // The raw packet follows the open vehicle while its section is open.
+    merge(toObservable(this.packetOpen), toObservable(this.key))
+      .pipe(
+        map(() => (this.packetOpen() ? this.vehicle().id : null)),
+        switchMap(id => (id ? loadable(this.feed.devicePacket(id), this.packet().data) : of(null))),
+        takeUntilDestroyed()
+      )
+      .subscribe(l => {
+        if (l) this.packet.set(l);
+      });
+  }
+
+  protected retryTrip(): void {
+    this.retry$.next();
+  }
+
+  protected acknowledge(a: DopAlert): void {
+    const done = (): void =>
+      this.busy.update(s => {
+        const n = new Set(s);
+        n.delete(a.id);
+        return n;
+      });
+    this.busy.update(s => new Set(s).add(a.id));
+    this.feed.acknowledge(a.id).subscribe({
+      next: () => {
+        done();
+        this.toast.success('Acknowledged');
+        this.acknowledged.emit(a.id);
+      },
+      error: () => {
+        done();
+        this.toast.error(`The ${ALERT_LABEL[a.type]} alert of ${a.regNo} was not acknowledged. Try again.`);
+      },
+    });
+  }
+
+  protected ago(epoch: number): string {
+    return agoText(epoch, this.now());
+  }
+  protected countdown(a: DopAlert): string {
+    return countdownText(a.ackDeadline, this.now());
+  }
+  protected overdue(a: DopAlert): boolean {
+    return this.now() > a.ackDeadline;
+  }
+  protected delay(v: DopVehicle): string {
+    return delayText(v.delayMin);
+  }
+  protected direction(heading: number): string {
+    return `${COMPASS[Math.round(heading / 45) % 8]} (${Math.round(heading)}°)`;
+  }
+  protected load(v: DopVehicle): string {
+    return v.loadKg != null && v.capacityKg
+      ? `${Math.round(v.loadKg)} kg, ${Math.round((v.loadKg / v.capacityKg) * 100)}% of ${Math.round(v.capacityKg)} kg`
+      : 'Not received';
+  }
+}

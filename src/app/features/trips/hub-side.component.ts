@@ -1,0 +1,109 @@
+import { DatePipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { BadgeComponent, CardComponent } from '../../ui';
+import { delayText, delayTone, relativeText } from '../../data/dop-format';
+import { HubBoardData } from '../../data/dop.models';
+import { DELAY_BADGE, HUB_STATE_TEXT } from './trip-ui';
+
+type Row = HubBoardData['arrivals'][number];
+
+interface Group {
+  title: string;
+  rows: Row[];
+}
+
+/** One side of the hub board (arrivals or departures): rows grouped by what the control room asks first. */
+@Component({
+  selector: 'app-hub-side',
+  standalone: true,
+  imports: [DatePipe, BadgeComponent, CardComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <ui-card [title]="title()" [subtitle]="rows().length + ' in this time window'" [flush]="true">
+      @if (groups().length === 0) {
+        <p class="px-5 py-8 text-center text-sm text-ink-muted">No {{ title().toLowerCase() }} in this time window.</p>
+      } @else {
+        <div class="overflow-x-auto">
+          <table class="w-full min-w-[34rem] text-sm">
+            <thead>
+              <tr class="th-muted text-left">
+                <th scope="col" class="px-5 py-2 font-medium">Vehicle</th>
+                <th scope="col" class="px-3 py-2 font-medium">{{ kind() === 'arrival' ? 'Coming from' : 'Going to' }}</th>
+                <th scope="col" class="px-3 py-2 font-medium">{{ kind() === 'arrival' ? 'Arrival' : 'Departure' }}</th>
+                <th scope="col" class="px-5 py-2 font-medium">Status</th>
+              </tr>
+            </thead>
+            @for (g of groups(); track g.title) {
+              <tbody>
+                <tr class="bg-canvas">
+                  <th scope="colgroup" colspan="4" class="border-y border-line-soft px-5 py-1.5 text-left text-xs font-semibold text-ink-2">
+                    {{ g.title }} <span class="font-normal text-ink-muted">({{ g.rows.length }})</span>
+                  </th>
+                </tr>
+                @for (r of g.rows; track r.key) {
+                  <tr class="border-b border-line-soft last:border-0" [class.text-ink-muted]="r.actual">
+                    <td class="px-5 py-2.5">
+                      <div class="font-semibold text-ink">{{ r.regNo }}</div>
+                      <div class="text-xs text-ink-muted">{{ r.driverName }}</div>
+                    </td>
+                    <td class="px-3 py-2.5">
+                      <div class="font-medium text-ink-2">{{ r.other }}</div>
+                      <div class="text-xs text-ink-muted">{{ r.routeName }}</div>
+                    </td>
+                    <td class="whitespace-nowrap px-3 py-2.5">
+                      <div class="font-semibold text-ink">{{ r.expectedAt | date: 'HH:mm' }}</div>
+                      <div class="text-xs text-ink-muted">{{ verb(r) }}, {{ when(r) }}</div>
+                      <div class="text-xs text-ink-muted">Plan {{ r.scheduledAt | date: 'HH:mm' }}</div>
+                    </td>
+                    <td class="px-5 py-2.5">
+                      <div class="flex flex-wrap gap-1">
+                        <ui-badge [tone]="r.state === 'at-hub' ? 'info' : 'neutral'">{{ stateText[r.state] }}</ui-badge>
+                        <ui-badge [tone]="tone(r)">{{ delay(r) }}</ui-badge>
+                        @if (r.vehicleStatus === 'offline') { <ui-badge tone="bad">Device offline</ui-badge> }
+                      </div>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            }
+          </table>
+        </div>
+      }
+    </ui-card>
+  `,
+})
+export class HubSideComponent {
+  readonly title = input.required<string>();
+  readonly kind = input.required<'arrival' | 'departure'>();
+  readonly rows = input.required<Row[]>();
+  readonly now = input.required<number>();
+
+  protected readonly stateText = HUB_STATE_TEXT;
+
+  protected readonly groups = computed<Group[]>(() => {
+    const arrival = this.kind() === 'arrival';
+    const groups: Group[] = [
+      { title: 'At the hub now', rows: [] },
+      { title: arrival ? 'Arriving next' : 'Leaving next', rows: [] },
+      { title: arrival ? 'Arrived' : 'Left', rows: [] },
+    ];
+    for (const r of this.rows()) {
+      const slot = r.state === 'at-hub' ? 0 : r.state === 'arrived' || r.state === 'departed' ? 2 : 1;
+      groups[slot].rows.push(r);
+    }
+    return groups.filter(g => g.rows.length > 0);
+  });
+
+  protected verb(r: Row): string {
+    return r.actual ? (r.kind === 'arrival' ? 'Arrived' : 'Left') : 'Expected';
+  }
+  protected when(r: Row): string {
+    return relativeText(r.expectedAt, this.now());
+  }
+  protected delay(r: Row): string {
+    return delayText(r.delayMin);
+  }
+  protected tone(r: Row) {
+    return DELAY_BADGE[delayTone(r.delayMin)];
+  }
+}
