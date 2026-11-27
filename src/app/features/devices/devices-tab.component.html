@@ -65,7 +65,7 @@
                 <th scope="col" class="px-3 py-2.5 font-medium">Network</th>
                 <th scope="col" class="px-3 py-2.5 font-medium">GPS</th>
                 <th scope="col" class="px-3 py-2.5 font-medium">Last packet</th>
-                <th scope="col" class="px-4 py-2.5 text-right font-medium">Ticket</th>
+                <th scope="col" class="sticky-end px-4 py-2.5 text-right font-medium">Ticket</th>
               </tr>
             </thead>
             <tbody>
@@ -103,10 +103,10 @@
                     }
                   </td>
                   <td class="whitespace-nowrap px-3 py-3 text-xs text-ink-2">{{ ago(d.lastPacketAt) }}</td>
-                  <td class="px-4 py-3 text-right">
+                  <td class="sticky-end px-4 py-3 text-right">
                     @if (d.ticketCode) {
                       <button type="button" class="text-sm font-medium text-red hover:underline" (click)="showTicket.emit(d.ticketCode); $event.stopPropagation()">{{ d.ticketCode }}</button>
-                    } @else if (d.canRaiseTicket) {
+                    } @else if (canWrite() && d.canRaiseTicket) {
                       <button type="button" class="btn btn-secondary !h-8 !px-3 !text-xs" (click)="startRaise(d); $event.stopPropagation()">Raise ticket</button>
                     } @else {
                       <span class="text-xs text-ink-muted">None needed</span>

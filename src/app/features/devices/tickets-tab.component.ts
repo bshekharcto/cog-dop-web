@@ -7,6 +7,7 @@ import {
   BadgeComponent, CardComponent, DrawerComponent, EmptyStateComponent, KpiComponent, Opt, PagerComponent, SelectComponent, TONE_SOLID, Tone, ToastService,
 } from '../../ui';
 import { DopFeed } from '../../data/dop-feed';
+import { AuthService } from '../../core/auth.service';
 import { downloadCsv, toCsv } from '../../data/csv';
 import { TICKET_TARGET_HOURS, TicketTimers, spanText, ticketTimers } from '../../data/dop-device-rules';
 import { DopTicket, TICKET_LABEL, TicketActionKind, TicketQuery, TicketType } from '../../data/dop.models';
@@ -42,6 +43,7 @@ export class TicketsTabComponent {
   private readonly feed = inject(DopFeed);
   private readonly toast = inject(ToastService);
   private readonly scope = inject(DopScopeService);
+  protected readonly canWrite = inject(AuthService).canWriteOps;
 
   /** A ticket code to search for (set when the Devices tab jumps here). */
   readonly focusCode = input('');

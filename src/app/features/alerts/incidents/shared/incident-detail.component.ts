@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { AuthService } from '../../../../core/auth.service';
 import { DopFeed } from '../../../../data/dop-feed';
 import { incidentTimers, levelName, policyFor, solveWindowText } from '../../../../data/dop-incident-rules';
 import { DopIncident, INCIDENT_LABEL, IncidentActionKind } from '../../../../data/dop.models';
@@ -81,40 +82,42 @@ const MODE: Record<Mode, { title: string; hint: string; button: string; toast: s
           </div>
         </section>
 
-        <section aria-label="Actions" class="space-y-3">
-          <h3 class="text-sm font-semibold text-ink">Actions</h3>
-          <div class="flex flex-wrap gap-2">
-            @if (i.acknowledgedAt === null) { <button type="button" class="btn btn-primary" [disabled]="busy()" (click)="act('acknowledge', '', 'Acknowledged')">Acknowledge</button> }
-            <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="open('call')">Log call</button>
-            <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="open('note')">Add note</button>
-            @if (t.level < 3) { <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="open('escalate')">Escalate</button> }
-            @if (isDevice() && !i.vendorTicket) { <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="open('vendor')">Raise vendor ticket</button> }
-            <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="open('resolve')">Resolve</button>
-          </div>
+        @if (canWrite()) {
+          <section aria-label="Actions" class="space-y-3">
+            <h3 class="text-sm font-semibold text-ink">Actions</h3>
+            <div class="flex flex-wrap gap-2">
+              @if (i.acknowledgedAt === null) { <button type="button" class="btn btn-primary" [disabled]="busy()" (click)="act('acknowledge', '', 'Acknowledged')">Acknowledge</button> }
+              <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="open('call')">Log call</button>
+              <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="open('note')">Add note</button>
+              @if (t.level < 3) { <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="open('escalate')">Escalate</button> }
+              @if (isDevice() && !i.vendorTicket) { <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="open('vendor')">Raise vendor ticket</button> }
+              <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="open('resolve')">Resolve</button>
+            </div>
 
-          @if (mode(); as m) {
-            <form class="space-y-3 rounded-lg border border-line bg-canvas p-4" (ngSubmit)="submit()">
-              <p class="text-sm font-semibold text-ink">{{ m === 'escalate' ? 'Escalate to ' + nextName() : cfg[m].title }}</p>
-              @if (m === 'call') {
-                <fieldset class="flex flex-wrap gap-4 text-sm">
-                  <legend class="sr-only">Result of the call</legend>
-                  <label class="flex items-center gap-2"><input type="radio" name="reached" [value]="true" [ngModel]="reached()" (ngModelChange)="reached.set($event)" /> Driver reached</label>
-                  <label class="flex items-center gap-2"><input type="radio" name="reached" [value]="false" [ngModel]="reached()" (ngModelChange)="reached.set($event)" /> Driver not reached</label>
-                </fieldset>
-              }
-              <div>
-                <label class="label" for="inc-act-text">{{ m === 'call' ? (reached() ? 'What the driver said' : 'Reason (no answer, phone off, out of coverage)') : cfg[m].hint }}</label>
-                <textarea id="inc-act-text" class="input min-h-[5rem]" rows="3" maxlength="400" name="text" [ngModel]="text()" (ngModelChange)="text.set($event)"></textarea>
-              </div>
-              @if (error()) { <p class="text-sm text-bad" role="alert">{{ error() }}</p> }
-              <div class="flex justify-end gap-2">
-                <button type="button" class="btn btn-ghost" (click)="mode.set(null)">Cancel</button>
-                <button type="submit" class="btn btn-primary" [disabled]="!canSubmit()">{{ cfg[m].button }}</button>
-              </div>
-            </form>
-          }
-          @if (!mode() && error()) { <p class="text-sm text-bad" role="alert">{{ error() }}</p> }
-        </section>
+            @if (mode(); as m) {
+              <form class="space-y-3 rounded-lg border border-line bg-canvas p-4" (ngSubmit)="submit()">
+                <p class="text-sm font-semibold text-ink">{{ m === 'escalate' ? 'Escalate to ' + nextName() : cfg[m].title }}</p>
+                @if (m === 'call') {
+                  <fieldset class="flex flex-wrap gap-4 text-sm">
+                    <legend class="sr-only">Result of the call</legend>
+                    <label class="flex items-center gap-2"><input type="radio" name="reached" [value]="true" [ngModel]="reached()" (ngModelChange)="reached.set($event)" /> Driver reached</label>
+                    <label class="flex items-center gap-2"><input type="radio" name="reached" [value]="false" [ngModel]="reached()" (ngModelChange)="reached.set($event)" /> Driver not reached</label>
+                  </fieldset>
+                }
+                <div>
+                  <label class="label" for="inc-act-text">{{ m === 'call' ? (reached() ? 'What the driver said' : 'Reason (no answer, phone off, out of coverage)') : cfg[m].hint }}</label>
+                  <textarea id="inc-act-text" class="input min-h-[5rem]" rows="3" maxlength="400" name="text" [ngModel]="text()" (ngModelChange)="text.set($event)"></textarea>
+                </div>
+                @if (error()) { <p class="text-sm text-bad" role="alert">{{ error() }}</p> }
+                <div class="flex justify-end gap-2">
+                  <button type="button" class="btn btn-ghost" (click)="mode.set(null)">Cancel</button>
+                  <button type="submit" class="btn btn-primary" [disabled]="!canSubmit()">{{ cfg[m].button }}</button>
+                </div>
+              </form>
+            }
+            @if (!mode() && error()) { <p class="text-sm text-bad" role="alert">{{ error() }}</p> }
+          </section>
+        }
       }
 
       <section aria-label="Timeline">
@@ -135,6 +138,7 @@ const MODE: Record<Mode, { title: string; hint: string; button: string; toast: s
 export class IncidentDetailComponent {
   private readonly feed = inject(DopFeed);
   private readonly toast = inject(ToastService);
+  protected readonly canWrite = inject(AuthService).canWriteOps;
 
   readonly incident = input.required<DopIncident>();
   readonly now = input.required<number>();
@@ -159,7 +163,7 @@ export class IncidentDetailComponent {
   protected readonly timers = computed(() => incidentTimers(this.incident(), this.now()));
   protected readonly status = computed(() => statusOf(this.incident()));
   protected readonly nextLevel = computed(() => nextLevelText(this.timers()));
-  protected readonly solveWindow = computed(() => solveWindowText(this.incident().type));
+  protected readonly solveWindow = computed(() => solveWindowText(this.incident().type, this.incident().resolveMin));
   protected readonly solveText = computed(() => {
     const t = this.timers();
     return t.pastResolveDeadline ? `${leftText(-Math.abs(t.resolveLeftMs)).replace(' late', '')} past the target` : leftText(t.resolveLeftMs);
@@ -169,13 +173,16 @@ export class IncidentDetailComponent {
   protected readonly phoneDigits = computed(() => (this.incident().driverPhone ?? '').replace(/\s+/g, ''));
   protected readonly nextName = computed(() => levelName(this.incident().type, Math.min(3, this.timers().level + 1) as 1 | 2 | 3));
   protected readonly ladder = computed(() => {
+    const i = this.incident();
     const t = this.timers();
-    const p = policyFor(this.incident().type);
+    const p = policyFor(i.type);
+    const l2Min = i.l2AfterMin ?? p.l2AfterMin;
+    const l3Min = i.l3AfterMin ?? p.l3AfterMin;
     const from = (min: number): string => (min === 0 ? 'at once' : min >= 120 ? `from ${min / 60} h` : `from ${min} min`);
     return [
       { level: 1, label: p.names[0], when: 'first response' },
-      { level: 2, label: p.names[1], when: from(p.l2AfterMin) },
-      { level: 3, label: p.names[2], when: from(p.l3AfterMin) },
+      { level: 2, label: p.names[1], when: from(l2Min) },
+      { level: 3, label: p.names[2], when: from(l3Min) },
     ].map(s => ({ ...s, state: s.level < t.level ? 'done' : s.level === t.level ? 'now' : 'next' }));
   });
   protected readonly canSubmit = computed(() => {

@@ -1,6 +1,7 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, model, output, signal } from '@angular/core';
 import { LucideAngularModule, Check } from 'lucide-angular';
+import { AuthService } from '../../core/auth.service';
 import { DopFeed } from '../../data/dop-feed';
 import { ShareActionKind, ShareRequest, ShareStatus } from '../../data/available.models';
 import { BadgeComponent, DrawerComponent, Tone, ToastService } from '../../ui';
@@ -64,10 +65,10 @@ const ACTION: Record<ShareActionKind, { title: string; hint: string; button: str
             </form>
           } @else {
             <div class="flex flex-wrap gap-2">
-              @if (r.status === 'requested') { <button type="button" class="btn btn-primary" (click)="ask('approve')">Approve</button> }
-              @if (r.status === 'approved') { <button type="button" class="btn btn-primary" (click)="ask('book')">Mark booked</button> }
-              @if (r.status === 'requested' || r.status === 'approved') { <button type="button" class="btn btn-secondary" (click)="ask('reject')">Reject</button> }
-              <button type="button" class="btn btn-secondary" (click)="ask('note')">Add note</button>
+              @if (canWrite() && r.status === 'requested') { <button type="button" class="btn btn-primary" (click)="ask('approve')">Approve</button> }
+              @if (canWrite() && r.status === 'approved') { <button type="button" class="btn btn-primary" (click)="ask('book')">Mark booked</button> }
+              @if (canWrite() && (r.status === 'requested' || r.status === 'approved')) { <button type="button" class="btn btn-secondary" (click)="ask('reject')">Reject</button> }
+              @if (canWrite()) { <button type="button" class="btn btn-secondary" (click)="ask('note')">Add note</button> }
             </div>
           }
 
@@ -103,6 +104,8 @@ const ACTION: Record<ShareActionKind, { title: string; hint: string; button: str
   `,
 })
 export class ShareDetailComponent {
+  private readonly auth = inject(AuthService);
+  protected readonly canWrite = computed(() => this.auth.hasPermission('Fleet', 'WRITE'));
   private readonly feed = inject(DopFeed);
   private readonly toast = inject(ToastService);
 
@@ -121,8 +124,10 @@ export class ShareDetailComponent {
   protected readonly busy = signal(false);
 
   constructor() {
+    // reset for each request and each time the drawer closes (reopening the same request must not keep the inline form)
     effect(() => {
       this.request()?.id;
+      if (this.open()) return;
       this.pending.set(null);
       this.note.set('');
     });

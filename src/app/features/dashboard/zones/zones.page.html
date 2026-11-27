@@ -1,43 +1,154 @@
-<p class="flex items-start gap-2 text-sm text-ink-muted" role="note">
-  Zones are drawn and edited in the Control room map. This screen only shows them.
-  <a routerLink="/control-room" class="font-medium text-red hover:underline">Open the Control room</a>
-</p>
-
 <dash-state [status]="state().status" [hasData]="!!state().data" [empty]="zones().length === 0"
   emptyTitle="No zones yet" emptyText="Draw a zone in the Control room map and it shows up here."
   errorTitle="The zones could not be loaded" [error]="state().error" (retry)="reload()">
   @if (state().data; as z) {
-    <div class="space-y-5">
-      <!-- zone list and map -->
-      <div class="grid gap-5 lg:grid-cols-12">
-        <ui-card class="lg:col-span-4" [title]="'Zones (' + z.zones.length + ')'" subtitle="Choose a zone to highlight it and filter the events." [flush]="true">
-          <ul class="max-h-[520px] divide-y divide-line-soft overflow-y-auto" aria-label="Zones">
-            @for (x of z.zones; track x.id) {
-              <li>
-                <button type="button" class="flex w-full items-center gap-3 px-5 py-3 text-left hover:bg-canvas"
-                  [class.bg-red-wash]="selectedId() === x.id" [attr.aria-pressed]="selectedId() === x.id" (click)="select(x)">
-                  <span class="h-8 w-1 shrink-0 rounded-full" [style.background]="typeColor[x.type]" aria-hidden="true"></span>
-                  <span class="min-w-0 flex-1">
-                    <span class="block truncate text-sm font-medium text-ink">{{ x.name }}</span>
-                    <span class="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
-                      <ui-badge [tone]="typeTone[x.type]">{{ typeLabel[x.type] }}</ui-badge>
-                      <span>{{ x.circle }}</span>
-                      <span>{{ x.shape === 'circle' ? 'Circle, ' + (x.radiusM ?? 0) + ' m' : 'Polygon' }}</span>
-                    </span>
-                  </span>
-                  <span class="text-right">
-                    <span class="block text-xl font-semibold leading-none tabular-nums text-ink">{{ x.insideNow }}</span>
-                    <span class="text-xs text-ink-muted">inside</span>
-                  </span>
-                </button>
-              </li>
+    <div class="space-y-4">
+      <!-- Tier 1: Compact 4-Tile Clickable Zone KPI Ribbon -->
+      @if (kpiSummary(); as ks) {
+        <section aria-label="Zone KPI summary" class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <button type="button" (click)="resetZoneFilters()"
+            class="group flex flex-col justify-between rounded-xl border border-line bg-surface p-3.5 text-left shadow-card transition-all hover:border-red/40 hover:shadow-pop">
+            <div class="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+              <span>Monitored zones</span>
+              <lucide-icon [img]="icons.pin" class="h-4 w-4 text-ink-muted group-hover:text-red transition-colors" aria-hidden="true" />
+            </div>
+            <div class="mt-1.5 flex items-baseline gap-2">
+              <span class="text-2xl font-bold tracking-tight text-ink tabular-nums">{{ ks.totalZones }}</span>
+              <span class="text-xs text-ink-muted">geofences</span>
+            </div>
+            <div class="mt-1 text-xs text-ink-2">Click to show all zones &amp; clear filters</div>
+          </button>
+
+          <button type="button" (click)="toggleOccupiedOnly()" [attr.aria-pressed]="occupiedOnly()"
+            class="group flex flex-col justify-between rounded-xl border p-3.5 text-left shadow-card transition-all hover:shadow-pop"
+            [class]="occupiedOnly() ? 'border-info bg-info-wash/35' : 'border-line bg-surface hover:border-info/40'">
+            <div class="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+              <span>Vehicles inside</span>
+              <lucide-icon [img]="icons.truck" class="h-4 w-4 text-info" aria-hidden="true" />
+            </div>
+            <div class="mt-1.5 flex items-baseline gap-2">
+              <span class="text-2xl font-bold tracking-tight text-info tabular-nums">{{ ks.totalInside }}</span>
+              <span class="text-xs text-ink-muted">across {{ ks.occupiedZones }} zones</span>
+            </div>
+            <div class="mt-1 text-xs font-medium" [class]="occupiedOnly() ? 'text-info' : 'text-ink-2'">
+              {{ occupiedOnly() ? 'Showing occupied only · Click to reset' : 'Click to filter occupied zones' }}
+            </div>
+          </button>
+
+          <button type="button" (click)="focusCriticalEvents()"
+            class="group flex flex-col justify-between rounded-xl border border-line bg-surface p-3.5 text-left shadow-card transition-all hover:border-bad/40 hover:shadow-pop">
+            <div class="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+              <span>Critical / Unauthorised</span>
+              <lucide-icon [img]="icons.alert" class="h-4 w-4 text-bad" aria-hidden="true" />
+            </div>
+            <div class="mt-1.5 flex items-baseline gap-2">
+              <span class="text-2xl font-bold tracking-tight tabular-nums" [class]="ks.criticalOrUnauth > 0 ? 'text-bad' : 'text-good'">{{ ks.criticalOrUnauth }}</span>
+              <span class="text-xs text-ink-muted">in last 24h</span>
+            </div>
+            <div class="mt-1 text-xs text-ink-2">Click to inspect critical zone events &rarr;</div>
+          </button>
+
+          <button type="button" (click)="focusSkipped()"
+            class="group flex flex-col justify-between rounded-xl border border-line bg-surface p-3.5 text-left shadow-card transition-all hover:border-warn/40 hover:shadow-pop">
+            <div class="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+              <span>Skipped checkpoints</span>
+              <lucide-icon [img]="icons.check" class="h-4 w-4 text-warn" aria-hidden="true" />
+            </div>
+            <div class="mt-1.5 flex items-baseline gap-2">
+              <span class="text-2xl font-bold tracking-tight tabular-nums" [class]="ks.skippedCount > 0 ? 'text-warn' : 'text-good'">{{ ks.skippedCount }}</span>
+              <span class="text-xs text-ink-muted">missed stops</span>
+            </div>
+            <div class="mt-1 text-xs text-ink-2">Click to inspect &amp; replay trips &rarr;</div>
+          </button>
+        </section>
+      }
+
+      <!-- Tier 2: Interactive Zones Inventory & Map -->
+      <div class="grid gap-4 lg:grid-cols-12">
+        <ui-card class="lg:col-span-4" [title]="'Zones (' + filteredZones().length + '/' + z.zones.length + ')'" subtitle="Search, filter by type, or pick a zone to zoom." [flush]="true">
+          <div actions>
+            @if (hasZoneListFilter()) {
+              <button type="button" class="btn btn-secondary !h-8 px-3 text-xs" (click)="resetZoneFilters()">Reset</button>
             }
-          </ul>
+          </div>
+
+          <!-- Inline 1-click Zone Filters inside card -->
+          <div class="space-y-2.5 border-b border-line-soft bg-canvas/30 px-4 py-3">
+            <div class="relative">
+              <lucide-icon [img]="icons.search" class="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+              <input type="text" [value]="zoneQuery()" (input)="onZoneQuery($event)" placeholder="Search zone or circle..."
+                aria-label="Search zones by name or circle"
+                class="h-8 w-full rounded-lg border border-line bg-surface pl-8 pr-7 text-xs text-ink placeholder:text-ink-muted focus:border-red focus:outline-none focus:ring-2 focus:ring-red/20" />
+              @if (zoneQuery()) {
+                <button type="button" (click)="zoneQuery.set('')" aria-label="Clear zone search"
+                  class="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-ink-muted hover:bg-line-soft hover:text-ink">
+                  <lucide-icon [img]="icons.x" class="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              }
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <dash-seg [compact]="true" label="Filter zones by category" [options]="typePills" [(value)]="typeFilter" />
+              <button type="button" (click)="toggleOccupiedOnly()" [attr.aria-pressed]="occupiedOnly()"
+                class="btn !h-8 px-3 text-xs"
+                [class.btn-primary]="occupiedOnly()" [class.btn-secondary]="!occupiedOnly()">
+                Occupied
+              </button>
+            </div>
+          </div>
+
+          @if (filteredZones().length) {
+            <ul class="ui-scroll max-h-[440px] divide-y divide-line-soft overflow-y-auto" aria-label="Zones list">
+              @for (x of filteredZones(); track x.id) {
+                <li>
+                  <button type="button" class="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-canvas"
+                    [class.bg-red-wash]="selectedId() === x.id" [attr.aria-pressed]="selectedId() === x.id" (click)="select(x)">
+                    <span class="h-9 w-1 shrink-0 rounded-full" [style.background]="typeColor[x.type]" aria-hidden="true"></span>
+                    <span class="min-w-0 flex-1">
+                      <span class="block truncate text-sm font-medium text-ink" [class.text-red]="selectedId() === x.id">{{ x.name }}</span>
+                      <span class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-muted">
+                        <ui-badge [tone]="typeTone[x.type]">{{ typeLabel[x.type] }}</ui-badge>
+                        <span>{{ x.circle }}</span>
+                        <span>{{ x.shape === 'circle' ? 'Circle, ' + (x.radiusM ?? 0) + ' m' : 'Polygon' }}</span>
+                      </span>
+                    </span>
+                    <span class="shrink-0 rounded-lg px-2 py-1 text-right" [class]="x.insideNow > 0 ? 'bg-info-wash/70' : 'bg-canvas'">
+                      <span class="block text-base font-bold leading-none tabular-nums" [class]="x.insideNow > 0 ? 'text-info' : 'text-ink-muted'">{{ x.insideNow }}</span>
+                      <span class="text-[10px] font-medium text-ink-muted">inside</span>
+                    </span>
+                  </button>
+                </li>
+              }
+            </ul>
+          } @else {
+            <div class="flex flex-col items-center justify-center gap-2 px-5 py-12 text-center">
+              <p class="text-sm font-medium text-ink">No matching zones found.</p>
+              <button type="button" class="btn btn-secondary !h-8 px-3 text-xs" (click)="resetZoneFilters()">Show all zones</button>
+            </div>
+          }
         </ui-card>
 
-        <ui-card class="lg:col-span-8" title="Zone map" subtitle="Vehicles inside a zone now are counted in the list." [flush]="true">
-          <div class="h-[420px] md:h-[520px]"><dash-zones-map [zones]="z.zones" [vehicles]="z.vehicles" [selectedId]="selectedId()" (zoneClick)="selectedId.set($event)" /></div>
-          <ul class="flex flex-wrap gap-x-5 gap-y-1 border-t border-line-soft px-5 py-2.5 text-xs text-ink-2" aria-label="Map key">
+        <ui-card class="lg:col-span-8" title="Zone map" subtitle="Click any polygon/circle or list item to isolate and inspect 24h events." [flush]="true">
+          <div actions class="flex flex-wrap items-center gap-2">
+            @if (selected(); as sel) {
+              <span class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-red/25 bg-red-wash px-2.5 text-xs font-semibold text-red">
+                <span class="max-w-[180px] truncate">{{ sel.name }}</span>
+                <span class="tabular-nums">({{ sel.insideNow }} inside)</span>
+                <button type="button" (click)="selectedId.set(null)" aria-label="Clear selected zone" class="ml-0.5 rounded hover:bg-surface/60">
+                  <lucide-icon [img]="icons.x" class="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </span>
+            }
+            <button type="button" class="btn btn-secondary !h-8 px-3 text-xs" (click)="fitMap()">
+              <lucide-icon [img]="icons.fit" class="h-3.5 w-3.5" aria-hidden="true" /> Fit all
+            </button>
+            <a routerLink="/control-room" class="btn btn-secondary !h-8 px-3 text-xs text-red hover:border-red/40">
+              Control Room <lucide-icon [img]="icons.arrow" class="h-3.5 w-3.5" aria-hidden="true" />
+            </a>
+          </div>
+          <div class="h-[400px] md:h-[490px]">
+            <dash-zones-map [zones]="z.zones" [vehicles]="z.vehicles" [selectedId]="selectedId()" [fitTrigger]="fitTrigger()" (zoneClick)="selectedId.set($event)" />
+          </div>
+          <ul class="flex flex-wrap gap-x-5 gap-y-1.5 border-t border-line-soft px-5 py-2.5 text-xs text-ink-2" aria-label="Map key">
             @for (t of types; track t.id) {
               <li class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-sm" [style.background]="t.color" aria-hidden="true"></span>{{ t.label }}</li>
             }
@@ -47,33 +158,52 @@
         </ui-card>
       </div>
 
-      <!-- events -->
-      <ui-card title="Zone events, last 24 hours" [subtitle]="selected() ? 'Zone: ' + selected()!.name : 'All zones. Newest first.'" [flush]="true">
-        <div actions class="flex flex-wrap items-center gap-2">
-          <div class="w-44"><ui-select label="Severity" [options]="severityOpts" [(value)]="severity" /></div>
-          <div class="w-48"><ui-select label="Event type" [options]="kindOpts" [(value)]="kind" /></div>
-          <div class="w-44"><ui-select label="Circle" [options]="circleOpts()" [(value)]="circle" /></div>
-          @if (selectedId()) {
-            <button type="button" class="btn btn-secondary" (click)="selectedId.set(null)">Show all zones</button>
-          }
-        </div>
-        <ui-grid [rows]="events()" [columns]="eventCols" [autoHeight]="true" paging="client" [pageSize]="10" />
-        @if (events().length === 0) {
-          <p class="px-5 py-4 text-sm text-ink-muted">No zone event matches the filters.</p>
-        }
-      </ui-card>
+      <!-- Tier 3: Unified 1-Click Tabbed Operational Panel -->
+      <div #opsPanel>
+        <ui-card [flush]="true">
+          <div class="px-5 pt-2">
+            <ui-tabs [items]="bottomTabs()" [(active)]="activeTab" />
+          </div>
 
-      <div class="grid gap-5 xl:grid-cols-2">
-        <ui-card [title]="'Skipped checkpoints (' + z.skipped.length + ')'" subtitle="Checkpoints a trip did not pass in the last 24 hours. Choose a row to replay the trip." [flush]="true">
-          @if (z.skipped.length) {
-            <ui-grid [rows]="z.skipped" [columns]="skippedCols" [autoHeight]="true" paging="client" [pageSize]="10" (rowClicked)="openTrip($event)" />
-          } @else {
-            <p class="px-5 py-6 text-sm text-ink-muted">No checkpoint was skipped in the last 24 hours.</p>
-          }
-        </ui-card>
+          @switch (activeTab()) {
+            @case ('events') {
+              <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line-soft bg-canvas/30 px-5 py-3">
+                <div class="flex flex-wrap items-center gap-3">
+                  <dash-seg [compact]="true" label="Filter events by severity" [options]="severityPills" [value]="severity()" (valueChange)="severity.set($event); critOrUnauth.set(false)" />
+                  <dash-seg [compact]="true" label="Filter events by event type" [options]="kindPills" [value]="kind()" (valueChange)="kind.set($event); critOrUnauth.set(false)" />
+                  @if (critOrUnauth()) { <span class="text-xs font-medium text-bad">Showing critical or unauthorised events</span> }
+                </div>
+                @if (selected(); as sel) {
+                  <button type="button" class="btn btn-secondary !h-8 px-3 text-xs" (click)="selectedId.set(null)">
+                    Scoped: {{ sel.name }} · Show all zones
+                  </button>
+                }
+              </div>
+              <ui-grid [rows]="events()" [columns]="eventCols" [autoHeight]="true" paging="client" [pageSize]="10" />
+              @if (events().length === 0) {
+                <p class="px-5 py-5 text-sm text-ink-2">No zone event matches the selected filters.</p>
+              }
+            }
 
-        <ui-card title="Touchpoint adherence" subtitle="Latest trip of each route: toll plazas and checkpoints, planned against actual pass time." [flush]="true">
-          <ui-grid [rows]="z.touchpoints" [columns]="touchCols" [autoHeight]="true" paging="client" [pageSize]="10" />
+            @case ('skipped') {
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft bg-canvas/30 px-5 py-2.5 text-xs text-ink-2">
+                <span>Checkpoints missed in the last 24 hours across monitored routes.</span>
+                <span class="font-semibold text-red">Click any row to open Trip Replay</span>
+              </div>
+              @if (z.skipped.length) {
+                <ui-grid [rows]="z.skipped" [columns]="skippedCols" [autoHeight]="true" paging="client" [pageSize]="10" (rowClicked)="openTrip($event)" />
+              } @else {
+                <p class="px-5 py-6 text-sm text-ink-2">No checkpoint was skipped in the last 24 hours.</p>
+              }
+            }
+
+            @case ('touchpoints') {
+              <div class="border-b border-line-soft bg-canvas/30 px-5 py-2.5 text-xs text-ink-2">
+                Latest trip of each route: toll plazas and checkpoints, planned against actual pass time.
+              </div>
+              <ui-grid [rows]="z.touchpoints" [columns]="touchCols" [autoHeight]="true" paging="client" [pageSize]="10" />
+            }
+          }
         </ui-card>
       </div>
     </div>

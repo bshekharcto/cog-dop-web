@@ -5,6 +5,7 @@ import { Observable } from 'rxjs';
 import { Check, LucideAngularModule, Wrench } from 'lucide-angular';
 import { BadgeComponent, CardComponent, DrawerComponent, EmptyStateComponent, Opt, SelectComponent, ToastService } from '../../ui';
 import { DopFeed } from '../../data/dop-feed';
+import { AuthService } from '../../core/auth.service';
 import { DopScopeService } from '../../data/dop-scope.service';
 import { InstallRequest, InstallStatus } from '../../data/dop.models';
 import { INSTALL_STAGES, INSTALL_STATUS } from './device-meta';
@@ -34,6 +35,7 @@ export class InstallsTabComponent {
   private readonly feed = inject(DopFeed);
   private readonly toast = inject(ToastService);
   private readonly scope = inject(DopScopeService);
+  protected readonly canWrite = inject(AuthService).canWriteOps;
 
   protected readonly icons = { done: Check, wrench: Wrench };
   protected readonly stages = INSTALL_STAGES;
@@ -66,11 +68,13 @@ export class InstallsTabComponent {
   protected readonly date = signal('');
   protected readonly circleOptions = computed<Opt[]>(() => this.scope.circles.map(c => ({ value: c, label: c })));
   protected readonly today = computed(() => new Date(this.feed.now()).toLocaleDateString('en-CA'));
+  protected readonly pastDate = computed(() => this.date() !== '' && this.date() < this.today());
   protected readonly valid = computed(() => {
     const d = this.dialog();
     if (!d) return false;
     if (d.kind === 'new') return this.regNo().trim() !== '' && this.circleName().trim() !== '';
-    if (d.kind === 'schedule') return /^\d{4}-\d{2}-\d{2}$/.test(this.date());
+    // the date picker's min does not stop a typed past day (BUG-15)
+    if (d.kind === 'schedule') return /^\d{4}-\d{2}-\d{2}$/.test(this.date()) && !this.pastDate();
     return true;
   });
 

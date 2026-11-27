@@ -45,7 +45,7 @@ const LINKS: Record<string, string> = {
           }
         </nav>
 
-        <main id="help-main" class="min-w-0">
+        <div id="help-main" class="min-w-0">
           @if (article(); as a) {
             <article class="rounded-xl border border-line bg-surface p-6 shadow-card sm:p-8" aria-labelledby="art-title">
               <button type="button" class="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-red hover:underline" (click)="back(a)">
@@ -129,7 +129,7 @@ const LINKS: Record<string, string> = {
               </div>
             }
           }
-        </main>
+        </div>
       </div>
     </div>
   `,

@@ -59,8 +59,8 @@ import { LoadStateComponent } from './shared/load-state.component';
                       @for (r of d.atRisk; track r.ref) {
                         <tr class="border-b border-line-soft">
                           <td class="px-5 py-2.5">
-                            @if (r.kind === 'incident') { <a class="font-medium text-info underline" routerLink="/alerts/register">{{ r.ref }}</a> }
-                            @else { <a class="font-medium text-info underline" routerLink="/alerts">{{ r.ref }}</a> }
+                            @if (r.kind === 'incident') { <a class="font-medium text-info underline" routerLink="/alerts/register" [queryParams]="{ incident: r.ref }">{{ r.ref }}</a> }
+                            @else { <a class="font-medium text-info underline" routerLink="/alerts" [queryParams]="{ alert: r.ref, vehicle: r.regNo }">{{ r.ref }}</a> }
                           </td>
                           <td class="px-3 py-2.5">{{ r.regNo }}</td>
                           <td class="px-3 py-2.5 text-ink-2">{{ r.what }}</td>

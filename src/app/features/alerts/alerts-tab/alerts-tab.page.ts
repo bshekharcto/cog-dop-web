@@ -1,13 +1,14 @@
-import { ScrollingModule } from '@angular/cdk/scrolling';
+import { CdkVirtualScrollViewport, ScrollingModule } from '@angular/cdk/scrolling';
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { CircleCheck, ClipboardPlus, LucideAngularModule, MapPin, OctagonAlert, Search, TriangleAlert, Volume2, VolumeX } from 'lucide-angular';
 import { combineLatest, debounceTime, distinctUntilChanged, forkJoin, map, skip, startWith, Subject, switchMap } from 'rxjs';
 import { DopAlertPopups, PopupMode } from '../../../data/dop-alert-popups.service';
 import { DopAlertSound } from '../../../data/dop-alert-sound.service';
 import { DopFeed } from '../../../data/dop-feed';
+import { AuthService } from '../../../core/auth.service';
 import { agoText, countdownText } from '../../../data/dop-format';
 import { Loadable, loadable } from '../../../data/dop-load';
 import { DopScopeService } from '../../../data/dop-scope.service';
@@ -47,6 +48,7 @@ export class AlertsTabPage {
   private readonly scope = inject(DopScopeService);
   private readonly popups = inject(DopAlertPopups);
   private readonly sound = inject(DopAlertSound);
+  protected readonly canWrite = inject(AuthService).canWriteOps;
   private readonly reload$ = new Subject<void>();
 
   protected readonly rowH = ROW_H;
@@ -94,7 +96,30 @@ export class AlertsTabPage {
   protected readonly allSelected = computed(() => this.openRows().length > 0 && this.openRows().every(a => this.selected().has(a.id)));
   protected readonly selectedCount = computed(() => this.selected().size);
 
+  /** Alert named by an SLA "About to breach" link (the last 8 characters of its id); marked in the list until Clear filters. */
+  protected readonly focusRef = signal('');
+  protected readonly focusId = computed(() => {
+    const ref = this.focusRef();
+    return ref ? this.rows().find(a => a.id.endsWith(ref))?.id ?? null : null;
+  });
+  private readonly viewport = viewChild(CdkVirtualScrollViewport);
+
   constructor() {
+    // Deep link from the SLA page: ?vehicle=<regNo> narrows the queue, ?alert=<ref> marks that alert.
+    const route = inject(ActivatedRoute);
+    const params = route.snapshot.queryParamMap;
+    if (params.has('vehicle') || params.has('alert')) {
+      this.search.set(params.get('vehicle') ?? '');
+      this.focusRef.set(params.get('alert') ?? '');
+      void inject(Router).navigate([], { relativeTo: route, queryParams: {}, replaceUrl: true });
+    }
+    effect(() => {
+      const id = this.focusId();
+      const vp = this.viewport();
+      const i = id ? this.rows().findIndex(a => a.id === id) : -1;
+      if (vp && i >= 0) queueMicrotask(() => vp.scrollToIndex(i));
+    });
+
     const clock = setInterval(() => this.now.set(this.feed.now()), 1000);
     inject(DestroyRef).onDestroy(() => clearInterval(clock));
 
@@ -149,6 +174,8 @@ export class AlertsTabPage {
     this.severity.set('all');
     this.type.set('');
     this.search.set('');
+    this.focusRef.set('');
+    this.dateRange.set({ from: '', to: '' }); // filtered() counts the dates, so the button must clear them too
   }
 
   protected setCircle(v: string): void {

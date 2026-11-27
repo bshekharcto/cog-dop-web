@@ -1,26 +1,25 @@
 <!-- toolbar: period, selective dates and customize -->
 <div class="flex flex-wrap items-center gap-3">
-  <div role="group" aria-label="Period" class="inline-flex rounded-lg border border-line bg-surface p-0.5 shadow-card">
-    @for (p of periods; track p.id) {
-      <button type="button" class="h-8 rounded-md px-3.5 text-sm font-medium transition-colors"
-        [class]="period() === p.id && !isCustom() ? 'bg-red text-white font-semibold' : 'text-ink-2 hover:bg-line-soft'"
-        [attr.aria-pressed]="period() === p.id && !isCustom()" (click)="setPeriod(p.id)">{{ p.label }}</button>
-    }
-  </div>
-
-  <!-- Selective Dates Calendar Range Picker -->
-  <div class="w-56 max-w-full">
-    <ui-date-range [from]="customFrom()" [to]="customTo()" [compact]="true" placeholder="Selective dates..." (rangeChange)="onDateRangeChange($event)" />
-  </div>
+  <dash-period-select [presets]="overviewPresets" [defaultDays]="7" (periodChange)="onPeriodChange($event)" />
 
   @if (kpis(); as k) {
     <span class="text-sm text-ink-muted hidden md:inline">{{ k.periodLabel }}.</span>
   }
   <span class="flex-1"></span>
-  <button type="button" class="btn btn-secondary h-8 px-3 text-xs" [attr.aria-pressed]="customizing()" aria-controls="customize-panel" (click)="customizing.set(!customizing())">
-    <lucide-icon [img]="icons.sliders" class="h-4 w-4" aria-hidden="true" />{{ customizing() ? 'Done' : 'Customize' }}
-  </button>
+  <div class="flex items-center gap-2">
+    <button type="button" class="btn btn-secondary !h-8 px-3 text-xs" (click)="reload()" [disabled]="state().status === 'loading'" aria-label="Refresh dashboard data">
+      <lucide-icon [img]="icons.refresh" class="h-3.5 w-3.5" [class.animate-spin]="state().status === 'loading'" aria-hidden="true" />
+      Refresh
+    </button>
+    <button type="button" class="btn btn-secondary !h-8 px-3 text-xs" [attr.aria-pressed]="customizing()" aria-controls="customize-panel" (click)="customizing.set(!customizing())">
+      <lucide-icon [img]="icons.sliders" class="h-4 w-4" aria-hidden="true" />{{ customizing() ? 'Done' : 'Customize' }}
+    </button>
+  </div>
 </div>
+
+@if (customizing()) {
+  <dash-customize [layout]="customizableLayout()" (toggle)="toggle($event)" (move)="move($event)" (reset)="reset()" (done)="customizing.set(false)" />
+}
 
 @if (state().status === 'error') {
   <div role="alert" class="flex flex-wrap items-center gap-3 rounded-xl border border-bad/30 bg-bad-wash px-5 py-3.5">
@@ -32,128 +31,297 @@
   </div>
 }
 
-<!-- top row: fleet summary and what needs attention -->
+<!-- TIER 1: EXECUTIVE KPI SCORECARD RIBBON (5 High-Density Tiles) -->
+@if (kpis(); as k) {
+  <section aria-label="Executive KPI Scorecards" class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+    <!-- Tile 1: Total Fleet -->
+    <a routerLink="/devices" class="group flex flex-col justify-between rounded-xl border border-line border-t-2 border-t-transparent bg-surface p-4 shadow-card hover:border-red/40 hover:border-t-red hover:shadow-pop transition-all">
+      <div class="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-ink-muted">
+        <span>Total Fleet</span>
+        <lucide-icon [img]="icons.truck" class="h-4 w-4 text-ink-muted group-hover:text-red transition-colors" aria-hidden="true" />
+      </div>
+      <div class="mt-2 flex items-baseline gap-2">
+        <span class="text-3xl font-bold tracking-tight text-ink tabular-nums">{{ k.fleet.total }}</span>
+        <span class="text-xs text-ink-muted">vehicles</span>
+      </div>
+      <div class="mt-2 flex items-center justify-between gap-1.5 text-xs text-ink-2">
+        <span class="flex items-center gap-1.5">
+          <span class="h-2 w-2 rounded-full bg-good"></span>
+          <span class="font-semibold text-good">{{ k.fleet.active }} active</span>
+          <span class="text-ink-muted">({{ (k.fleet.total ? (k.fleet.active / k.fleet.total) * 100 : 0) | number:'1.0-0' }}%)</span>
+        </span>
+        <lucide-icon [img]="icons.arrow" class="h-3.5 w-3.5 text-ink-muted opacity-70 transition-all group-hover:translate-x-0.5 group-hover:text-red group-hover:opacity-100" aria-hidden="true" />
+      </div>
+    </a>
+
+    <!-- Tile 2: In Transit -->
+    <a routerLink="/control-room" class="group flex flex-col justify-between rounded-xl border border-line border-t-2 border-t-transparent bg-surface p-4 shadow-card hover:border-info/40 hover:border-t-info hover:shadow-pop transition-all">
+      <div class="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-ink-muted">
+        <span>In Transit</span>
+        <lucide-icon [img]="icons.route" class="h-4 w-4 text-ink-muted group-hover:text-info transition-colors" aria-hidden="true" />
+      </div>
+      <div class="mt-2 flex items-baseline gap-2">
+        <span class="text-3xl font-bold tracking-tight text-ink tabular-nums">{{ k.fleet.onTrip }}</span>
+        <span class="text-xs text-ink-muted">on road</span>
+      </div>
+      <div class="mt-2 flex items-center justify-between gap-1.5 text-xs text-ink-2">
+        <span class="flex items-center gap-1.5">
+          <span class="h-2 w-2 rounded-full bg-info"></span>
+          <span class="font-semibold text-info">{{ (k.fleet.total ? (k.fleet.onTrip / k.fleet.total) * 100 : 0) | number:'1.1-1' }}%</span>
+          <span class="text-ink-muted">deployed</span>
+        </span>
+        <lucide-icon [img]="icons.arrow" class="h-3.5 w-3.5 text-ink-muted opacity-70 transition-all group-hover:translate-x-0.5 group-hover:text-info group-hover:opacity-100" aria-hidden="true" />
+      </div>
+    </a>
+
+    <!-- Tile 3: On-Time SLA -->
+    <a routerLink="/trips/list" class="group flex flex-col justify-between rounded-xl border border-line border-t-2 border-t-transparent bg-surface p-4 shadow-card hover:border-good/40 hover:border-t-good hover:shadow-pop transition-all">
+      <div class="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-ink-muted">
+        <span>On-Time SLA</span>
+        <lucide-icon [img]="icons.clock" class="h-4 w-4 text-ink-muted group-hover:text-good transition-colors" aria-hidden="true" />
+      </div>
+      <div class="mt-2 flex items-baseline gap-2">
+        <span class="text-3xl font-bold tracking-tight text-ink tabular-nums">{{ k.onTime.pct }}%</span>
+        <span class="text-xs text-ink-muted">adherence</span>
+      </div>
+      <div class="mt-2 flex items-center justify-between gap-1.5 text-xs text-ink-2">
+        <span class="flex items-center gap-1.5">
+          <span class="h-2 w-2 rounded-full bg-good"></span>
+          <span class="text-ink-2 font-medium">{{ k.onTime.trips | number }} trips scheduled</span>
+        </span>
+        <lucide-icon [img]="icons.arrow" class="h-3.5 w-3.5 text-ink-muted opacity-70 transition-all group-hover:translate-x-0.5 group-hover:text-good group-hover:opacity-100" aria-hidden="true" />
+      </div>
+    </a>
+
+    <!-- Tile 4: Urgent Alerts -->
+    <a routerLink="/alerts" class="group flex flex-col justify-between rounded-xl border border-line border-t-2 border-t-transparent bg-surface p-4 shadow-card hover:border-bad/40 hover:border-t-bad hover:shadow-pop transition-all">
+      <div class="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-ink-muted">
+        <span>Critical Alerts</span>
+        <lucide-icon [img]="icons.alert" class="h-4 w-4 text-bad" aria-hidden="true" />
+      </div>
+      <div class="mt-2 flex items-baseline gap-2">
+        <span class="text-3xl font-bold tracking-tight text-bad tabular-nums">{{ k.alerts.bySeverity.critical }}</span>
+        <span class="text-xs text-ink-muted">critical</span>
+      </div>
+      <div class="mt-2 flex items-center justify-between gap-1.5 text-xs text-ink-2">
+        <span class="flex items-center gap-1.5">
+          <span class="h-2 w-2 rounded-full bg-warn"></span>
+          <span class="font-medium text-ink-muted">{{ k.alerts.bySeverity.warning }} warnings</span>
+        </span>
+        <lucide-icon [img]="icons.arrow" class="h-3.5 w-3.5 text-ink-muted opacity-70 transition-all group-hover:translate-x-0.5 group-hover:text-bad group-hover:opacity-100" aria-hidden="true" />
+      </div>
+    </a>
+
+    <!-- Tile 5: Silent Units -->
+    <a routerLink="/devices" class="group flex flex-col justify-between rounded-xl border border-line border-t-2 border-t-transparent bg-surface p-4 shadow-card hover:border-warn/40 hover:border-t-warn hover:shadow-pop transition-all col-span-2 sm:col-span-1">
+      <div class="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-ink-muted">
+        <span>Silent Units</span>
+        <lucide-icon [img]="icons.radio" class="h-4 w-4 text-warn" aria-hidden="true" />
+      </div>
+      <div class="mt-2 flex items-baseline gap-2">
+        <span class="text-3xl font-bold tracking-tight text-warn tabular-nums">{{ k.fleet.inactive }}</span>
+        <span class="text-xs text-ink-muted">inactive</span>
+      </div>
+      <div class="mt-2 flex items-center justify-between gap-1.5 text-xs text-ink-2">
+        <span class="flex items-center gap-1.5">
+          <span class="text-ink-muted">Fleet uptime:</span>
+          <span class="font-bold tabular-nums text-ink">{{ k.deviceUptime.avgPct }}%</span>
+        </span>
+        <lucide-icon [img]="icons.arrow" class="h-3.5 w-3.5 text-ink-muted opacity-70 transition-all group-hover:translate-x-0.5 group-hover:text-warn group-hover:opacity-100" aria-hidden="true" />
+      </div>
+    </a>
+  </section>
+} @else {
+  <section aria-label="Loading KPI scorecards" class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 motion-safe:animate-pulse">
+    <div class="h-28 rounded-xl bg-line-soft"></div>
+    <div class="h-28 rounded-xl bg-line-soft"></div>
+    <div class="h-28 rounded-xl bg-line-soft"></div>
+    <div class="h-28 rounded-xl bg-line-soft"></div>
+    <div class="col-span-2 sm:col-span-1 h-28 rounded-xl bg-line-soft"></div>
+  </section>
+}
+
+<!-- TIER 2: LIVE OPERATIONAL COMMAND STRIP (8 + 4 Grid) -->
 <div class="grid gap-4 lg:grid-cols-12">
-  <section class="rounded-xl border border-line bg-surface p-5 shadow-card lg:col-span-7" aria-label="Fleet summary">
+  <!-- Tier 2A: Fleet Pulse & On-Time Performance Trend (8 cols) -->
+  <section class="min-w-0 rounded-xl border border-line bg-surface p-5 shadow-card lg:col-span-8 flex flex-col justify-between" aria-label="Fleet pulse and on-time performance">
     @if (kpis(); as k) {
       @if (view(); as v) {
-        <div class="flex flex-wrap items-center gap-x-5 gap-y-4">
-          <div class="flex items-center gap-3.5 shrink-0">
-            <dash-ring [value]="k.fleet.utilizationPct" label="Fleet utilization" [size]="104" [color]="accent" />
-            <div>
-              <p class="text-sm font-medium text-ink">Utilization</p>
-              <p class="text-xs text-ink-muted">{{ k.periodLabel }}</p>
+        <div>
+          <!-- Pulse Header -->
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <h2 class="text-base font-semibold tracking-tight text-ink">Fleet Pulse &amp; Live Deployment</h2>
+              <span class="inline-flex items-center gap-1.5 rounded-md bg-good/10 px-2 py-0.5 text-[11px] font-semibold text-good border border-good/20">
+                <span class="h-1.5 w-1.5 rounded-full bg-good animate-pulse"></span>Live Rail
+              </span>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 text-xs font-semibold">
+              <a routerLink="/dashboard/heatmaps" class="text-ink-2 hover:text-red transition-colors">Heat-maps &rarr;</a>
+              <span class="text-line-strong" aria-hidden="true">·</span>
+              <a routerLink="/dashboard/zones" class="text-ink-2 hover:text-red transition-colors">Zones &rarr;</a>
+              <span class="text-line-strong" aria-hidden="true">·</span>
+              <a routerLink="/control-room" class="text-red hover:underline inline-flex items-center gap-1">
+                Open Control Room &rarr;
+              </a>
             </div>
           </div>
-          <dl class="grid min-w-0 flex-1 grid-cols-4 gap-x-2 sm:gap-x-4 gap-y-2">
-            <div><dt class="text-xs sm:text-sm text-ink-muted whitespace-nowrap">Total vehicles</dt><dd class="mt-0.5 text-2xl sm:text-3xl font-semibold leading-none text-ink">{{ k.fleet.total }}</dd></div>
-            <div><dt class="text-xs sm:text-sm text-ink-muted whitespace-nowrap">Active</dt><dd class="mt-0.5 text-2xl sm:text-3xl font-semibold leading-none text-ink">{{ k.fleet.active }}</dd></div>
-            <div><dt class="text-xs sm:text-sm text-ink-muted whitespace-nowrap">Inactive</dt><dd class="mt-0.5 text-2xl sm:text-3xl font-semibold leading-none" [class]="k.fleet.inactive > 0 ? 'text-warn' : 'text-ink'">{{ k.fleet.inactive }}</dd></div>
-            <div><dt class="text-xs sm:text-sm text-ink-muted whitespace-nowrap">On trip now</dt><dd class="mt-0.5 text-2xl sm:text-3xl font-semibold leading-none text-ink">{{ k.fleet.onTrip }}</dd></div>
-          </dl>
-        </div>
-        <div class="mt-5">
-          <div class="flex h-2.5 overflow-hidden rounded-full bg-line-soft" role="img"
-            [attr.aria-label]="k.fleet.onTrip + ' on trip, ' + k.fleet.offTrip + ' off trip, ' + k.fleet.inactive + ' inactive'">
-            @for (s of v.fleetBar; track s.label) { <div [class]="s.cls" [style.width.%]="s.pct"></div> }
+
+          <!-- Transit Rail Segment -->
+          <div class="mt-3.5 rounded-lg bg-canvas/60 border border-line-soft p-3.5">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div class="flex items-center gap-2.5">
+                <span class="text-xs font-bold uppercase tracking-wider text-ink-muted">Transit Rail</span>
+                <span class="text-xs font-medium text-ink"><span class="tabular-nums font-bold text-base text-ink">{{ k.fleet.onTrip }}</span> of {{ k.fleet.total }} vehicles on road</span>
+              </div>
+              <span class="text-[11px] text-ink-muted">Inactive: device silent</span>
+            </div>
+            <div class="flex h-3 overflow-hidden rounded-full bg-line-soft shadow-inner" role="img"
+              [attr.aria-label]="k.fleet.onTrip + ' on trip, ' + (k.fleet.active - k.fleet.onTrip) + ' off trip, ' + k.fleet.inactive + ' inactive'">
+              @for (s of v.fleetBar; track s.label) {
+                <div [class]="s.cls" [style.width.%]="s.pct" class="transition-all duration-300"></div>
+              }
+            </div>
+            <div class="mt-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-xs">
+              <ul class="flex flex-wrap items-center gap-x-5 gap-y-1">
+                @for (s of v.fleetBar; track s.label) {
+                  <li class="flex items-center gap-1.5">
+                    <span class="h-2 w-2 rounded-full" [class]="s.cls" aria-hidden="true"></span>
+                    <span class="text-ink-2">{{ s.label }}:</span>
+                    <span class="font-bold tabular-nums text-ink">{{ s.n }}</span>
+                    <span class="text-[11px] text-ink-muted">({{ s.pct | number:'1.1-1' }}%)</span>
+                  </li>
+                }
+              </ul>
+              <span class="text-xs font-medium text-ink-muted">Fleet Utilization: <strong class="text-ink font-semibold">{{ k.fleet.utilizationPct }}%</strong></span>
+            </div>
           </div>
-          <ul class="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-ink-2">
-            @for (s of v.fleetBar; track s.label) {
-              <li class="flex items-center gap-1.5"><span class="h-2 w-2 rounded-full" [class]="s.cls" aria-hidden="true"></span>{{ s.label }} <span class="font-medium text-ink">{{ s.n }}</span></li>
-            }
-            <li class="text-ink-muted">Inactive means the device is silent.</li>
-          </ul>
+        </div>
+
+        <!-- On-Time Performance Trend Chart -->
+        <div class="mt-4 pt-4 border-t border-line-soft flex-1 flex flex-col justify-between">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-ink-muted">On-Time SLA Performance Trend</h3>
+                <span class="text-[11px] text-ink-muted">(grace: &plusmn;15m)</span>
+              </div>
+              <div class="mt-1 flex items-baseline gap-2">
+                <a [routerLink]="meta.onTime.link" class="text-2xl font-bold tracking-tight text-ink hover:text-red tabular-nums transition-colors" [attr.aria-label]="'On time ' + k.onTime.pct + ' percent, open the trips'">
+                  {{ k.onTime.pct }}%
+                </a>
+                <span class="text-xs text-ink-muted">of {{ k.onTime.trips | number }} trips on schedule</span>
+              </div>
+            </div>
+            <a [routerLink]="meta.onTime.link" class="text-xs font-medium text-ink-2 hover:text-red transition-colors">
+              View trip details &rarr;
+            </a>
+          </div>
+          <ui-chart class="mt-2" [option]="v.onTime" height="205px" />
         </div>
       }
     } @else {
-      <div class="space-y-4 motion-safe:animate-pulse" aria-busy="true" aria-label="Loading the fleet summary">
-        <div class="flex gap-6"><div class="h-28 w-28 rounded-full bg-line-soft"></div><div class="grid flex-1 grid-cols-4 gap-4"><div class="h-14 rounded bg-line-soft"></div><div class="h-14 rounded bg-line-soft"></div><div class="h-14 rounded bg-line-soft"></div><div class="h-14 rounded bg-line-soft"></div></div></div>
-        <div class="h-2.5 rounded-full bg-line-soft"></div>
+      <div class="space-y-4 motion-safe:animate-pulse" aria-busy="true" aria-label="Loading fleet pulse">
+        <div class="h-6 w-48 rounded bg-line-soft"></div>
+        <div class="h-16 rounded-lg bg-line-soft"></div>
+        <div class="h-48 rounded-lg bg-line-soft"></div>
       </div>
     }
   </section>
 
-  <nav class="rounded-xl border border-line bg-surface shadow-card lg:col-span-5" aria-label="Needs attention now">
-    <h2 class="px-5 pb-1 pt-4 text-base font-semibold text-ink">Needs attention now</h2>
+  <!-- Tier 2B: Dispatch Attention Deck (4 cols) -->
+  <nav class="rounded-xl border border-line bg-surface shadow-card lg:col-span-4 flex flex-col" aria-label="Dispatch attention deck">
+    <div class="flex items-center justify-between border-b border-line-soft px-5 py-3.5">
+      <div>
+        <h2 class="text-base font-semibold tracking-tight text-ink">Dispatch Attention Deck</h2>
+        <p class="text-xs text-ink-muted">Real-time alerts &amp; active exceptions</p>
+      </div>
+      <span class="inline-flex items-center rounded-md bg-warn/10 px-2 py-0.5 text-xs font-semibold text-warn border border-warn/20">Active</span>
+    </div>
     @if (attention(); as items) {
-      <ul class="px-2 pb-2">
+      <ul class="p-3 space-y-2 flex-1">
         @for (a of items; track a.label) {
           <li>
-            <a [routerLink]="a.link" class="flex items-center gap-3 rounded-lg px-3 py-2 hover:bg-canvas" [attr.aria-label]="a.n + ' ' + a.label + ', open'">
-              <span class="h-2 w-2 shrink-0 rounded-full" [class]="tonDot[a.tone]" aria-hidden="true"></span>
-              <span class="min-w-0 flex-1 truncate text-sm text-ink">{{ a.label }}</span>
-              <span class="text-xs font-medium" [class]="tonText[a.tone]">{{ tonWord[a.tone] }}</span>
-              <span class="w-10 text-right text-xl font-semibold tabular-nums text-ink">{{ a.n }}</span>
+            <a [routerLink]="a.link" class="group flex items-center justify-between gap-3 rounded-lg border border-line-soft bg-canvas/40 px-3.5 py-2.5 transition-all hover:border-line hover:bg-canvas hover:shadow-sm" [attr.aria-label]="a.n + ' ' + a.label + ', open'">
+              <div class="min-w-0 flex-1">
+                <p class="truncate text-xs font-medium text-ink group-hover:text-red transition-colors">{{ a.label }}</p>
+                <p class="text-[11px] text-ink-muted">{{ a.n === 0 ? 'Normal condition' : 'Requires operational action' }}</p>
+              </div>
+              <ui-badge [tone]="a.tone" [dot]="true">{{ tonWord[a.tone] }}</ui-badge>
+              <span class="w-10 text-right text-base font-bold tabular-nums text-ink group-hover:text-red transition-colors">{{ a.n }}</span>
             </a>
           </li>
         }
       </ul>
+      <div class="border-t border-line-soft p-3 bg-canvas/30 rounded-b-xl">
+        <a routerLink="/alerts" class="btn btn-secondary w-full justify-center text-xs py-1.5 h-auto">
+          View All Alerts &amp; Incidents &rarr;
+        </a>
+      </div>
     } @else if (attention() === null) {
-      <p class="px-5 pb-4 text-sm text-ink-muted">The counts could not be read. Reload the page to try again.</p>
+      <p class="px-5 py-4 text-sm text-ink-muted">The counts could not be read. Reload the page to try again.</p>
     } @else {
-      <p class="px-5 pb-4 text-sm text-ink-muted">Counting...</p>
+      <div class="p-4 space-y-3 motion-safe:animate-pulse">
+        <div class="h-10 rounded bg-line-soft"></div>
+        <div class="h-10 rounded bg-line-soft"></div>
+        <div class="h-10 rounded bg-line-soft"></div>
+        <div class="h-10 rounded bg-line-soft"></div>
+      </div>
     }
   </nav>
 </div>
 
-@if (customizing()) {
-  <dash-customize [layout]="layout()" (toggle)="toggle($event)" (move)="move($event)" (reset)="reset()" />
-}
-
-<!-- widgets -->
-@if (visible().length === 0) {
+<!-- TIER 3: MODULAR OPERATIONAL INTELLIGENCE MATRIX (12-Column Responsive Grid) -->
+@if (tier3Widgets().length === 0) {
   <div class="rounded-xl border border-line bg-surface shadow-card">
-    <ui-empty title="All widgets are hidden" text="Open Customize and switch some widgets on." />
+    <ui-empty title="All operational widgets are hidden" text="Open Customize and switch some widgets on." />
   </div>
 } @else {
-@if (kpis(); as k) {
-  @if (view(); as v) {
-    <div class="grid grid-flow-dense gap-4 lg:grid-cols-12" [class.opacity-60]="state().status === 'loading'" [attr.aria-busy]="state().status === 'loading'">
-      @for (w of visible(); track w.id) {
-        <dash-widget [class]="meta[w.id].span" [title]="meta[w.id].title" [about]="meta[w.id].about" [link]="meta[w.id].link" >
+  @if (kpis(); as k) {
+    @if (view(); as v) {
+      <ng-template #widgetCard let-w>
+        <dash-widget [attr.data-widget-id]="w.id" [title]="widgetMeta(w.id).title" [about]="widgetMeta(w.id).about" [link]="widgetMeta(w.id).link">
           @switch (w.id) {
-            @case ('fleetUtilization') {
-              <div class="flex items-center gap-5">
-                <dash-ring [value]="k.fleetUtilization.pct" label="Fleet utilization" [size]="108" [color]="accent" />
-                <p class="text-sm text-ink-2"><span class="font-semibold text-ink">{{ k.fleetUtilization.used }} of {{ k.fleetUtilization.total }}</span> vehicles made a trip in this period.</p>
-              </div>
-            }
             @case ('capacityUse') {
-              <div class="flex items-center gap-5">
+              <div class="my-auto flex items-center gap-5">
                 <dash-ring [value]="k.capacityUse.pct" label="Capacity use" [size]="108" [color]="accent" />
-                <p class="text-sm text-ink-2">Average of <span class="font-semibold text-ink">{{ k.capacityUse.trips }} trips</span> with load data. The load comes from India Post IT 2.0; the device does not weigh mail.</p>
+                <div>
+                  <p class="text-sm font-semibold text-ink">Average of {{ k.capacityUse.trips | number }} trips</p>
+                  <p class="mt-1 text-xs text-ink-2">Trips with load telemetry from India Post IT 2.0 system.</p>
+                </div>
               </div>
             }
             @case ('fuel') {
-              <div class="flex flex-1 items-start gap-3 rounded-lg border border-dashed border-line bg-canvas p-4" role="note">
-                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-line-soft text-ink-muted"><lucide-icon [img]="icons.fuel" class="h-5 w-5" aria-hidden="true" /></span>
+              <div class="my-auto flex items-start gap-3 rounded-lg border border-dashed border-line bg-canvas p-4" role="note">
+                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-line-soft text-ink-muted">
+                  <lucide-icon [img]="icons.fuel" class="h-5 w-5" aria-hidden="true" />
+                </span>
                 <div>
                   <p class="font-semibold text-ink">Needs a fuel sensor</p>
                   <p class="mt-0.5 text-sm text-ink-2">{{ k.fuel.reason }}</p>
                 </div>
               </div>
             }
-            @case ('onTime') {
-              <div class="flex flex-wrap items-end gap-x-4 gap-y-1">
-                <a [routerLink]="meta.onTime.link" class="text-5xl font-semibold leading-none text-ink hover:text-red" [attr.aria-label]="'On time ' + k.onTime.pct + ' percent, open the trips'">{{ k.onTime.pct }}%</a>
-                <p class="pb-1 text-sm text-ink-muted">of {{ k.onTime.trips }} trips on time, within the grace set in Alert Rules</p>
-              </div>
-              <ui-chart class="mt-3" [option]="v.onTime" height="210px" />
-            }
             @case ('alerts') {
-              <div class="flex items-end gap-3">
-                <a [routerLink]="meta.alerts.link" class="text-4xl font-semibold leading-none text-ink hover:text-red" [attr.aria-label]="k.alerts.total + ' alerts, open the alerts'">{{ k.alerts.total }}</a>
+              <div class="flex shrink-0 items-baseline justify-between gap-3">
+                <a [routerLink]="meta.alerts.link" class="text-3xl font-bold tracking-tight text-ink hover:text-red tabular-nums transition-colors" [attr.aria-label]="k.alerts.total + ' alerts, open the alerts'">{{ k.alerts.total }}</a>
                 <div class="flex flex-wrap gap-1.5 pb-0.5">
                   <ui-badge tone="bad">Critical {{ k.alerts.bySeverity.critical }}</ui-badge>
                   <ui-badge tone="warn">Warning {{ k.alerts.bySeverity.warning }}</ui-badge>
                 </div>
               </div>
               @if (k.alerts.byType.length) {
-                <div class="mt-3 flex items-center gap-4">
+                <div class="mt-3 flex min-h-0 flex-1 items-start gap-4">
                   <ui-chart class="w-36 shrink-0" [option]="v.alertRing" height="144px" />
-                  <ul class="min-w-0 flex-1 space-y-1 text-sm">
+                  <ul class="ui-scroll max-h-full min-w-[150px] flex-1 space-y-1.5 overflow-y-auto pr-1 text-xs">
                     @for (a of v.alertLegend; track a.label) {
-                      <li class="flex items-center gap-2"><span class="h-2.5 w-2.5 shrink-0 rounded-sm" [style.background]="a.color" aria-hidden="true"></span><span class="min-w-0 flex-1 truncate text-ink-2">{{ a.label }}</span><span class="font-medium tabular-nums text-ink">{{ a.value }}</span></li>
+                      <li class="flex items-center justify-between gap-2">
+                        <span class="flex items-center gap-1.5 min-w-0 truncate text-ink-2">
+                          <span class="h-2.5 w-2.5 shrink-0 rounded" [style.background]="a.color" aria-hidden="true"></span>
+                          <span class="truncate">{{ a.label }}</span>
+                        </span>
+                        <span class="font-bold tabular-nums text-ink">{{ a.value }}</span>
+                      </li>
                     }
                   </ul>
                 </div>
@@ -162,54 +330,54 @@
               }
             }
             @case ('delay') {
-              <div class="flex flex-wrap items-end gap-x-4 gap-y-1">
-                <a [routerLink]="meta.delay.link" class="text-4xl font-semibold leading-none text-ink hover:text-red" [attr.aria-label]="'Average delay ' + k.delay.avgMin + ' minutes, open the report'">{{ k.delay.avgMin }} min</a>
-                <p class="pb-0.5 text-sm text-ink-muted">behind the timetable; early trips count as zero</p>
+              <div class="flex shrink-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+                <a [routerLink]="meta.delay.link" class="text-3xl font-bold tracking-tight text-ink hover:text-red tabular-nums transition-colors" [attr.aria-label]="'Average delay ' + k.delay.avgMin + ' minutes, open the report'">{{ k.delay.avgMin }} min</a>
+                <p class="text-xs text-ink-muted">mean time behind schedule (early = 0)</p>
               </div>
-              <ui-chart class="mt-3" [option]="v.delay" height="180px" />
+              <ui-chart class="mt-2.5" [option]="v.delay" height="185px" />
             }
             @case ('deviations') {
-              <div class="flex flex-wrap items-end gap-x-4 gap-y-1">
-                <a [routerLink]="meta.deviations.link" class="text-4xl font-semibold leading-none text-ink hover:text-red" [attr.aria-label]="k.deviations.count + ' trips with deviations, open the report'">{{ k.deviations.count }}</a>
-                <p class="pb-0.5 text-sm text-ink-muted">trips with a deviation, {{ k.deviations.pct }}% of {{ k.deviations.trips }} trips</p>
+              <div class="flex shrink-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+                <a [routerLink]="meta.deviations.link" class="text-3xl font-bold tracking-tight text-ink hover:text-red tabular-nums transition-colors" [attr.aria-label]="k.deviations.count + ' trips with deviations, open the report'">{{ k.deviations.count }}</a>
+                <p class="text-xs text-ink-muted">trips off planned corridor ({{ k.deviations.pct }}% of {{ k.deviations.trips }})</p>
               </div>
-              <div class="mt-4">
-                @if (v.deviations.length) { <dash-rank-list [rows]="v.deviations" /> } @else { <p class="text-sm text-ink-muted">No route deviation in this period.</p> }
+              <div class="ui-scroll mt-3 min-h-0 flex-1 overflow-y-auto px-2.5 -mx-2.5">
+                @if (v.deviations.length) { <dash-rank-list [rows]="v.deviations" /> } @else { <p class="text-xs text-ink-muted">No route deviation in this period.</p> }
               </div>
             }
             @case ('stoppage') {
-              <div class="flex flex-wrap items-end gap-x-4 gap-y-1">
-                <a [routerLink]="meta.stoppage.link" class="text-4xl font-semibold leading-none text-ink hover:text-red" [attr.aria-label]="k.stoppage.count + ' stops, open the report'">{{ k.stoppage.count }} stops</a>
-                <p class="pb-0.5 text-sm text-ink-muted">{{ k.stoppage.totalMin }} min in total, longest first</p>
+              <div class="flex shrink-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+                <a [routerLink]="meta.stoppage.link" class="text-3xl font-bold tracking-tight text-ink hover:text-red tabular-nums transition-colors" [attr.aria-label]="k.stoppage.count + ' stops, open the report'">{{ k.stoppage.count }} stops</a>
+                <p class="text-xs text-ink-muted">{{ k.stoppage.totalMin }} min cumulative unplanned halt</p>
               </div>
-              <div class="mt-4">
-                @if (v.stoppage.length) { <dash-rank-list [rows]="v.stoppage" /> } @else { <p class="text-sm text-ink-muted">No stops in this period.</p> }
+              <div class="ui-scroll mt-3 min-h-0 flex-1 overflow-y-auto px-2.5 -mx-2.5">
+                @if (v.stoppage.length) { <dash-rank-list [rows]="v.stoppage" /> } @else { <p class="text-xs text-ink-muted">No stops in this period.</p> }
               </div>
             }
             @case ('deviceUptime') {
-              <div class="flex flex-wrap items-end gap-x-4 gap-y-1">
-                <a [routerLink]="meta.deviceUptime.link" class="text-4xl font-semibold leading-none text-ink hover:text-red" [attr.aria-label]="'Device uptime ' + k.deviceUptime.avgPct + ' percent, open device health'">{{ k.deviceUptime.avgPct }}%</a>
-                <p class="pb-0.5 text-sm text-ink-muted">average. Lowest uptime first</p>
+              <div class="flex shrink-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+                <a [routerLink]="meta.deviceUptime.link" class="text-3xl font-bold tracking-tight text-ink hover:text-red tabular-nums transition-colors" [attr.aria-label]="'Device uptime ' + k.deviceUptime.avgPct + ' percent, open device health'">{{ k.deviceUptime.avgPct }}%</a>
+                <p class="text-xs text-ink-muted">fleet average (lowest uptime first)</p>
               </div>
-              <div class="mt-4"><dash-rank-list [rows]="v.uptime" /></div>
+              <div class="ui-scroll mt-3 min-h-0 flex-1 overflow-y-auto px-2.5 -mx-2.5"><dash-rank-list [rows]="v.uptime" /></div>
             }
             @case ('safety') {
-              <div class="flex flex-wrap items-end gap-x-4 gap-y-1">
-                <a [routerLink]="meta.safety.link" class="text-4xl font-semibold leading-none text-ink hover:text-red" [attr.aria-label]="'Average safety score ' + k.safety.avgScore + ', open the report'">{{ k.safety.avgScore }}<span class="text-xl text-ink-muted"> / 100</span></a>
-                <p class="pb-0.5 text-sm text-ink-muted">average score. Lowest scores first</p>
+              <div class="flex shrink-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+                <a [routerLink]="meta.safety.link" class="text-3xl font-bold tracking-tight text-ink hover:text-red tabular-nums transition-colors" [attr.aria-label]="'Average safety score ' + k.safety.avgScore + ', open the report'">{{ k.safety.avgScore }}<span class="text-lg text-ink-muted font-normal"> / 100</span></a>
+                <p class="text-xs text-ink-muted">driver aggregate score (lowest first)</p>
               </div>
-              <div class="mt-4"><dash-rank-list [rows]="v.safety" /></div>
+              <div class="ui-scroll mt-3 min-h-0 flex-1 overflow-y-auto px-2.5 -mx-2.5"><dash-rank-list [rows]="v.safety" /></div>
             }
             @case ('maintenance') {
-              <div class="flex flex-wrap items-end gap-x-6 gap-y-1">
-                <div><span class="text-4xl font-semibold leading-none" [class]="k.maintenance.overdue > 0 ? 'text-bad' : 'text-ink'">{{ k.maintenance.overdue }}</span>&ngsp;<span class="text-sm text-ink-muted">overdue</span></div>
-                <div><span class="text-4xl font-semibold leading-none text-ink">{{ k.maintenance.due }}</span>&ngsp;<span class="text-sm text-ink-muted">due soon</span></div>
+              <div class="flex flex-wrap items-baseline gap-x-6 gap-y-1">
+                <div class="flex items-baseline gap-1.5"><span class="text-3xl font-bold tracking-tight tabular-nums" [class]="k.maintenance.overdue > 0 ? 'text-bad' : 'text-ink'">{{ k.maintenance.overdue }}</span>&ngsp;<span class="text-xs text-ink-muted uppercase tracking-wider font-semibold">overdue</span></div>
+                <div class="flex items-baseline gap-1.5"><span class="text-3xl font-bold tracking-tight tabular-nums text-ink">{{ k.maintenance.due }}</span>&ngsp;<span class="text-xs text-ink-muted uppercase tracking-wider font-semibold">due soon</span></div>
               </div>
               <p class="mt-1 text-xs text-ink-muted">{{ k.maintenance.source }}. The maintenance schedule is not connected yet.</p>
-              <ul class="mt-3 divide-y divide-line-soft">
+              <ul class="mt-3.5 divide-y divide-line-soft border-t border-line-soft">
                 @for (r of k.maintenance.rows; track r.regNo + r.what) {
-                  <li class="flex items-center gap-3 py-2 text-sm">
-                    <span class="w-28 shrink-0 font-medium text-ink">{{ r.regNo }}</span>
+                  <li class="flex items-center justify-between gap-3 py-2 text-xs">
+                    <span class="w-32 shrink-0 font-semibold tracking-tight text-ink font-mono">{{ r.regNo }}</span>
                     <span class="min-w-0 flex-1 truncate text-ink-2">{{ r.what }}</span>
                     <ui-badge [tone]="r.overdueDays > 0 ? 'bad' : 'neutral'">{{ r.overdueDays > 0 ? 'Overdue ' : 'Due ' }}{{ r.due }}</ui-badge>
                   </li>
@@ -218,15 +386,29 @@
             }
           }
         </dash-widget>
-      }
+      </ng-template>
+
+      <div class="space-y-4" [class.opacity-60]="state().status === 'loading'" [attr.aria-busy]="state().status === 'loading'">
+        @if (tier3ColumnWidgets().length > 0) {
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            @for (w of tier3ColumnWidgets(); track w.id) {
+              <div class="min-w-0 md:h-[340px]">
+                <ng-container *ngTemplateOutlet="widgetCard; context: { $implicit: w }" />
+              </div>
+            }
+          </div>
+        }
+        @if (tier3Maintenance(); as m) {
+          <ng-container *ngTemplateOutlet="widgetCard; context: { $implicit: m }" />
+        }
+      </div>
+    }
+  } @else if (state().status === 'loading') {
+    <div class="grid gap-4 lg:grid-cols-12 motion-safe:animate-pulse" aria-busy="true" aria-label="Loading the widgets">
+      <div class="h-56 rounded-xl bg-line-soft lg:col-span-6"></div>
+      <div class="h-56 rounded-xl bg-line-soft lg:col-span-6"></div>
+      <div class="h-56 rounded-xl bg-line-soft lg:col-span-6"></div>
+      <div class="h-56 rounded-xl bg-line-soft lg:col-span-6"></div>
     </div>
   }
-  } @else if (state().status === 'loading') {
-  <div class="grid gap-4 lg:grid-cols-12 motion-safe:animate-pulse" aria-busy="true" aria-label="Loading the widgets">
-    <div class="h-64 rounded-xl bg-line-soft lg:col-span-8"></div>
-    <div class="h-64 rounded-xl bg-line-soft lg:col-span-4"></div>
-    <div class="h-56 rounded-xl bg-line-soft lg:col-span-6"></div>
-    <div class="h-56 rounded-xl bg-line-soft lg:col-span-6"></div>
-  </div>
-}
 }

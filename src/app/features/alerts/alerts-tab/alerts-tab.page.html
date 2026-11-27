@@ -56,7 +56,7 @@
 
   <!-- queue -->
   <section class="overflow-hidden rounded-xl border border-line bg-surface shadow-card" aria-label="Alerts">
-    @if (selectedCount() > 0) {
+    @if (canWrite() && selectedCount() > 0) {
       <div class="flex items-center justify-between gap-3 border-b border-line bg-red-wash px-4 py-2 text-sm" role="status">
         <span class="font-medium text-ink">{{ selectedCount() }} selected</span>
         <span class="flex gap-2">
@@ -81,19 +81,23 @@
       </ui-empty>
     } @else {
       <div class="ui-scroll overflow-x-auto">
-        <div class="min-w-[1000px]" [class.opacity-60]="state().status === 'loading'">
-          <div class="grid grid-cols-[2.5rem_minmax(14rem,2.2fr)_minmax(9rem,1.3fr)_minmax(9rem,1.2fr)_minmax(9rem,1fr)_minmax(10rem,1.1fr)_minmax(15rem,1.8fr)] items-center gap-3 border-b border-line bg-canvas px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-ink-2">
+        <!-- min width = the columns' real minimum (968px); a smaller value made the virtual list scroll sideways inside the wrapper and block clicks (BUG-18) -->
+        <div class="min-w-[968px]" [class.opacity-60]="state().status === 'loading'">
+          <div class="grid grid-cols-[2.5rem_minmax(10rem,2.2fr)_minmax(7.5rem,1.3fr)_minmax(7.5rem,1.2fr)_minmax(6.5rem,1fr)_minmax(8rem,1.1fr)_minmax(12rem,1.8fr)] items-center gap-3 border-b border-line bg-canvas px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-ink-2">
             <span>
-              <input type="checkbox" class="h-4 w-4 accent-[#A91D22]" aria-label="Select all open alerts" [checked]="allSelected()" [disabled]="openRows().length === 0" (change)="toggleAll()" />
+              @if (canWrite()) {
+                <input type="checkbox" class="h-4 w-4 accent-[#A91D22]" aria-label="Select all open alerts" [checked]="allSelected()" [disabled]="openRows().length === 0" (change)="toggleAll()" />
+              }
             </span>
             <span>Alert</span><span>Vehicle</span><span>Driver</span><span>Raised</span><span>Status</span><span class="text-right">Actions</span>
           </div>
           <cdk-virtual-scroll-viewport [itemSize]="rowH" class="ui-scroll !h-[min(34rem,60vh)]">
             <div *cdkVirtualFor="let a of rows(); trackBy: trackAlert"
-              class="grid grid-cols-[2.5rem_minmax(14rem,2.2fr)_minmax(9rem,1.3fr)_minmax(9rem,1.2fr)_minmax(9rem,1fr)_minmax(10rem,1.1fr)_minmax(15rem,1.8fr)] items-center gap-3 border-b border-line-soft px-4 text-sm"
-              [class.bg-bad-wash]="isOpen(a) && a.severity === 'critical'" [class.text-ink-muted]="!isOpen(a)" [style.height.px]="rowH">
+              class="grid grid-cols-[2.5rem_minmax(10rem,2.2fr)_minmax(7.5rem,1.3fr)_minmax(7.5rem,1.2fr)_minmax(6.5rem,1fr)_minmax(8rem,1.1fr)_minmax(12rem,1.8fr)] items-center gap-3 border-b border-line-soft px-4 text-sm"
+              [class.bg-bad-wash]="isOpen(a) && a.severity === 'critical'" [class.text-ink-muted]="!isOpen(a)" [style.height.px]="rowH"
+              [attr.aria-current]="a.id === focusId() ? 'true' : null" [class.ring-2]="a.id === focusId()" [class.ring-inset]="a.id === focusId()" [class.ring-info]="a.id === focusId()">
               <span>
-                @if (isOpen(a)) {
+                @if (canWrite() && isOpen(a)) {
                   <input type="checkbox" class="h-4 w-4 accent-[#A91D22]" [attr.aria-label]="'Select ' + label[a.type] + ' of ' + a.regNo" [checked]="selected().has(a.id)" (change)="toggleRow(a)" />
                 }
               </span>
@@ -124,15 +128,17 @@
                 }
               </span>
               <span class="flex items-center justify-end gap-1.5">
-                @if (isOpen(a)) {
+                @if (canWrite() && isOpen(a)) {
                   <button type="button" class="btn btn-primary !h-8 !px-3" [disabled]="busy().has(a.id)" (click)="acknowledge(a)">{{ busy().has(a.id) ? 'Saving' : 'Acknowledge' }}</button>
                 }
                 <a class="btn btn-secondary !h-8 !px-2.5" routerLink="/control-room" [queryParams]="{ vehicle: a.vehicleId }" [attr.aria-label]="'View ' + a.regNo + ' on the map'" title="View vehicle on the map">
                   <lucide-icon [img]="icons.map" class="h-4 w-4" aria-hidden="true"></lucide-icon>
                 </a>
+                @if (canWrite()) {
                 <a class="btn btn-secondary !h-8 !px-2.5" routerLink="/alerts/register" [queryParams]="{ alert: a.id, vehicle: a.regNo }" [attr.aria-label]="'Open an incident for ' + a.regNo" title="Open an incident">
                   <lucide-icon [img]="icons.incident" class="h-4 w-4" aria-hidden="true"></lucide-icon>
                 </a>
+                }
               </span>
             </div>
           </cdk-virtual-scroll-viewport>

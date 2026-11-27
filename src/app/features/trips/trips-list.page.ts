@@ -8,7 +8,7 @@ import { DopFeed } from '../../data/dop-feed';
 import { Loadable, loadable } from '../../data/dop-load';
 import { delayTone, lateMin, onTimeGraceMin } from '../../data/dop-format';
 import { DopRoute, DopTrip, TripList, TripState } from '../../data/dop.models';
-import { CardComponent, DataGridComponent, DateRange, DateRangeComponent, EmptyStateComponent, KpiComponent, Opt, PagerComponent, SelectComponent, TabItem, TabsComponent, TONE_CLASS, Tone } from '../../ui';
+import { CardComponent, DataGridComponent, DateRange, DateRangeComponent, EmptyStateComponent, KpiComponent, Opt, PagerComponent, SelectComponent, TabItem, TabsComponent, ToastService, TONE_CLASS, Tone } from '../../ui';
 import { DELAY_BADGE, dayTime, esc, hhmm, TRIP_STATE_TEXT, TRIP_STATE_TONE } from './trip-ui';
 
 type Tab = 'ongoing' | 'completed' | 'scheduled' | 'all';
@@ -104,6 +104,7 @@ export class TripsListPage {
   private readonly feed = inject(DopFeed);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly toast = inject(ToastService);
 
   protected readonly icons = { search: Search, alert: TriangleAlert };
   protected readonly size = PAGE_SIZE;
@@ -251,7 +252,8 @@ export class TripsListPage {
     this.bump.update(n => n + 1);
   }
   protected open(t: DopTrip | undefined): void {
-    if (!t || t.state === 'scheduled') return;
+    if (!t) return;
+    if (t.state === 'scheduled') return this.toast.show('This trip has not started yet. It can be replayed once the vehicle leaves its first stop.');
     void this.router.navigate(['/trips/replay', t.id], { state: { trip: t } });
   }
 }

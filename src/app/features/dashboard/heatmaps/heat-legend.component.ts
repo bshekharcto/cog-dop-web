@@ -7,16 +7,16 @@ import { DOP_HEAT_RAMP } from '../../../data/dop-palette';
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted" role="img" aria-label="Colour scale from low to high. Darker means worse.">
-      <span>{{ low() }}</span>
-      <span class="flex overflow-hidden rounded">
+    <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-ink-2" role="img" aria-label="Colour scale from low to high. Darker means worse.">
+      <span class="font-medium">{{ low() }}</span>
+      <span class="flex overflow-hidden rounded border border-line-soft">
         @for (s of ramp; track s.bg) { <span class="h-3 w-7" [style.background]="s.bg"></span> }
       </span>
-      <span>{{ high() }}</span>
+      <span class="font-medium">{{ high() }}</span>
       @if (noneLabel()) {
-        <span class="ml-3 flex items-center gap-1.5"><span class="h-3 w-5 rounded border border-line bg-canvas"></span>{{ noneLabel() }}</span>
+        <span class="ml-3 flex items-center gap-1.5 text-ink-muted"><span class="h-3 w-5 rounded border border-line bg-canvas text-center leading-[10px]">·</span>{{ noneLabel() }}</span>
       }
-      <span class="ml-auto hidden sm:inline">Darker means worse. The number is printed in every cell.</span>
+      <span class="ml-auto hidden sm:inline text-ink-muted">Darker means higher risk · Click any cell to inspect</span>
     </div>
   `,
 })

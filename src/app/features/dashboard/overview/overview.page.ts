@@ -1,14 +1,17 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { catchError, combineLatest, map, of, switchMap, take } from 'rxjs';
-import { Fuel, LucideAngularModule, RefreshCw, SlidersHorizontal } from 'lucide-angular';
+import { ArrowRight, Clock, Fuel, LucideAngularModule, Radio, RefreshCw, Route, ShieldCheck, SlidersHorizontal, TriangleAlert, Truck } from 'lucide-angular';
+import { ThemeService } from '../../../core/theme.service';
 import { DashPeriod, KpiSet, WidgetId, WidgetLayout } from '../../../data/dashboard.models';
 import { DopFeed } from '../../../data/dop-feed';
 import { Loadable, loadable } from '../../../data/dop-load';
 import { DopScopeService } from '../../../data/dop-scope.service';
 import { DOP_CHART_COLORS } from '../../../data/dop-palette';
-import { BadgeComponent, ChartComponent, DateRange, DateRangeComponent, EmptyStateComponent } from '../../../ui';
+import { BadgeComponent, ChartComponent, EmptyStateComponent } from '../../../ui';
+import { DashPeriodSelectComponent, PeriodPreset, PeriodSelection } from '../period-select.component';
 import { DashCustomizeComponent, DashRankListComponent, DashRingComponent, DashWidgetComponent, RankRow } from './dash-parts';
 import { alertColor, alertRingOption, TREND_COLORS, trendOption } from './overview-charts';
 import { defaultLayout, loadLayout, saveLayout, WIDGETS } from './widgets';
@@ -35,11 +38,13 @@ const TONE_WORD = { good: 'Clear', warn: 'Watch', bad: 'Act' } as const;
   standalone: true,
   imports: [
     RouterLink,
+    DecimalPipe,
+    NgTemplateOutlet,
     LucideAngularModule,
     BadgeComponent,
     ChartComponent,
     EmptyStateComponent,
-    DateRangeComponent,
+    DashPeriodSelectComponent,
     DashRingComponent,
     DashRankListComponent,
     DashWidgetComponent,
@@ -52,27 +57,42 @@ const TONE_WORD = { good: 'Clear', warn: 'Watch', bad: 'Act' } as const;
 export class OverviewPage {
   private readonly feed = inject(DopFeed);
   private readonly scope = inject(DopScopeService);
+  private readonly theme = inject(ThemeService);
 
   protected readonly meta = WIDGETS;
-  protected readonly icons = { fuel: Fuel, sliders: SlidersHorizontal, refresh: RefreshCw };
+  protected readonly icons = {
+    arrow: ArrowRight,
+    fuel: Fuel,
+    sliders: SlidersHorizontal,
+    refresh: RefreshCw,
+    truck: Truck,
+    route: Route,
+    clock: Clock,
+    alert: TriangleAlert,
+    radio: Radio,
+    shield: ShieldCheck,
+  };
   protected readonly tonText = TONE_TEXT;
   protected readonly tonDot = TONE_DOT;
   protected readonly tonWord = TONE_WORD;
   protected readonly accent = DOP_CHART_COLORS[0];
-  protected readonly periods: { id: DashPeriod; label: string }[] = [
-    { id: 'today', label: 'Today' },
-    { id: '7d', label: '7 days' },
-    { id: '30d', label: '30 days' },
+  protected readonly overviewPresets: PeriodPreset[] = [
+    { days: 1, label: 'Today' },
+    { days: 3, label: '3D' },
+    { days: 7, label: '7D' },
+    { days: 30, label: '30D' },
   ];
 
   protected readonly period = signal<DashPeriod>('7d');
-  protected readonly dateRange = signal<DateRange>({ from: '', to: '' });
-  protected readonly isCustom = computed(() => this.period() === 'custom');
-  protected readonly customFrom = computed(() => this.dateRange().from);
-  protected readonly customTo = computed(() => this.dateRange().to);
+  protected readonly dateRange = signal<{ from?: string; to?: string }>({});
   protected readonly customizing = signal(false);
   protected readonly layout = signal<WidgetLayout[]>(loadLayout());
   protected readonly visible = computed(() => this.layout().filter(w => !w.hidden));
+  protected readonly customizableLayout = computed(() => this.layout().filter(w => w.id !== 'onTime' && w.id !== 'fleetUtilization'));
+  protected readonly tier3Widgets = computed(() => this.visible().filter(w => w.id !== 'onTime' && w.id !== 'fleetUtilization'));
+  protected readonly tier3ColumnWidgets = computed(() => this.tier3Widgets().filter(w => w.id !== 'maintenance'));
+  protected readonly tier3Maintenance = computed(() => this.tier3Widgets().find(w => w.id === 'maintenance') ?? null);
+  protected widgetMeta(id: WidgetId) { return this.meta[id]; }
   private readonly retry = signal(0);
   private last: KpiSet | null = null;
 
@@ -98,7 +118,7 @@ export class OverviewPage {
 
   /** The few counts a controller acts on first, each linking to its screen. null = could not be read. */
   protected readonly attention = toSignal(
-    this.scope.circle$.pipe(
+    combineLatest([this.scope.circle$, toObservable(this.retry)]).pipe(
       switchMap(() =>
         combineLatest([
           this.feed.trips({ state: 'all', routeId: 'all', q: '', page: 0, size: 1 }),
@@ -127,6 +147,7 @@ export class OverviewPage {
     if (!k) return null;
     const f = k.fleet;
     const total = Math.max(1, f.total);
+    const dark = this.theme.isDark();
     const maxDev = Math.max(1, ...k.deviations.byRoute.map(x => x.value));
     const maxStop = Math.max(1, ...k.stoppage.rows.map(x => x.totalMin));
     const alertTotal = Math.max(1, k.alerts.byType.reduce((s, x) => s + x.value, 0));
@@ -136,9 +157,9 @@ export class OverviewPage {
         { label: 'Off trip', n: Math.max(0, f.active - f.onTrip), cls: 'bg-ink-muted' },
         { label: 'Inactive', n: f.inactive, cls: 'bg-warn' },
       ].map(s => ({ ...s, pct: (s.n / total) * 100 })),
-      onTime: trendOption(k.onTime.series, 'On time', '%', TREND_COLORS.onTime, 100),
-      delay: trendOption(k.delay.series, 'Average delay', ' min', TREND_COLORS.delay),
-      alertRing: alertRingOption(k.alerts.byType),
+      onTime: trendOption(k.onTime.series, 'On time', '%', TREND_COLORS.onTime, 100, dark),
+      delay: trendOption(k.delay.series, 'Average delay', ' min', TREND_COLORS.delay, undefined, dark),
+      alertRing: alertRingOption(k.alerts.byType, dark),
       alertLegend: k.alerts.byType.map((x, i) => ({ ...x, color: alertColor(i), share: Math.round((x.value / alertTotal) * 100) })),
       deviations: k.deviations.byRoute.map<RankRow>(x => ({ label: x.label, pct: (x.value / maxDev) * 100, text: `${x.value} ${x.value === 1 ? 'trip' : 'trips'}`, bar: 'bg-bad' })),
       stoppage: k.stoppage.rows.map<RankRow>(x => ({ label: x.regNo, pct: (x.totalMin / maxStop) * 100, text: `${x.totalMin} min`, hint: `${x.stops} ${x.stops === 1 ? 'stop' : 'stops'}`, bar: 'bg-warn' })),
@@ -159,18 +180,19 @@ export class OverviewPage {
     };
   });
 
-  protected setPeriod(p: DashPeriod): void {
-    this.dateRange.set({ from: '', to: '' });
-    this.period.set(p);
-  }
-
-  protected onDateRangeChange(r: DateRange): void {
-    if (r.from && r.to) {
-      this.dateRange.set(r);
-      this.period.set('custom');
-    } else {
-      this.dateRange.set({ from: '', to: '' });
+  protected onPeriodChange(p: PeriodSelection): void {
+    if (!p.custom && p.days === 1) {
+      this.dateRange.set({});
+      this.period.set('today');
+    } else if (!p.custom && p.days === 7) {
+      this.dateRange.set({});
       this.period.set('7d');
+    } else if (!p.custom && p.days === 30) {
+      this.dateRange.set({});
+      this.period.set('30d');
+    } else {
+      this.dateRange.set({ from: p.from, to: p.to });
+      this.period.set('custom');
     }
   }
 
@@ -183,11 +205,19 @@ export class OverviewPage {
     saveLayout(this.layout());
   }
 
-  protected move(e: { index: number; by: -1 | 1 }): void {
-    const j = e.index + e.by;
+  protected move(e: { id: WidgetId; by: -1 | 1 }): void {
+    const reorderable = this.layout()
+      .filter(w => w.id !== 'onTime' && w.id !== 'fleetUtilization' && w.id !== 'maintenance')
+      .map(w => w.id);
+    const rIdx = reorderable.indexOf(e.id);
+    const rTarget = rIdx + e.by;
+    if (rIdx === -1 || rTarget < 0 || rTarget >= reorderable.length) return;
+    const neighborId = reorderable[rTarget];
     const next = [...this.layout()];
-    if (j < 0 || j >= next.length) return;
-    [next[e.index], next[j]] = [next[j], next[e.index]];
+    const i = next.findIndex(w => w.id === e.id);
+    const j = next.findIndex(w => w.id === neighborId);
+    if (i === -1 || j === -1) return;
+    [next[i], next[j]] = [next[j], next[i]];
     this.layout.set(next);
     saveLayout(next);
   }

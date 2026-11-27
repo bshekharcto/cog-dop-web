@@ -102,9 +102,10 @@ export class RequestFormComponent {
   });
 
   constructor() {
-    // a fresh form for each vehicle
+    // a fresh form for each vehicle and each time the drawer closes (reopening the same vehicle must not keep old text)
     effect(() => {
       this.vehicle();
+      if (this.open()) return;
       this.fields.set({ customer: '', contactPerson: '', phone: '', pickup: '', drop: '' });
       this.loadKg.set('');
       this.needBy.set('');

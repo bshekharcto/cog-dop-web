@@ -26,9 +26,11 @@
       <button type="button" class="btn btn-secondary" (click)="refresh()" aria-label="Refresh the register">
         <lucide-icon [img]="icons.refresh" class="h-4 w-4" aria-hidden="true"></lucide-icon>
       </button>
-      <button type="button" class="btn btn-primary" (click)="formOpen.set(true)">
-        <lucide-icon [img]="icons.plus" class="h-4 w-4" aria-hidden="true"></lucide-icon> Log incident
-      </button>
+      @if (canWrite()) {
+        <button type="button" class="btn btn-primary" (click)="openForm()">
+          <lucide-icon [img]="icons.plus" class="h-4 w-4" aria-hidden="true"></lucide-icon> Log incident
+        </button>
+      }
     </div>
   </div>
 
@@ -102,11 +104,13 @@
 </section>
 
 <ui-drawer [(open)]="detailOpen" [title]="selected() ? selected()!.code + ' · ' + label[selected()!.type] : 'Incident'" width="560px">
-  @if (selected(); as s) {
+  @if (detailOpen() && selected(); as s) {
     <inc-detail [incident]="s" [now]="now()" (changed)="onChanged($event)" />
   }
 </ui-drawer>
 
 <ui-drawer [(open)]="formOpen" title="Log an incident" width="480px">
-  <inc-form [vehicles]="vehicles()" (created)="onCreated($event)" (cancel)="formOpen.set(false)" />
+  @if (formOpen()) {
+    <inc-form [vehicles]="vehicles()" [preset]="presetVehicle()" (created)="onCreated($event)" (cancel)="formOpen.set(false)" />
+  }
 </ui-drawer>

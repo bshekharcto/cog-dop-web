@@ -4,7 +4,8 @@ import { ChangeDetectionStrategy, Component, effect, input, output, untracked, v
 import { DopVehicle, STATUS_LABEL, VehicleStatus } from '../../data/dop.models';
 import { AlertLevel } from './fleet-map.component';
 
-const ROW_PX = 60;
+/** One value for the rendered row height and the CDK itemSize, so the scroll maths cannot drift. */
+const ROW_PX = 62;
 
 /** Status dot classes; the word beside it carries the meaning too. */
 export const STATUS_DOT: Record<VehicleStatus, string> = {
@@ -27,7 +28,7 @@ export const STATUS_DOT: Record<VehicleStatus, string> = {
   template: `
     <cdk-virtual-scroll-viewport [itemSize]="rowPx" minBufferPx="240" maxBufferPx="480" class="h-full overflow-x-hidden" aria-label="Vehicles">
       <button *cdkVirtualFor="let v of vehicles(); trackBy: track" type="button"
-        class="group flex h-[62px] w-full items-center gap-3 border-b border-line/50 px-3.5 text-left transition-all hover:bg-canvas/80"
+        [style.height.px]="rowPx" class="group flex w-full items-center gap-3 border-b border-line/50 px-3.5 text-left transition-all hover:bg-canvas/80"
         [class.bg-red-wash]="v.id === selectedId()"
         [class.border-l-4]="v.id === selectedId()"
         [class.border-l-red-deep]="v.id === selectedId()"

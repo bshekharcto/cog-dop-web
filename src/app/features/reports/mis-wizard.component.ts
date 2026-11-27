@@ -55,8 +55,9 @@ type Days = 7 | 14 | 30;
           @case (1) {
             <div class="max-w-xl">
               <label class="label" for="mis-name">Name of the template</label>
-              <input id="mis-name" class="input" type="text" maxlength="80" placeholder="For example: Weekly route summary"
+              <input id="mis-name" class="input" type="text" maxlength="60" aria-describedby="mis-name-hint" placeholder="For example: Weekly route summary"
                 [value]="draft().name" (input)="patch({ name: $any($event.target).value })" [attr.aria-invalid]="shownErrors().length ? 'true' : null" />
+              <p id="mis-name-hint" class="mt-1 text-xs text-ink-muted">Up to 60 letters ({{ draft().name.length }}/60).</p>
             </div>
             <div class="max-w-xl">
               <label class="label" for="mis-desc">What the report is for (optional)</label>

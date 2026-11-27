@@ -63,5 +63,19 @@ export const ACTION_LABEL: Record<IncidentActionKind, string> = {
   resolve: 'Resolved',
 };
 
-export const LOG_LABEL: Record<LogKind, string> = { note: 'Note', issue: 'Issue', call: 'Call', handover: 'Handover' };
-export const LOG_TONE: Record<LogKind, Tone> = { note: 'neutral', issue: 'warn', call: 'info', handover: 'brand' };
+export const LOG_LABEL: Record<LogKind, string> = {
+  note: 'Note',
+  issue: 'Issue',
+  call: 'Call',
+  handover: 'Handover',
+  'offline-reason': 'Offline reason',
+  'status-review': '30-min review',
+};
+export const LOG_TONE: Record<LogKind, Tone> = {
+  note: 'neutral',
+  issue: 'warn',
+  call: 'info',
+  handover: 'brand',
+  'offline-reason': 'bad',
+  'status-review': 'good',
+};

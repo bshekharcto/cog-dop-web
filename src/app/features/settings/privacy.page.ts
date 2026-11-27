@@ -72,7 +72,7 @@ const STATUS_LABEL: Record<ConsentStatus, string> = { given: 'Given', withdrawn:
                     <thead>
                       <tr class="text-left">
                         <th class="th-muted px-4 py-2">Driver</th><th class="th-muted px-4 py-2">Status</th>
-                        <th class="th-muted px-4 py-2">Date</th><th class="th-muted px-4 py-2">How</th><th class="th-muted px-4 py-2 text-right">Record</th>
+                        <th class="th-muted px-4 py-2">Date</th><th class="th-muted px-4 py-2">How</th><th class="th-muted sticky-end px-4 py-2 text-right">Record</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -82,7 +82,7 @@ const STATUS_LABEL: Record<ConsentStatus, string> = { given: 'Given', withdrawn:
                           <td class="px-4 py-2.5"><ui-badge [tone]="tone(r.status)">{{ label(r.status) }}</ui-badge></td>
                           <td class="px-4 py-2.5 tabular-nums text-ink-2">{{ r.date || '-' }}</td>
                           <td class="px-4 py-2.5 text-ink-2">{{ r.how || '-' }}</td>
-                          <td class="px-4 py-2.5 text-right">
+                          <td class="sticky-end px-4 py-2.5 text-right">
                             <div class="inline-flex gap-1.5">
                               <button type="button" class="btn btn-secondary !h-8 !px-3" [disabled]="busy() === r.id || r.status === 'given'" (click)="record(r, 'given')">Consent given</button>
                               <button type="button" class="btn btn-ghost !h-8 !px-3" [disabled]="busy() === r.id || r.status === 'withdrawn'" (click)="record(r, 'withdrawn')">Withdrawn</button>

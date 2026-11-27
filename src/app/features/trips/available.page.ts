@@ -3,6 +3,7 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ColDef, ICellRendererParams } from 'ag-grid-community';
 import { Package, Truck, TriangleAlert, LucideAngularModule } from 'lucide-angular';
 import { catchError, of, scan, switchMap } from 'rxjs';
+import { AuthService } from '../../core/auth.service';
 import { DopFeed } from '../../data/dop-feed';
 import { Loadable, loadable } from '../../data/dop-load';
 import { AvailableList, AvailableStatus, AvailableVehicle, ShareRequest } from '../../data/available.models';
@@ -97,6 +98,8 @@ const kg = (n: number): string => `${n.toLocaleString('en-IN')} kg`;
   `,
 })
 export class AvailablePage {
+  private readonly auth = inject(AuthService);
+  protected readonly canWrite = computed(() => this.auth.hasPermission('Fleet', 'WRITE'));
   private readonly feed = inject(DopFeed);
 
   protected readonly icons = { truck: Truck, pkg: Package, alert: TriangleAlert };
@@ -190,7 +193,7 @@ export class AvailablePage {
   }
 
   protected request(v: AvailableVehicle | undefined): void {
-    if (!v || v.status === 'booked' || v.freeKg < 1) return;
+    if (!v || v.status === 'booked' || v.freeKg < 1 || !this.canWrite()) return;
     this.formVehicle.set(v);
     this.formOpen.set(true);
   }

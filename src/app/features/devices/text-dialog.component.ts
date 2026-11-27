@@ -13,7 +13,7 @@ import { ChangeDetectionStrategy, Component, input, model, output } from '@angul
   template: `
     <div class="fixed inset-0 z-[55] bg-ink/40" (click)="cancel.emit()" aria-hidden="true"></div>
     <form role="dialog" aria-modal="true" [attr.aria-label]="title()" cdkTrapFocus [cdkTrapFocusAutoCapture]="true"
-      (keydown.escape)="cancel.emit()" (submit)="$event.preventDefault(); canSend() && submit.emit()"
+      (keydown.escape)="cancel.emit()" (submit)="$event.preventDefault(); $event.stopPropagation(); canSend() && submit.emit()"
       class="fixed left-1/2 top-1/2 z-[56] max-h-[90vh] w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-line bg-surface p-5 shadow-pop">
       <h3 class="text-lg font-semibold text-ink">{{ title() }}</h3>
       @if (hint()) { <p class="mt-1 text-sm text-ink-muted">{{ hint() }}</p> }
@@ -23,8 +23,8 @@ import { ChangeDetectionStrategy, Component, input, model, output } from '@angul
         <textarea id="dlg-text" class="input min-h-[96px] w-full" [value]="text()" (input)="onInput($event)" maxlength="500"></textarea>
       }
       <div class="mt-5 flex justify-end gap-2">
-        <button type="button" class="btn btn-secondary" (click)="cancel.emit()" [disabled]="busy()">Cancel</button>
-        <button type="submit" class="btn btn-primary" [disabled]="!canSend()">{{ busy() ? 'Saving' : action() }}</button>
+        <button type="button" class="btn btn-secondary" (click)="cancel.emit()" [disabled]="busy()">{{ cancelLabel() }}</button>
+        <button type="submit" class="btn btn-primary" [disabled]="!canSend()">{{ busy() ? busyLabel() : action() }}</button>
       </div>
     </form>
   `,
@@ -37,6 +37,10 @@ export class TextDialogComponent {
   readonly withText = input(true);
   readonly valid = input(true);
   readonly busy = input(false);
+  /** Label of the dismiss button; say what it keeps when "Cancel" is not clear enough. */
+  readonly cancelLabel = input('Cancel');
+  /** Label of the confirm button while the parent is working. */
+  readonly busyLabel = input('Saving');
   readonly text = model('');
   readonly submit = output<void>();
   readonly cancel = output<void>();

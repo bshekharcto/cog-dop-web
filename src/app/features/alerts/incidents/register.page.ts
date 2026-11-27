@@ -1,9 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
 import { LucideAngularModule, Plus, RefreshCw, Search, ShieldAlert, SquareCheckBig, TimerOff, TriangleAlert, Activity } from 'lucide-angular';
 import { combineLatest, debounceTime, distinctUntilChanged, map, startWith, switchMap } from 'rxjs';
 import { DopFeed } from '../../../data/dop-feed';
+import { AuthService } from '../../../core/auth.service';
 import { loadable, Loadable } from '../../../data/dop-load';
 import { ACK_WITHIN_MIN, durationText, incidentTimers } from '../../../data/dop-incident-rules';
 import { DopIncident, INCIDENT_LABEL, IncidentList, IncidentQuery, IncidentType } from '../../../data/dop.models';
@@ -28,6 +30,7 @@ const PAGE_SIZE = 25;
 })
 export class IncidentRegisterPage {
   private readonly feed = inject(DopFeed);
+  protected readonly canWrite = inject(AuthService).canWriteOps;
   protected readonly now = injectNow();
 
   protected readonly icons = { plus: Plus, refresh: RefreshCw, search: Search, active: Activity, escalated: ShieldAlert, ackLate: TriangleAlert, past: TimerOff, done: SquareCheckBig };
@@ -62,6 +65,11 @@ export class IncidentRegisterPage {
   protected readonly detailOpen = signal(false);
   protected readonly formOpen = signal(false);
   protected readonly selected = signal<DopIncident | null>(null);
+  protected readonly presetVehicle = signal('');
+  private readonly pendingCode = signal('');
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly params = toSignal(this.route.queryParamMap);
 
   protected readonly vehicles = toSignal(
     this.feed.fleet$.pipe(map(f => f.vehicles.map(v => ({ id: v.id, regNo: v.regNo })).sort((a, b) => a.regNo.localeCompare(b.regNo)))),
@@ -93,6 +101,34 @@ export class IncidentRegisterPage {
     return m == null ? '' : `Average ${durationText(0, m * 60_000)}`;
   });
 
+  constructor() {
+    // Deep links: ?vehicle=<regNo> opens the Log incident form for that vehicle (write roles only); ?incident=<code> opens that incident.
+    effect(() => {
+      const p = this.params();
+      const reg = p?.get('vehicle');
+      const code = p?.get('incident');
+      if (!reg && !code) return;
+      untracked(() => {
+        if (reg) {
+          const v = this.vehicles().find(x => x.regNo === reg);
+          if (!v && this.vehicles().length === 0) return; // fleet not loaded yet: run again when it is
+          if (v && this.canWrite()) this.openForm(v.id);
+        }
+        if (code) { this.pendingCode.set(code); this.tab.set('all'); this.onSearch(code); }
+        void this.router.navigate([], { relativeTo: this.route, queryParams: {}, replaceUrl: true });
+      });
+    });
+    effect(() => {
+      const code = this.pendingCode();
+      const row = code ? this.rows().find(r => r.incident.code === code) : undefined;
+      if (row) untracked(() => { this.pendingCode.set(''); this.openIncident(row.incident); });
+    });
+  }
+
+  protected openForm(vehicleId = ''): void {
+    this.presetVehicle.set(vehicleId);
+    this.formOpen.set(true);
+  }
   protected onSearch(v: string): void {
     this.search.set(v);
     this.page.set(1);

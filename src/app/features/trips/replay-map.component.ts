@@ -112,6 +112,9 @@ export class ReplayMapComponent {
   }
 
   protected onReady(m: maplibregl.Map): void {
+    // ui-map rebuilds the map when the theme changes and fires this again: the old marker went with the old map, so make a new one (BUG-29).
+    this.vehicle = null;
+    this.arrow = null;
     m.addSource('planned', { type: 'geojson', data: EMPTY });
     m.addSource('trail', { type: 'geojson', data: EMPTY });
     m.addSource('events', { type: 'geojson', data: EMPTY });

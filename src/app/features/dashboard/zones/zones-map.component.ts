@@ -28,6 +28,7 @@ export class ZonesMapComponent {
   readonly zones = input.required<ZoneInfo[]>();
   readonly vehicles = input.required<{ regNo: string; position: { lat: number; lng: number }; status: string }[]>();
   readonly selectedId = input<string | null>(null);
+  readonly fitTrigger = input(0);
   readonly zoneClick = output<string>();
 
   private readonly map = signal<maplibregl.Map | null>(null);
@@ -49,13 +50,8 @@ export class ZonesMapComponent {
         })),
       });
       if (!this.fitted && (zones.length || vehicles.length)) {
-        const b = new maplibregl.LngLatBounds();
-        for (const f of this.zoneCollection(zones).features) for (const p of (f.geometry as Polygon).coordinates[0]) b.extend(p as [number, number]);
-        for (const v of vehicles) b.extend([v.position.lng, v.position.lat]);
-        if (!b.isEmpty()) {
-          m.fitBounds(b, { padding: 48, maxZoom: 11, duration: 0 });
-          this.fitted = true;
-        }
+        this.fitBounds(m, zones, vehicles, 0);
+        this.fitted = true;
       }
     });
 
@@ -68,6 +64,26 @@ export class ZonesMapComponent {
       const z = id ? this.zones().find(x => x.id === id) : undefined;
       if (z) m.flyTo({ center: [z.centre.lng, z.centre.lat], zoom: Math.max(m.getZoom(), 11), duration: 600 });
     });
+
+    effect(() => {
+      const trig = this.fitTrigger();
+      const m = this.map();
+      if (!m || trig <= 0) return;
+      this.fitBounds(m, this.zones(), this.vehicles(), 450);
+    });
+  }
+
+  private fitBounds(
+    m: maplibregl.Map,
+    zones: ZoneInfo[],
+    vehicles: { position: { lat: number; lng: number } }[],
+    duration: number
+  ): void {
+    if (!zones.length && !vehicles.length) return;
+    const b = new maplibregl.LngLatBounds();
+    for (const f of this.zoneCollection(zones).features) for (const p of (f.geometry as Polygon).coordinates[0]) b.extend(p as [number, number]);
+    for (const v of vehicles) b.extend([v.position.lng, v.position.lat]);
+    if (!b.isEmpty()) m.fitBounds(b, { padding: 48, maxZoom: 11, duration });
   }
 
   private zoneCollection(zones: ZoneInfo[]): FeatureCollection {

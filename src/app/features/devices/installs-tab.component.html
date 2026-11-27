@@ -10,7 +10,9 @@
           [attr.aria-pressed]="stage() === s" (click)="stage.set(s)">{{ i + 1 }}. {{ meta[s].label }} <span class="ml-1 text-xs text-ink-muted">{{ count(s) }}</span></button>
       }
     </div>
-    <div class="ml-auto"><button type="button" class="btn btn-primary" (click)="ask('new', null)">Request installation</button></div>
+    @if (canWrite()) {
+      <div class="ml-auto"><button type="button" class="btn btn-primary" (click)="ask('new', null)">Request installation</button></div>
+    }
   </div>
 
   <ui-card [flush]="true" title="Installation requests" [subtitle]="all().length + ' in total'">
@@ -34,7 +36,7 @@
               <th scope="col" class="px-3 py-2.5 font-medium">Circle</th>
               <th scope="col" class="px-3 py-2.5 font-medium">Stage</th>
               <th scope="col" class="px-3 py-2.5 font-medium">Visit</th>
-              <th scope="col" class="px-4 py-2.5 text-right font-medium">Next step</th>
+              <th scope="col" class="sticky-end px-4 py-2.5 text-right font-medium">Next step</th>
             </tr>
           </thead>
           <tbody>
@@ -48,10 +50,10 @@
                 <td class="px-3 py-3 text-ink-2">{{ r.circle }}</td>
                 <td class="px-3 py-3"><ui-badge [tone]="meta[r.status].tone">{{ meta[r.status].label }}</ui-badge></td>
                 <td class="px-3 py-3 text-ink-2">{{ r.scheduledFor ? (r.scheduledFor | date: 'dd MMM yyyy') : 'Not scheduled' }}</td>
-                <td class="px-4 py-3 text-right">
-                  @if (next(r); as n) {
+                <td class="sticky-end px-4 py-3 text-right">
+                  @if (canWrite() && next(r); as n) {
                     <button type="button" class="btn btn-secondary !h-8 !px-3 !text-xs" (click)="ask(n.kind, r); $event.stopPropagation()">{{ n.label }}</button>
-                  } @else { <span class="text-xs text-ink-muted">Done</span> }
+                  } @else if (r.status === 'verified') { <span class="text-xs text-ink-muted">Done</span> }
                 </td>
               </tr>
             }
@@ -80,10 +82,12 @@
             </li>
           }
         </ol>
-        <div class="mt-4 flex flex-wrap gap-2">
-          @if (next(r); as n) { <button type="button" class="btn btn-primary" (click)="ask(n.kind, r)">{{ n.label }}</button> }
-          <button type="button" class="btn btn-secondary" (click)="ask('note', r)">Add note</button>
-        </div>
+        @if (canWrite()) {
+          <div class="mt-4 flex flex-wrap gap-2">
+            @if (next(r); as n) { <button type="button" class="btn btn-primary" (click)="ask(n.kind, r)">{{ n.label }}</button> }
+            <button type="button" class="btn btn-secondary" (click)="ask('note', r)">Add note</button>
+          </div>
+        }
       </section>
 
       <section>
@@ -131,7 +135,8 @@
       @if (d.kind === 'schedule') {
         <div>
           <label class="label" for="in-date">Visit date</label>
-          <input id="in-date" type="date" class="input w-full" [min]="today()" [value]="date()" (input)="onInput(date, $event)" />
+          <input id="in-date" type="date" class="input w-full" [min]="today()" [value]="date()" (input)="onInput(date, $event)" [attr.aria-invalid]="pastDate()" aria-describedby="in-date-err" />
+          @if (pastDate()) { <p id="in-date-err" class="mt-1 text-xs text-bad" role="alert">Pick today or a later day. The visit cannot be in the past.</p> }
         </div>
       }
     </dop-text-dialog>

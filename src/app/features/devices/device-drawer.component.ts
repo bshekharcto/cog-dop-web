@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
 import { of } from 'rxjs';
 import { DrawerComponent, EmptyStateComponent } from '../../ui';
+import { AuthService } from '../../core/auth.service';
 import { DopFeed } from '../../data/dop-feed';
 import { agoText } from '../../data/dop-format';
 import { LATEST_FIRMWARE, MAX_SIGNAL } from '../../data/dop-device-rules';
@@ -89,7 +90,7 @@ import { loadQuery } from './load-query';
           <div class="flex flex-wrap gap-2 border-t border-line pt-4">
             @if (d.ticketCode) {
               <button type="button" class="btn btn-secondary" (click)="showTicket.emit(d.ticketCode)">Open ticket {{ d.ticketCode }}</button>
-            } @else if (d.canRaiseTicket) {
+            } @else if (d.canRaiseTicket && canWrite()) {
               <button type="button" class="btn btn-primary" (click)="raise.emit(d)">Raise ticket</button>
             }
           </div>
@@ -100,6 +101,7 @@ import { loadQuery } from './load-query';
 })
 export class DeviceDrawerComponent {
   private readonly feed = inject(DopFeed);
+  protected readonly canWrite = inject(AuthService).canWriteOps;
 
   readonly device = input<DopDevice | null>(null);
   readonly closed = output<void>();

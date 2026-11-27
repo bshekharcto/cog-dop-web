@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DopFeed } from '../../../../data/dop-feed';
 import { DopIncident, INCIDENT_LABEL, IncidentType } from '../../../../data/dop.models';
@@ -38,10 +38,12 @@ export class IncidentFormComponent {
   private readonly toast = inject(ToastService);
 
   readonly vehicles = input.required<{ id: string; regNo: string }[]>();
+  /** Vehicle to preselect (from an "Open an incident" link). */
+  readonly preset = input('');
   readonly created = output<DopIncident>();
   readonly cancel = output<void>();
 
-  protected readonly vehicleId = signal('');
+  protected readonly vehicleId = linkedSignal(() => this.preset());
   protected readonly type = signal<string>('OTHER');
   protected readonly note = signal('');
   protected readonly busy = signal(false);

@@ -69,7 +69,7 @@ export class ControlRoomPage {
   protected readonly failed = signal(false);
 
   protected readonly circle = toSignal(this.scope.circle$, { initialValue: this.scope.circle });
-  protected readonly circleOptions = computed<Opt[]>(() => [{ value: 'all', label: 'All circles' }, ...this.scope.circles.map(c => ({ value: c, label: c }))]);
+  protected readonly circleOptions = computed<Opt[]>(() => [...(this.scope.canSeeAll ? [{ value: 'all', label: 'All circles' }] : []), ...this.scope.circles.map(c => ({ value: c, label: c }))]);
 
   /** Routes for the route filter and the route / stop layers; a failure only means those draw nothing. */
   protected readonly routes = toSignal(
@@ -186,6 +186,7 @@ export class ControlRoomPage {
 
   @HostListener('document:keydown.escape')
   protected onEscape(): void {
+    if (this.isFullscreen()) this.isFullscreen.set(false);
     if (this.selectedId()) this.select(null);
   }
 

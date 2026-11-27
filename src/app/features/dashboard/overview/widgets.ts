@@ -15,7 +15,7 @@ export const WIDGETS: Record<WidgetId, WidgetMeta> = {
   capacityUse: { title: 'Vehicle utilization (capacity)', about: 'Mail carried against the rated payload', link: '/reports/capacity-use', span: 'lg:col-span-6' },
   fuel: { title: 'Fuel consumption', about: 'Total and average fuel per trip or vehicle', link: null, span: 'lg:col-span-6' },
   onTime: { title: 'On-time performance', about: 'Trips completed per the planned schedule', link: '/trips/list', span: 'lg:col-span-8' },
-  alerts: { title: 'Alert frequency', about: 'Alerts by type and severity', link: '/alerts', span: 'lg:col-span-4' },
+  alerts: { title: 'Alert frequency', about: 'Alerts by type and severity', link: '/alerts', span: 'lg:col-span-6' },
   delay: { title: 'Average delay per trip', about: 'Mean time behind the timetable', link: '/reports/delay-analysis', span: 'lg:col-span-6' },
   deviations: { title: 'Route deviation incidents', about: 'Trips that left the planned route', link: '/reports/route-deviation', span: 'lg:col-span-6' },
   stoppage: { title: 'Stoppage frequency and duration', about: 'Unplanned halts between stops', link: '/reports/stoppages', span: 'lg:col-span-6' },

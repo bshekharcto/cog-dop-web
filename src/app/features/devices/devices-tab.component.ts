@@ -4,6 +4,7 @@ import { catchError, of } from 'rxjs';
 import { CircleAlert, CircleCheck, LucideAngularModule, Search, Ticket, TriangleAlert, WifiOff } from 'lucide-angular';
 import { CardComponent, EmptyStateComponent, KpiComponent, Opt, PagerComponent, SelectComponent, ToastService } from '../../ui';
 import { DopFeed } from '../../data/dop-feed';
+import { AuthService } from '../../core/auth.service';
 import { DopScopeService } from '../../data/dop-scope.service';
 import { agoText } from '../../data/dop-format';
 import { suggestedTicketType } from '../../data/dop-device-rules';
@@ -32,6 +33,7 @@ export class DevicesTabComponent {
   private readonly feed = inject(DopFeed);
   private readonly toast = inject(ToastService);
   protected readonly scope = inject(DopScopeService);
+  protected readonly canWrite = inject(AuthService).canWriteOps;
 
   /** Ask the page to show a ticket (by its code) in the Tickets tab. */
   readonly showTicket = output<string>();
@@ -56,7 +58,7 @@ export class DevicesTabComponent {
   ];
 
   protected readonly circleOptions = computed<Opt[]>(() => [
-    { value: 'all', label: 'All circles' },
+    ...(this.scope.canSeeAll ? [{ value: 'all', label: 'All circles' }] : []),
     ...this.scope.circles.map(c => ({ value: c, label: c })),
   ]);
   private readonly routes = toSignal(this.feed.routes().pipe(catchError(() => of([]))), { initialValue: [] });

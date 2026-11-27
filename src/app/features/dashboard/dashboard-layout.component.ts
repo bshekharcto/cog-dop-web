@@ -13,10 +13,10 @@ import { Opt, SelectComponent, TabItem, TabsComponent } from '../../ui';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="page">
-      <div class="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line pb-2 mb-1">
         <ui-tabs class="min-w-0 flex-1 basis-72" [items]="tabs" />
-        <div class="w-52 pb-1.5">
-          <ui-select label="Circle" [options]="circleOptions()" [value]="circle()" (valueChange)="scope.set($event)" />
+        <div class="w-52">
+          <ui-select [options]="circleOptions()" [value]="circle()" (valueChange)="scope.set($event)" />
         </div>
       </div>
       <router-outlet />
@@ -29,7 +29,7 @@ export class DashboardLayoutComponent {
   private readonly feed = inject(DopFeed);
   protected readonly circle = toSignal(this.scope.circle$, { initialValue: this.scope.circle });
   protected readonly circleOptions = computed<Opt[]>(() => [
-    { value: 'all', label: 'All circles' },
+    ...(this.scope.canSeeAll ? [{ value: 'all', label: 'All circles' }] : []),
     ...this.scope.circles.map(c => ({ value: c, label: c })),
   ]);
   protected readonly tabs: TabItem[] = [

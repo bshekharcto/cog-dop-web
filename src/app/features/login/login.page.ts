@@ -1,125 +1,246 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
+import { ArrowRight, Eye, EyeOff, LoaderCircle, Lock, LucideAngularModule, TriangleAlert, User } from 'lucide-angular';
 import { AuthService } from '../../core/auth.service';
+import { DEMO_ENABLED, DEMO_PASSWORD } from '../../core/demo-accounts';
+import { DEMO_GUIDE } from '../../core/demo-guide';
 import { LangSwitchComponent } from '../../ui/lang-switch.component';
-import { Eye, EyeOff, LucideAngularModule, TriangleAlert } from 'lucide-angular';
 
 @Component({
   selector: 'app-login',
   standalone: true,
   imports: [FormsModule, LucideAngularModule, LangSwitchComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'block w-full min-h-[100dvh]' },
   template: `
-    <div class="grid min-h-screen lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-      <!-- Brand side: the gold curves of the India Post mark, drawn large -->
-      <aside class="relative hidden overflow-hidden bg-red-deep text-white lg:block">
-        <svg class="absolute inset-0 h-full w-full" viewBox="0 0 800 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <div class="flex min-h-[100dvh] w-full flex-col bg-canvas lg:grid lg:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)]">
+      <!-- Compact mobile branding header (single-column composition < lg) -->
+      <header class="w-full border-b-2 border-gold bg-red-deep px-4 py-3 text-white lg:hidden" style="background: linear-gradient(135deg, #9b1a20 0%, #6e1015 100%);">
+        <div class="flex w-full items-center justify-between gap-3">
+          <div class="flex min-w-0 items-center gap-3">
+            <div class="flex h-10 shrink-0 items-center justify-center rounded-md bg-white px-2 shadow-sm">
+              <img src="brand/india-post-logo.png" alt="India Post" class="h-7 w-auto" />
+            </div>
+            <div class="min-w-0 leading-tight">
+              <p class="truncate font-deva text-lg font-bold tracking-tight" lang="hi">भारतीय डाक</p>
+              <p class="truncate text-xs font-semibold uppercase tracking-wider text-gold" translate="no">India Post</p>
+            </div>
+          </div>
+          <ui-lang-switch [onDark]="true" />
+        </div>
+      </header>
+
+      <!-- Desktop left branding panel: maroon/gold identity with subtle telemetry route network -->
+      <aside class="relative hidden overflow-hidden bg-red-deep text-white lg:flex lg:flex-col" style="background: linear-gradient(155deg, #9b1a20 0%, #6e1015 58%, #4d0a0e 100%);">
+        <svg class="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 800 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
           <defs>
-            <linearGradient id="g" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0" stop-color="#f2b705" stop-opacity="0" />
-              <stop offset=".35" stop-color="#f2b705" stop-opacity=".95" />
-              <stop offset="1" stop-color="#f2b705" stop-opacity=".9" />
+            <pattern id="login-route-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+              <circle cx="2" cy="2" r="1" fill="#ffffff" fill-opacity="0.08" />
+            </pattern>
+            <linearGradient id="login-route-gold" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stop-color="#f2b705" stop-opacity="0.05" />
+              <stop offset="0.4" stop-color="#f2b705" stop-opacity="0.55" />
+              <stop offset="1" stop-color="#f2b705" stop-opacity="0.8" />
             </linearGradient>
           </defs>
-          <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#a91d22" />
-            <stop offset="1" stop-color="#6e1015" />
-          </linearGradient>
-          <rect width="800" height="900" fill="url(#bg)" />
-          <g fill="none" stroke="url(#g)" stroke-linecap="round">
-            <path d="M-40 470 C 140 640, 330 690, 470 560 S 720 360, 880 250" stroke-width="16" />
-            <path d="M-40 540 C 150 710, 350 760, 500 630 S 740 440, 880 330" stroke-width="12" />
-            <path d="M-40 605 C 160 770, 370 825, 525 700 S 760 520, 880 410" stroke-width="8" />
+          <rect width="800" height="900" fill="url(#login-route-grid)" />
+          <!-- Primary and secondary postal transit corridors -->
+          <g fill="none" stroke-linecap="round">
+            <path d="M-40 530 C 160 620, 320 640, 490 500 S 690 300, 860 220" stroke="url(#login-route-gold)" stroke-width="2.5" stroke-opacity="0.45" />
+            <path d="M-40 605 C 180 700, 355 710, 520 570 S 715 375, 860 295" stroke="#f2b705" stroke-width="1.5" stroke-opacity="0.28" stroke-dasharray="6 8" />
+            <path d="M-40 670 C 200 765, 390 770, 560 635 S 740 450, 860 375" stroke="#f2b705" stroke-width="1" stroke-opacity="0.16" />
+          </g>
+          <!-- Transit hub telemetry nodes -->
+          <g>
+            <circle cx="195" cy="596" r="10" fill="#f2b705" fill-opacity="0.12" />
+            <circle cx="195" cy="596" r="3.5" fill="#f2b705" fill-opacity="0.7" />
+            <circle cx="490" cy="500" r="13" fill="#f2b705" fill-opacity="0.15" />
+            <circle cx="490" cy="500" r="4.5" fill="#f2b705" fill-opacity="0.9" />
+            <circle cx="672" cy="336" r="10" fill="#f2b705" fill-opacity="0.12" />
+            <circle cx="672" cy="336" r="3.5" fill="#f2b705" fill-opacity="0.7" />
+            <circle cx="520" cy="570" r="9" fill="#ffffff" fill-opacity="0.12" />
+            <circle cx="520" cy="570" r="3" fill="#ffffff" fill-opacity="0.65" />
           </g>
         </svg>
+        <div class="absolute inset-y-0 right-0 w-[3px] bg-gold/80" aria-hidden="true"></div>
 
         <div class="relative flex h-full flex-col justify-between p-12 xl:p-16">
-          <div>
-            <p class="font-deva text-5xl font-semibold leading-tight xl:text-6xl" lang="hi">भारतीय डाक</p>
-            <p class="mt-2 text-xl font-medium text-white/90" translate="no">India Post</p>
+          <div class="flex items-center gap-4">
+            <div class="flex h-12 shrink-0 items-center justify-center rounded-lg bg-white px-2.5 shadow-sm">
+              <img src="brand/india-post-logo.png" alt="India Post" class="h-9 w-auto" />
+            </div>
+            <div class="min-w-0">
+              <p class="font-deva text-3xl font-bold leading-none tracking-tight xl:text-4xl" lang="hi">भारतीय डाक</p>
+              <div class="mt-1.5 flex items-center gap-2 text-xs">
+                <span class="font-semibold uppercase tracking-wider text-gold" translate="no">India Post</span>
+                <span class="text-white/40" aria-hidden="true">&middot;</span>
+                <span class="text-white/75">Vehicle tracking</span>
+              </div>
+            </div>
           </div>
-          <div class="max-w-md">
-            <h1 class="text-3xl font-semibold leading-tight xl:text-4xl">Vehicle tracking and monitoring for the mail network</h1>
-            <p class="mt-4 text-base text-white/80">Follow every mail van, trip and alert from one control room.</p>
+
+          <div class="my-auto max-w-lg py-10">
+            <div class="mb-6 h-0.5 w-12 rounded-full bg-gold" aria-hidden="true"></div>
+            <h1 class="text-3xl font-semibold leading-[1.2] tracking-tight text-white xl:text-[2.25rem]">
+              Vehicle tracking and monitoring for the mail network
+            </h1>
+            <p class="mt-4 text-base leading-relaxed text-white/80">
+              Follow every mail van, trip and alert from one control room.
+            </p>
           </div>
-          <div>
-            <p class="text-sm text-white/70">Department of Posts, Ministry of Communications, Government of India</p>
-            <div class="mt-4 flex items-center gap-2.5 text-xs text-white/60">
+
+          <div class="border-t border-white/15 pt-5">
+            <p class="text-xs leading-relaxed text-white/75">
+              Department of Posts, Ministry of Communications, Government of India
+            </p>
+            <div class="mt-3 flex items-center gap-2.5 text-xs text-white/65">
               <span>Powered by</span>
-              <img src="brand/cognecto-white.svg" alt="Cognecto" class="h-5 w-auto opacity-90" />
+              <img src="brand/cognecto-white.svg" alt="Cognecto" class="h-4 w-auto opacity-95" />
             </div>
           </div>
         </div>
       </aside>
 
-      <!-- Form side -->
-      <main class="relative flex items-center justify-center bg-surface px-6 py-12">
-        <ui-lang-switch class="absolute right-4 top-4" />
-        <div class="w-full max-w-sm">
-          <div class="mb-8 flex items-center gap-3 lg:hidden">
-            <img src="brand/india-post-logo.png" alt="India Post" class="h-12 w-auto" />
-          </div>
-
-          <h2 class="text-2xl font-semibold text-ink">Sign in</h2>
-          <p class="mt-1 text-sm text-ink-muted">Use your account username and password.</p>
-
-          @if (returnUrl && !error()) {
-            <p class="mt-5 rounded-lg bg-info-wash px-3 py-2.5 text-sm text-info">Sign in to continue.</p>
-          }
-
-          @if (error()) {
-            <div role="alert" class="mt-5 flex items-start gap-2 rounded-lg border border-bad/30 bg-bad-wash px-3 py-2.5 text-sm text-bad">
-              <lucide-icon [img]="alertIcon" class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true"></lucide-icon>
-              <span>{{ error() }}</span>
-            </div>
-          }
-
-          <form class="mt-6 space-y-5" (ngSubmit)="submit()" #f="ngForm" novalidate [attr.aria-busy]="busy()">
-            <div>
-              <label for="user" class="mb-1.5 block text-sm font-medium text-ink-2">Username</label>
-              <input id="user" name="user" type="text" autocomplete="username" required
-                [(ngModel)]="username" [disabled]="busy()"
-                class="h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-base text-ink placeholder:text-ink-muted/70 transition-colors hover:border-ink-muted focus:border-red focus:outline-none focus:ring-2 focus:ring-red/25" />
-            </div>
-
-            <div>
-              <label for="pass" class="mb-1.5 block text-sm font-medium text-ink-2">Password</label>
-              <div class="relative">
-                <input id="pass" name="pass" [type]="show() ? 'text' : 'password'" autocomplete="current-password" required
-                  [(ngModel)]="password" [disabled]="busy()"
-                  class="h-11 w-full rounded-lg border border-line-strong bg-surface pl-3 pr-11 text-base text-ink transition-colors hover:border-ink-muted focus:border-red focus:outline-none focus:ring-2 focus:ring-red/25" />
-                <button type="button" (click)="show.set(!show())"
-                  class="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-lg text-ink-muted hover:text-ink"
-                  [attr.aria-label]="show() ? 'Hide password' : 'Show password'" [attr.aria-pressed]="show()">
-                  <lucide-icon [img]="show() ? eyeOff : eye" class="h-5 w-5"></lucide-icon>
-                </button>
-              </div>
-            </div>
-
-            <button type="submit"
-              class="h-11 w-full rounded-lg bg-red text-base font-semibold text-white shadow-card transition-colors hover:bg-red-deep focus-visible:outline-offset-2 disabled:opacity-60"
-              [disabled]="busy()">
-              {{ busy() ? 'Signing in' : 'Sign in' }}
-            </button>
-          </form>
-
-          <p class="mt-8 text-xs text-ink-muted">Trouble signing in? Contact your MMS unit in-charge or the support desk.</p>
+      <!-- Right authentication panel -->
+      <main class="flex w-full flex-1 flex-col justify-between px-4 pt-5 pb-6 sm:px-8 lg:px-12 lg:py-8">
+        <div class="hidden items-center justify-end lg:flex">
+          <ui-lang-switch />
         </div>
+
+        <div class="mx-auto mt-2 w-full max-w-[416px] sm:mt-4 lg:my-auto">
+          <section class="rounded-2xl border border-line bg-surface p-5 shadow-[0_4px_24px_rgba(28,31,38,0.06)] sm:p-8" aria-labelledby="login-heading">
+            <h2 id="login-heading" class="text-2xl font-semibold tracking-tight text-ink">Sign in</h2>
+            <p class="mt-1.5 text-sm text-ink-muted">Use your account username and password.</p>
+
+            @if (returnUrl && !error()) {
+              <p class="mt-4 rounded-lg border border-info/25 bg-info-wash px-3.5 py-2.5 text-sm font-medium text-info sm:mt-5">
+                Sign in to continue.
+              </p>
+            }
+
+            @if (error()) {
+              <div role="alert" class="mt-4 flex items-start gap-2.5 rounded-lg border border-bad/30 bg-bad-wash px-3.5 py-3 text-sm font-medium text-bad sm:mt-5">
+                <lucide-icon [img]="alertIcon" class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true"></lucide-icon>
+                <span>{{ error() }}</span>
+              </div>
+            }
+
+            <form class="mt-5 space-y-4 sm:mt-6 sm:space-y-5" (ngSubmit)="submit()" #f="ngForm" novalidate [attr.aria-busy]="busy()">
+              <div>
+                <label for="user" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-ink-2">Username</label>
+                <div class="relative">
+                  <lucide-icon [img]="userIcon" class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true"></lucide-icon>
+                  <input id="user" name="user" type="text" autocomplete="username" required
+                    [(ngModel)]="username" [disabled]="busy()"
+                    [attr.aria-invalid]="error() && !username.trim() ? 'true' : null"
+                    [class.border-bad]="error() && !username.trim()"
+                    [class.border-line-strong]="!(error() && !username.trim())"
+                    class="h-11 w-full rounded-lg border bg-surface pl-10 pr-3.5 text-sm text-ink placeholder:text-ink-muted/70 transition-colors hover:border-ink-muted focus:border-red focus:outline-none focus:ring-2 focus:ring-red/20 disabled:cursor-not-allowed disabled:bg-canvas disabled:text-ink-muted" />
+                </div>
+              </div>
+
+              <div>
+                <label for="pass" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-ink-2">Password</label>
+                <div class="relative">
+                  <lucide-icon [img]="lockIcon" class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true"></lucide-icon>
+                  <input id="pass" name="pass" [type]="show() ? 'text' : 'password'" autocomplete="current-password" required
+                    [(ngModel)]="password" [disabled]="busy()"
+                    [attr.aria-invalid]="error() && !password ? 'true' : null"
+                    [class.border-bad]="error() && !password"
+                    [class.border-line-strong]="!(error() && !password)"
+                    class="h-11 w-full rounded-lg border bg-surface pl-10 pr-11 text-sm text-ink transition-colors hover:border-ink-muted focus:border-red focus:outline-none focus:ring-2 focus:ring-red/20 disabled:cursor-not-allowed disabled:bg-canvas disabled:text-ink-muted" />
+                  <button type="button" (click)="show.set(!show())" [disabled]="busy()"
+                    class="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-line-soft hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red/30 disabled:cursor-not-allowed disabled:opacity-50"
+                    [attr.aria-label]="show() ? 'Hide password' : 'Show password'" [attr.aria-pressed]="show()">
+                    <lucide-icon [img]="show() ? eyeOff : eye" class="h-4 w-4"></lucide-icon>
+                  </button>
+                </div>
+              </div>
+
+              <button type="submit"
+                class="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-red text-sm font-semibold text-white shadow-card transition-colors hover:bg-red-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60"
+                [disabled]="busy()">
+                @if (busy()) {
+                  <lucide-icon [img]="loaderIcon" class="h-4 w-4 animate-spin" aria-hidden="true"></lucide-icon>
+                  <span>Signing in</span>
+                } @else {
+                  <span>Sign in</span>
+                  <lucide-icon [img]="arrowIcon" class="h-4 w-4" aria-hidden="true"></lucide-icon>
+                }
+              </button>
+            </form>
+
+            <p class="mt-5 border-t border-line-soft pt-4 text-xs leading-relaxed text-ink-muted sm:mt-6 sm:pt-5">
+              Trouble signing in? Contact your MMS unit in-charge or the support desk.
+            </p>
+          </section>
+          @if (demoOn) {
+            <section class="mt-4 rounded-2xl border border-line bg-surface p-4 shadow-card sm:p-5" aria-labelledby="demo-heading" data-testid="demo-guide">
+              <h2 id="demo-heading" class="text-sm font-semibold text-ink">Demo accounts</h2>
+              <p class="mt-1 text-xs leading-relaxed text-ink-muted">
+                Sample data inside the app: nothing is saved and no server is used. Password for every demo user:
+                <span class="font-mono font-semibold text-ink">{{ demoPassword }}</span>. Choose a user to fill the form, then press Sign in.
+              </p>
+              <ul class="mt-3 space-y-2">
+                @for (g of demoGuide; track g.username) {
+                  <li class="rounded-lg border border-line-soft p-2.5">
+                    <div class="flex items-center justify-between gap-2">
+                      <p class="text-sm font-semibold text-ink">{{ g.title }}</p>
+                      <button type="button" class="btn btn-secondary !h-7 !px-2.5 text-xs" (click)="useDemo(g.username)" [attr.aria-label]="'Use demo user ' + g.username">Use {{ g.username }}</button>
+                    </div>
+                    <p class="mt-1 text-xs text-ink-2"><span class="font-medium">Sees:</span> {{ g.sees }}</p>
+                    <p class="text-xs text-ink-2"><span class="font-medium">Can:</span> {{ g.can }}</p>
+                    <p class="text-xs text-ink-muted"><span class="font-medium">Try first:</span> {{ g.tryFirst }}</p>
+                  </li>
+                }
+              </ul>
+            </section>
+          }
+        </div>
+
+        <!-- Mobile footer attribution (< lg) -->
+        <footer class="mt-auto w-full space-y-2 pt-6 text-center lg:hidden">
+          <p class="text-[11px] leading-relaxed text-ink-muted">
+            Department of Posts, Ministry of Communications, Government of India
+          </p>
+          <div class="flex items-center justify-center gap-2 text-xs text-ink-muted">
+            <span>Powered by</span>
+            <span class="inline-flex items-center rounded bg-red-deep px-2 py-0.5 shadow-sm">
+              <img src="brand/cognecto-white.svg" alt="Cognecto" class="h-3.5 w-auto" />
+            </span>
+          </div>
+        </footer>
+
+        <div class="hidden h-4 lg:block" aria-hidden="true"></div>
       </main>
     </div>
   `,
 })
 export class LoginPage {
+  protected readonly demoOn = DEMO_ENABLED;
+  protected readonly demoGuide = DEMO_GUIDE;
+  protected readonly demoPassword = DEMO_PASSWORD;
   protected username = '';
   protected password = '';
   protected readonly show = signal(false);
+
+  /** Demo site only: fill the form with a demo user (the person still presses Sign in). */
+  protected useDemo(user: string): void {
+    this.username = user;
+    this.password = this.demoPassword;
+    this.error.set('');
+  }
   protected readonly busy = signal(false);
   protected readonly error = signal('');
 
   protected readonly eye = Eye;
   protected readonly eyeOff = EyeOff;
   protected readonly alertIcon = TriangleAlert;
+  protected readonly userIcon = User;
+  protected readonly lockIcon = Lock;
+  protected readonly arrowIcon = ArrowRight;
+  protected readonly loaderIcon = LoaderCircle;
 
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);

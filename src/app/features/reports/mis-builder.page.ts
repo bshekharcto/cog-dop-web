@@ -1,6 +1,7 @@
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { ArrowLeft, LucideAngularModule, Plus } from 'lucide-angular';
+import { AuthService } from '../../core/auth.service';
 import { DopFeed } from '../../data/dop-feed';
 import { Loadable } from '../../data/dop-load';
 import { MisTemplate, misSource, newMisTemplate } from '../../data/mis.models';
@@ -29,9 +30,9 @@ type Days = 7 | 14 | 30;
         <app-report-tabs />
         <div class="flex flex-wrap items-center gap-3">
           <p class="min-w-0 flex-1 text-sm text-ink-muted">
-            Make your own report templates without code: pick the data, columns and filters, how to group it and which chart to draw. Templates are kept in this browser.
+            @if (canWrite()) { Make your own report templates without code: pick the data, columns and filters, how to group it and which chart to draw. Templates are kept in this browser. } @else { Run the saved report templates. Changing them needs write access. }
           </p>
-          <button type="button" class="btn btn-primary" (click)="create()"><lucide-icon [img]="icons.plus" class="h-4 w-4"></lucide-icon> New template</button>
+          @if (canWrite()) { <button type="button" class="btn btn-primary" (click)="create()"><lucide-icon [img]="icons.plus" class="h-4 w-4"></lucide-icon> New template</button> }
         </div>
         <ui-card title="Saved templates" [subtitle]="listSubtitle()" flush>
           @if (templates().data; as list) {
@@ -44,7 +45,7 @@ type Days = 7 | 14 | 30;
                       <th scope="col" class="th-muted px-3 py-2.5">Data</th>
                       <th scope="col" class="th-muted px-3 py-2.5">Made by</th>
                       <th scope="col" class="th-muted px-3 py-2.5">Changed</th>
-                      <th scope="col" class="px-5 py-2.5"><span class="sr-only">Actions</span></th>
+                      <th scope="col" class="sticky-end-canvas px-5 py-2.5"><span class="sr-only">Actions</span></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -57,16 +58,18 @@ type Days = 7 | 14 | 30;
                         <td class="px-3 py-3">{{ sourceLabel(t) }}</td>
                         <td class="px-3 py-3">{{ t.createdBy || 'Not on file' }}</td>
                         <td class="whitespace-nowrap px-3 py-3">{{ t.updatedAt | date: 'dd MMM, HH:mm' }}</td>
-                        <td class="whitespace-nowrap px-5 py-3 text-right">
+                        <td class="sticky-end whitespace-nowrap px-5 py-3 text-right">
                           @if (confirmId() === t.id) {
                             <span class="mr-2 text-sm text-ink-2">Delete this template for good?</span>
                             <button type="button" class="btn btn-danger" [disabled]="busyId() === t.id" (click)="remove(t)">{{ busyId() === t.id ? 'Deleting' : 'Delete' }}</button>
                             <button type="button" class="btn btn-ghost" (click)="confirmId.set('')">Keep it</button>
                           } @else {
                             <button type="button" class="btn btn-primary" (click)="run(t)" [attr.aria-label]="'Run ' + t.name">Run</button>
+                            @if (canWrite()) {
                             <button type="button" class="btn btn-ghost" (click)="edit(t)" [attr.aria-label]="'Edit ' + t.name">Edit</button>
                             <button type="button" class="btn btn-ghost" [disabled]="busyId() === t.id" (click)="duplicate(t)" [attr.aria-label]="'Duplicate ' + t.name">Duplicate</button>
                             <button type="button" class="btn btn-ghost" (click)="confirmId.set(t.id)" [attr.aria-label]="'Delete ' + t.name">Delete</button>
+                            }
                           }
                         </td>
                       </tr>
@@ -75,8 +78,8 @@ type Days = 7 | 14 | 30;
                 </table>
               </div>
             } @else {
-              <ui-empty title="No templates yet" text="Press New template to make your first report.">
-                <button type="button" class="btn btn-primary" (click)="create()">New template</button>
+              <ui-empty title="No templates yet" [text]="canWrite() ? 'Press New template to make your first report.' : 'No report templates have been made yet.'">
+                @if (canWrite()) { <button type="button" class="btn btn-primary" (click)="create()">New template</button> }
               </ui-empty>
             }
           } @else if (templates().status === 'error') {
@@ -131,6 +134,8 @@ type Days = 7 | 14 | 30;
   `,
 })
 export class MisBuilderPage {
+  private readonly auth = inject(AuthService);
+  protected readonly canWrite = computed(() => this.auth.hasPermission('Fleet', 'WRITE'));
   private readonly feed = inject(DopFeed);
   private readonly toast = inject(ToastService);
   protected readonly icons = { plus: Plus, back: ArrowLeft };
