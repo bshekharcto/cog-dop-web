@@ -39,7 +39,7 @@ docker run -d --name zz-qa-redis --network zz-qa-net -p 127.0.0.1:6390:6379 redi
 # Jitesh's committed code, extracted so uncommitted work in the repo does not leak in:
 #   git -C <V2BosonListener> archive 58c8c30 backend | tar -x -C <dir>
 docker run -d --name zz-qa-ws-live --network zz-qa-net -p 127.0.0.1:8092:8000 `
-  -e REDIS_URL=redis://zz-qa-redis:6379/0 -e BETA_BOSON_SHARED_SECRET=<same value as boson.ticket.shared-secret the backend uses> `
+  -e REDIS_URL=redis://zz-qa-redis:6379/0 -e BETA_BOSON_SHARED_SECRET=<the same value the backend gets: BOSON_TICKET_SHARED_SECRET, default in start-qa-backend.ps1 is the QA-only value, override with QA_BOSON_SECRET> `
   -e CORS_ALLOWED_ORIGINS=http://localhost:4300 -e PROMETHEUS_ENABLED=false -v <dir>\backend:/app `
   v2bosonlistener-backend uvicorn app.ws_live_main:app --host 0.0.0.0 --port 8000 --workers 1
 ```

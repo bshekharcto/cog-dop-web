@@ -18,6 +18,7 @@ $env:AWS_ACCESS_KEY_ID = 'dummy'; $env:AWS_SECRET_ACCESS_KEY = 'dummy'; $env:AWS
 $env:AWS_EC2_METADATA_DISABLED = 'true'; Remove-Item Env:AWS_PROFILE -ErrorAction SilentlyContinue
 $env:AWS_DYNAMODB_ENDPOINT = 'http://127.0.0.1:8002'                       # DynamoDB Local (docker, see README)
 $env:DOP_ALERT_EMAIL_ENABLED = 'false'
+$env:BOSON_TICKET_SHARED_SECRET = if ($env:QA_BOSON_SECRET) { $env:QA_BOSON_SECRET } else { 'qa-only-boson-ticket-secret-0123456789abcdef' }   # local test value; the backend has no default (production sets it from Secrets Manager)
 $env:API_KEY = 'qa-dummy'; $env:REKOGNITION_ACCESS_KEY = 'qa-dummy'; $env:REKOGNITION_SECRET_KEY = 'qa-dummy'
 $jars = (Get-Content "$CoreApi\target\qa-classpath.txt" -Raw).Trim()
 $cp = ($(if ($Overlay) { "$Overlay;" } else { '' })) + "$CoreApi\target\classes;$jars"

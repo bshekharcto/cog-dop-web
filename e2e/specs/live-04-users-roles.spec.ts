@@ -10,7 +10,7 @@ const ADMIN = 'zz_root2';
 const KNOWN_ROOT_403 = /^403 GET \/dop\//;
 const roles = async () => { const j = (await api(ADMIN, '/role')).json; return (Array.isArray(j) ? j : j.rows ?? []) as any[]; };
 const roleId = async (name: string) => (await roles()).find(r => (r.roleName ?? r.name) === name)?.roleId;
-const users = async () => (await api(ADMIN, '/user/all')).json as any[];
+const users = async () => (await api(ADMIN, '/user/all?withMappings=true')).json as any[];
 const userByName = async (u: string) => (await users()).find(x => x.userName === u);
 const audit = async () => ((await api(ADMIN, '/dop/audit?page=0&size=200')).json.rows as any[]);
 const canLogin = async (u: string) => (await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: PASSWORD }) })).status === 200;

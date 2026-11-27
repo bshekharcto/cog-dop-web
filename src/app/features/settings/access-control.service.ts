@@ -195,7 +195,7 @@ export class AccessControlService {
       mappedSites?: Array<{ id: number; name?: string; type?: string; parentSite?: number }>;
       primaryRole?: { roleName?: string };
       lastLoggedIn?: string | null;
-    }>>(`${this.api}/user/all`).pipe(
+    }>>(`${this.api}/user/all?withMappings=true`).pipe(
       map(list => (list ?? []).map(u => ({
         id: u.id,
         userName: u.userName ?? '',
