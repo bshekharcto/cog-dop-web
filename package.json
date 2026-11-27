@@ -6,7 +6,14 @@
     "start": "ng serve",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
-    "test": "ng test"
+    "test": "ng test",
+    "qa:e2e": "playwright test",
+    "qa:e2e:offline": "playwright test e2e/specs/01-offline-demo.spec.ts",
+    "qa:e2e:rbac": "playwright test e2e/specs/02-rbac-ui.spec.ts",
+    "qa:e2e:live": "node e2e/live-env/run-live.mjs",
+    "build:showcase": "node scripts/build-showcase.mjs",
+    "qa:e2e:showcase": "node e2e/showcase/run-showcase.mjs",
+    "qa:report": "playwright show-report"
   },
   "private": true,
   "dependencies": {
@@ -35,6 +42,7 @@
     "@angular-devkit/build-angular": "^19.2.27",
     "@angular/cli": "^19.2.27",
     "@angular/compiler-cli": "^19.2.0",
+    "@playwright/test": "^1.65.1",
     "@types/file-saver": "^2.0.7",
     "@types/jasmine": "~5.1.0",
     "autoprefixer": "^10.7.0",

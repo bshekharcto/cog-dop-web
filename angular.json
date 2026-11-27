@@ -82,6 +82,37 @@
           },
           "configurations": {
             "production": {
+              "fileReplacements": [
+                {
+                  "replace": "src/app/core/demo-accounts.ts",
+                  "with": "src/app/core/demo-accounts.prod.ts"
+                },
+                {
+                  "replace": "src/app/core/demo-guide.ts",
+                  "with": "src/app/core/demo-guide.prod.ts"
+                }
+              ],
+              "budgets": [
+                {
+                  "type": "initial",
+                  "maximumWarning": "1mb",
+                  "maximumError": "2mb"
+                },
+                {
+                  "type": "anyComponentStyle",
+                  "maximumWarning": "4kB",
+                  "maximumError": "8kB"
+                }
+              ],
+              "outputHashing": "all"
+            },
+            "showcase": {
+              "fileReplacements": [
+                {
+                  "replace": "src/environments/environment.ts",
+                  "with": "src/environments/environment.showcase.ts"
+                }
+              ],
               "budgets": [
                 {
                   "type": "initial",
@@ -115,6 +146,9 @@
           "configurations": {
             "production": {
               "buildTarget": "cog-dop-web:build:production"
+            },
+            "showcase": {
+              "buildTarget": "cog-dop-web:build:showcase"
             },
             "development": {
               "buildTarget": "cog-dop-web:build:development"

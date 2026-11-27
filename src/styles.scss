@@ -16,6 +16,9 @@
   .label { @apply mb-1.5 block text-sm font-medium text-ink-2; }
   .page { @apply mx-auto w-full max-w-[1600px] space-y-5; }
   .th-muted { @apply text-xs font-medium text-ink-muted; }
+  /* Last column of a table that scrolls sideways stays in view, so its row actions are never cut off (BUG-18). */
+  .sticky-end { @apply sticky right-0 bg-surface; }
+  .sticky-end-canvas { @apply sticky right-0 bg-canvas; }
 }
 
 // India Post design tokens. Brand colours come from the India Post logo (red field, gold curves).
@@ -149,20 +152,26 @@ lucide-icon > svg {
   transform: none !important;
 }
 
-// thin scrollbar for lists inside panels
-.ui-scroll {
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
+// thin scrollbar for lists inside panels (use -webkit-scrollbar in Chromium so Windows arrows stay hidden)
+@supports not selector(::-webkit-scrollbar) {
+  .ui-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
 }
 .ui-scroll::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
+}
+.ui-scroll::-webkit-scrollbar-track {
+  background: transparent;
 }
 .ui-scroll::-webkit-scrollbar-thumb {
   background: var(--line-strong);
-  border-radius: 8px;
-  border: 2px solid transparent;
-  background-clip: padding-box;
+  border-radius: 9999px;
+}
+.ui-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-muted);
 }
 
 // the virtual-scroll wrapper must not grow with its rows (it caused a horizontal scrollbar)
