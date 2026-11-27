@@ -1,26 +1,30 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable, catchError, filter, merge, of, shareReplay, skip, switchMap, timer } from 'rxjs';
+import { EMPTY, Observable, Subject, catchError, filter, map, merge, scan, shareReplay, skip, switchMap, tap, timer } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { AvailableList, AvailableQuery, NewShareRequest, ShareActionKind, ShareRequest } from './available.models';
+import { BosonTrackingService, LiveTrackingUpdate } from './boson-tracking.service';
 import { DelayHeatQuery, DelayHeatmap, KpiQuery, KpiSet, ViolationHeatmap, ViolationQuery, ZoneMonitor } from './dashboard.models';
+import { DopFeed } from './dop-feed';
 import { DopScopeService } from './dop-scope.service';
 import { DopSettings } from './dop-settings';
 import { MisTemplate } from './mis.models';
-import { MockDopFeed } from './mock-dop-feed';
 import { ReportResult } from './report-defs';
 import {
   AlertList,
   AlertQuery,
+  BreakdownDispatch,
   ContactList,
   ContactQuery,
   DeviceList,
   DeviceQuery,
+  DopContact,
   DopIncident,
   DopRoute,
   DopTicket,
   DopTrack,
   DopTrip,
+  DopVehicle,
   FleetState,
   HubBoardData,
   IncidentActionKind,
@@ -28,6 +32,8 @@ import {
   IncidentQuery,
   InstallRequest,
   LogEntry,
+  NewBreakdownDispatch,
+  NewContact,
   NewIncident,
   NewTicket,
   ReportQuery,
@@ -40,67 +46,103 @@ import {
   TicketQuery,
   TripList,
   TripQuery,
+  VehicleStatus,
 } from './dop.models';
 import { AuditList, AuditQuery, ConsentList, ConsentQuery, ConsentRecord, DataRequest, DeliveryRules, PrivacySettings } from './settings.models';
 
 /**
- * Real HTTP adapter over cog-core-api (/api/dop/*).
- * Extends MockDopFeed so that any endpoint still under development
- * falls back seamlessly to sample data instead of breaking the UI.
+ * Live HTTP adapter over cog-core-api (/api/dop/*).
+ * Extends DopFeed directly so real API failures surface to the UI instead of masking errors with sample data.
  */
 @Injectable({ providedIn: 'root' })
-export class HttpDopFeed extends MockDopFeed {
+export class HttpDopFeed extends DopFeed {
   private readonly http = inject(HttpClient);
+  private readonly boson = inject(BosonTrackingService);
   private readonly dopScope = inject(DopScopeService);
   private readonly api = environment.apiUrl;
 
   override readonly isSample = false;
   override readonly pollSeconds = 15;
+  private serverOffsetMs = 0;
 
-  // ---- 1. Live Fleet --------------------------------------------------------
+  override now(): number {
+    return Date.now() + this.serverOffsetMs;
+  }
 
-  override readonly fleet$: Observable<FleetState> = merge(
+  private syncServerClock(serverTime?: number): void {
+    if (typeof serverTime === 'number' && Number.isFinite(serverTime) && serverTime > 0) {
+      this.serverOffsetMs = serverTime - Date.now();
+    }
+  }
+
+  private withCircle(params = new HttpParams()): HttpParams {
+    const circle = this.dopScope.circle;
+    return circle && circle !== 'all' ? params.set('circle', circle) : params;
+  }
+
+  // ---- 1. Live Fleet (REST snapshot + Boson WebSocket deltas) --------------
+
+  private readonly refresh$ = new Subject<void>();
+
+  private readonly poll$ = merge(
     timer(0, this.pollSeconds * 1000),
-    this.dopScope.circle$.pipe(skip(1))
+    this.dopScope.circle$.pipe(skip(1)),
+    this.refresh$
   ).pipe(
     filter(() => !document.hidden),
     switchMap(() =>
-      this.http.get<FleetState>(`${this.api}/dop/fleet`).pipe(
-        catchError(err => {
-          console.warn('[HttpDopFeed] Live fleet poll failed, falling back to mock:', err);
-          return of(this.fleetNow());
-        })
+      this.http.get<FleetState>(`${this.api}/dop/fleet`, { params: this.withCircle() }).pipe(
+        tap((state) => this.syncServerClock(state.serverTime)),
+        catchError(() => EMPTY)
       )
-    ),
+    )
+  );
+
+  override refreshFleet(): void {
+    this.refresh$.next();
+  }
+
+  override readonly fleet$: Observable<FleetState> = merge(
+    this.poll$.pipe(map((state) => ({ kind: 'snapshot' as const, state }))),
+    this.boson.connectFleetTracking().pipe(
+      catchError(() => EMPTY),
+      map((update) => ({ kind: 'live' as const, update }))
+    )
+  ).pipe(
+    scan<
+      { kind: 'snapshot'; state: FleetState } | { kind: 'live'; update: LiveTrackingUpdate },
+      FleetState | null
+    >((current, ev) => {
+      if (ev.kind === 'snapshot') return mergeSnapshot(current, ev.state);
+      if (!current) return null;
+      return applyLiveUpdate(current, ev.update);
+    }, null),
+    filter((s): s is FleetState => s !== null),
     shareReplay({ bufferSize: 1, refCount: true })
   );
 
   // ---- 2. Routes & Settings -------------------------------------------------
 
   override routes(): Observable<DopRoute[]> {
-    return this.http.get<DopRoute[]>(`${this.api}/dop/routes`).pipe(
-      catchError(() => super.routes())
-    );
+    return this.http.get<DopRoute[]>(`${this.api}/dop/routes`, { params: this.withCircle() });
   }
 
   override routeDetail(routeId: string): Observable<RouteDetail> {
-    return this.http.get<RouteDetail>(`${this.api}/dop/routes/${routeId}`).pipe(
-      catchError(() => super.routeDetail(routeId))
-    );
+    return this.http.get<RouteDetail>(`${this.api}/dop/routes/${routeId}`);
   }
 
   override saveRouteSettings(change: RouteSettingsChange): Observable<void> {
-    return this.http.put<void>(`${this.api}/dop/routes/${change.routeId}/settings`, change).pipe(
-      catchError(() => super.saveRouteSettings(change))
-    );
+    return this.http.put<void>(`${this.api}/dop/routes/${change.routeId}/settings`, change);
   }
 
   // ---- 3. Alerts ------------------------------------------------------------
 
   override alerts(q: AlertQuery): Observable<AlertList> {
-    let params = new HttpParams()
-      .set('page', String(q.page))
-      .set('size', String(q.size));
+    let params = this.withCircle(
+      new HttpParams()
+        .set('page', String(q.page))
+        .set('size', String(q.size))
+    );
 
     if (q.status) params = params.set('status', q.status);
     if (q.severity) params = params.set('severity', q.severity);
@@ -108,45 +150,33 @@ export class HttpDopFeed extends MockDopFeed {
     if (q.q) params = params.set('q', q.q);
     if (q.from) params = params.set('from', q.from);
     if (q.to) params = params.set('to', q.to);
-    if (this.dopScope.circle && this.dopScope.circle !== 'all') {
-      params = params.set('circle', this.dopScope.circle);
-    }
 
-    return this.http.get<AlertList>(`${this.api}/dop/alerts`, { params }).pipe(
-      catchError(() => super.alerts(q))
-    );
+    return this.http.get<AlertList>(`${this.api}/dop/alerts`, { params });
   }
 
   override acknowledge(alertId: string): Observable<void> {
-    return this.http.post<void>(`${this.api}/dop/alerts/${alertId}/ack`, {}).pipe(
-      catchError(() => super.acknowledge(alertId))
-    );
+    return this.http.post<void>(`${this.api}/dop/alerts/${alertId}/ack`, {});
   }
 
   // ---- 4. Incidents ---------------------------------------------------------
 
   override incidents(q: IncidentQuery): Observable<IncidentList> {
-    let params = new HttpParams()
-      .set('page', String(q.page))
-      .set('size', String(q.size));
+    let params = this.withCircle(
+      new HttpParams()
+        .set('page', String(q.page))
+        .set('size', String(q.size))
+    );
 
     if (q.tab) params = params.set('tab', q.tab);
     if (q.type) params = params.set('type', q.type);
     if (q.escalatedOnly) params = params.set('escalatedOnly', 'true');
     if (q.q) params = params.set('q', q.q);
-    if (this.dopScope.circle && this.dopScope.circle !== 'all') {
-      params = params.set('circle', this.dopScope.circle);
-    }
 
-    return this.http.get<IncidentList>(`${this.api}/dop/incidents`, { params }).pipe(
-      catchError(() => super.incidents(q))
-    );
+    return this.http.get<IncidentList>(`${this.api}/dop/incidents`, { params });
   }
 
   override logIncident(input: NewIncident): Observable<DopIncident> {
-    return this.http.post<DopIncident>(`${this.api}/dop/incidents`, input).pipe(
-      catchError(() => super.logIncident(input))
-    );
+    return this.http.post<DopIncident>(`${this.api}/dop/incidents`, input);
   }
 
   override incidentAction(
@@ -154,89 +184,72 @@ export class HttpDopFeed extends MockDopFeed {
     kind: Exclude<IncidentActionKind, 'opened'>,
     text: string
   ): Observable<DopIncident> {
-    return this.http.post<DopIncident>(`${this.api}/dop/incidents/${incidentId}/actions`, { kind, text }).pipe(
-      catchError(() => super.incidentAction(incidentId, kind, text))
-    );
+    return this.http.post<DopIncident>(`${this.api}/dop/incidents/${incidentId}/actions`, { kind, text });
   }
 
   override sla(): Observable<SlaSummary> {
-    return this.http.get<SlaSummary>(`${this.api}/dop/sla`).pipe(
-      catchError(() => super.sla())
-    );
+    return this.http.get<SlaSummary>(`${this.api}/dop/sla`, { params: this.withCircle() });
   }
 
   // ---- 5. Trips & Playback --------------------------------------------------
 
   override trips(q: TripQuery): Observable<TripList> {
-    let params = new HttpParams()
-      .set('page', String(q.page))
-      .set('size', String(q.size));
+    let params = this.withCircle(
+      new HttpParams()
+        .set('page', String(q.page))
+        .set('size', String(q.size))
+    );
 
     if (q.state && q.state !== 'all') params = params.set('state', q.state);
     if (q.routeId) params = params.set('routeId', q.routeId);
     if (q.q) params = params.set('q', q.q);
     if (q.from) params = params.set('from', q.from);
     if (q.to) params = params.set('to', q.to);
-    if (this.dopScope.circle && this.dopScope.circle !== 'all') {
-      params = params.set('circle', this.dopScope.circle);
-    }
 
-    return this.http.get<TripList>(`${this.api}/dop/trips`, { params }).pipe(
-      catchError(() => super.trips(q))
-    );
+    return this.http.get<TripList>(`${this.api}/dop/trips`, { params });
   }
 
   override trip(tripId: string): Observable<DopTrip | null> {
-    return this.http.get<DopTrip>(`${this.api}/dop/trips/${tripId}`).pipe(
-      catchError(() => super.trip(tripId))
-    );
+    return this.http.get<DopTrip>(`${this.api}/dop/trips/${tripId}`);
   }
 
   override track(tripId: string): Observable<DopTrack | null> {
-    return this.http.get<DopTrack>(`${this.api}/dop/trips/${tripId}/track`).pipe(
-      catchError(() => super.track(tripId))
-    );
+    return this.http.get<DopTrack>(`${this.api}/dop/trips/${tripId}/track`);
   }
 
   override hubBoard(hub: string): Observable<HubBoardData> {
-    const params = new HttpParams().set('hub', hub || '');
-    return this.http.get<HubBoardData>(`${this.api}/dop/hubs/board`, { params }).pipe(
-      catchError(() => super.hubBoard(hub))
-    );
+    const params = this.withCircle(new HttpParams().set('hub', hub || ''));
+    return this.http.get<HubBoardData>(`${this.api}/dop/hubs/board`, { params });
   }
 
   // ---- 6. Device Health & Tickets -------------------------------------------
 
   override devices(q: DeviceQuery): Observable<DeviceList> {
-    let params = new HttpParams()
-      .set('page', String(q.page))
-      .set('size', String(q.size));
+    let params = this.withCircle(
+      new HttpParams()
+        .set('page', String(q.page))
+        .set('size', String(q.size))
+    );
 
     if (q.level) params = params.set('level', q.level);
     if (q.routeId) params = params.set('routeId', q.routeId);
     if (q.q) params = params.set('q', q.q);
 
     return this.http.get<DeviceList>(`${this.api}/dop/health`, { params }).pipe(
-      catchError(() => super.devices(q))
+      map(list => ({ ...list, rows: list.rows.map(unreported) }))
     );
   }
 
   override devicePacket(vehicleId: string): Observable<{ field: string; value: string; meaning: string }[]> {
-    return this.http.get<{ field: string; value: string; meaning: string }[]>(`${this.api}/dop/health/${vehicleId}/packet`).pipe(
-      catchError(() => super.devicePacket(vehicleId))
-    );
+    return this.http.get<{ field: string; value: string; meaning: string }[]>(`${this.api}/dop/health/${vehicleId}/packet`);
   }
 
   override installs(): Observable<InstallRequest[]> {
-    return this.http.get<InstallRequest[]>(`${this.api}/dop/installs`).pipe(
-      catchError(() => super.installs())
-    );
+    return this.http.get<InstallRequest[]>(`${this.api}/dop/installs`, { params: this.withCircle() });
   }
 
   override requestInstall(input: { regNo: string; circle: string; contact: string; note: string }): Observable<InstallRequest> {
-    return this.http.post<InstallRequest>(`${this.api}/dop/installs`, input).pipe(
-      catchError(() => super.requestInstall(input))
-    );
+    return this.http.post<InstallRequest>(`${this.api}/dop/installs`, input);
   }
 
   override installAction(
@@ -245,29 +258,25 @@ export class HttpDopFeed extends MockDopFeed {
     text: string,
     date?: string
   ): Observable<InstallRequest> {
-    return this.http.post<InstallRequest>(`${this.api}/dop/installs/${id}/action`, { kind, text, ...(date ? { date } : {}) }).pipe(
-      catchError(() => super.installAction(id, kind, text, date))
-    );
+    return this.http.post<InstallRequest>(`${this.api}/dop/installs/${id}/action`, { kind, text, ...(date ? { date } : {}) });
   }
 
   override tickets(q: TicketQuery): Observable<TicketList> {
-    let params = new HttpParams()
-      .set('page', String(q.page))
-      .set('size', String(q.size));
+    let params = this.withCircle(
+      new HttpParams()
+        .set('page', String(q.page))
+        .set('size', String(q.size))
+    );
 
     if (q.tab) params = params.set('status', q.tab);
     if (q.type) params = params.set('type', q.type);
     if (q.q) params = params.set('q', q.q);
 
-    return this.http.get<TicketList>(`${this.api}/dop/tickets`, { params }).pipe(
-      catchError(() => super.tickets(q))
-    );
+    return this.http.get<TicketList>(`${this.api}/dop/tickets`, { params });
   }
 
   override raiseTicket(input: NewTicket): Observable<DopTicket> {
-    return this.http.post<DopTicket>(`${this.api}/dop/tickets`, input).pipe(
-      catchError(() => super.raiseTicket(input))
-    );
+    return this.http.post<DopTicket>(`${this.api}/dop/tickets`, input);
   }
 
   override ticketAction(
@@ -275,48 +284,80 @@ export class HttpDopFeed extends MockDopFeed {
     kind: Exclude<TicketActionKind, 'opened'>,
     text: string
   ): Observable<DopTicket> {
-    return this.http.post<DopTicket>(`${this.api}/dop/tickets/${ticketId}/action`, { kind, text }).pipe(
-      catchError(() => super.ticketAction(ticketId, kind, text))
-    );
+    return this.http.post<DopTicket>(`${this.api}/dop/tickets/${ticketId}/action`, { kind, text });
   }
 
   // ---- 7. Shift Handover Log ------------------------------------------------
 
   override shiftLog(range: 'shift' | 'today' | '7d'): Observable<ShiftView> {
-    const params = new HttpParams().set('range', range);
+    const params = this.withCircle(new HttpParams().set('range', range));
     return this.http.get<ShiftView>(`${this.api}/dop/shift-log`, { params }).pipe(
-      catchError(() => super.shiftLog(range))
+      tap((view) => this.syncServerClock(view.serverTime))
     );
   }
 
-  override addLogEntry(kind: Exclude<LogEntry['kind'], 'handover'>, regNo: string, text: string): Observable<LogEntry> {
-    return this.http.post<LogEntry>(`${this.api}/dop/shift-log`, { kind, regNo, text }).pipe(
-      catchError(() => super.addLogEntry(kind, regNo, text))
-    );
+  override addLogEntry(
+    kind: Exclude<LogEntry['kind'], 'handover'>,
+    regNo: string,
+    text: string,
+    meta?: { reasonCategory?: string; offlineSince?: number }
+  ): Observable<LogEntry> {
+    return this.http.post<LogEntry>(`${this.api}/dop/shift-log`, {
+      kind,
+      regNo,
+      text,
+      ...(meta?.reasonCategory ? { reasonCategory: meta.reasonCategory } : {}),
+      ...(meta?.offlineSince !== undefined ? { offlineSince: meta.offlineSince } : {}),
+    });
   }
 
   override handOver(note: string): Observable<LogEntry> {
-    return this.http.post<LogEntry>(`${this.api}/dop/shift-log`, { kind: 'handover', regNo: 'ALL', text: note }).pipe(
-      catchError(() => super.handOver(note))
-    );
+    return this.http.post<LogEntry>(`${this.api}/dop/shift-log`, { kind: 'handover', regNo: 'ALL', text: note });
   }
 
   // ---- 8. Contacts & Audit --------------------------------------------------
 
   override contacts(q: ContactQuery): Observable<ContactList> {
-    let params = new HttpParams()
-      .set('page', String(q.page))
-      .set('size', String(q.size));
+    let params = this.withCircle(
+      new HttpParams()
+        .set('page', String(q.page))
+        .set('size', String(q.size))
+    );
 
     if (q.role && q.role !== 'all') params = params.set('role', q.role);
     if (q.q) params = params.set('q', q.q);
-    if (this.dopScope.circle && this.dopScope.circle !== 'all') {
-      params = params.set('circle', this.dopScope.circle);
-    }
 
-    return this.http.get<ContactList>(`${this.api}/dop/contacts`, { params }).pipe(
-      catchError(() => super.contacts(q))
-    );
+    return this.http.get<ContactList>(`${this.api}/dop/contacts`, { params });
+  }
+
+  override createContact(input: NewContact): Observable<DopContact> {
+    return this.http.post<DopContact>(`${this.api}/dop/contacts`, input);
+  }
+
+  override updateContact(id: string, input: NewContact): Observable<DopContact> {
+    return this.http.put<DopContact>(`${this.api}/dop/contacts/${encodeURIComponent(id)}`, input);
+  }
+
+  override deleteContact(id: string): Observable<void> {
+    return this.http.delete<void>(`${this.api}/dop/contacts/${encodeURIComponent(id)}`);
+  }
+
+  override breakdowns(q: { status?: string; q?: string } = {}): Observable<{ rows: BreakdownDispatch[]; total: number }> {
+    let params = this.withCircle(new HttpParams());
+    if (q.status && q.status !== 'all') params = params.set('status', q.status);
+    if (q.q) params = params.set('q', q.q);
+    return this.http.get<{ rows: BreakdownDispatch[]; total: number }>(`${this.api}/dop/breakdowns`, { params });
+  }
+
+  override createBreakdown(input: NewBreakdownDispatch): Observable<BreakdownDispatch> {
+    return this.http.post<BreakdownDispatch>(`${this.api}/dop/breakdowns`, input);
+  }
+
+  override updateBreakdown(
+    id: string,
+    patch: Partial<NewBreakdownDispatch> & { status?: BreakdownDispatch['status']; note?: string }
+  ): Observable<BreakdownDispatch> {
+    return this.http.put<BreakdownDispatch>(`${this.api}/dop/breakdowns/${encodeURIComponent(id)}`, patch);
   }
 
   override auditLog(q: AuditQuery): Observable<AuditList> {
@@ -331,112 +372,92 @@ export class HttpDopFeed extends MockDopFeed {
     if (q.result) params = params.set('result', q.result);
     if (q.q) params = params.set('q', q.q);
 
-    return this.http.get<AuditList>(`${this.api}/dop/audit`, { params }).pipe(
-      catchError(() => super.auditLog(q))
-    );
+    return this.http.get<AuditList>(`${this.api}/dop/audit`, { params });
   }
 
   // ---- 9. Reports, Dashboard Analytics, Zones & MIS -------------------------
 
   override report(reportId: string, q: ReportQuery): Observable<ReportResult> {
-    let params = new HttpParams()
-      .set('from', String(q.from))
-      .set('to', String(q.to));
+    let params = this.withCircle(
+      new HttpParams()
+        .set('from', String(q.from))
+        .set('to', String(q.to))
+    );
     if (q.routeId) params = params.set('routeId', q.routeId);
     if (q.regNo) params = params.set('regNo', q.regNo);
+    if (q.zone) params = params.set('zone', q.zone);
 
-    return this.http.get<ReportResult>(`${this.api}/dop/reports/run/${reportId}`, { params }).pipe(
-      catchError(() => super.report(reportId, q))
-    );
+    return this.http.get<ReportResult>(`${this.api}/dop/reports/run/${reportId}`, { params });
   }
 
   override alertRules(): Observable<DopSettings> {
-    return this.http.get<DopSettings>(`${this.api}/dop/settings/alert-rules`).pipe(
-      catchError(() => super.alertRules())
-    );
+    return this.http.get<DopSettings>(`${this.api}/dop/settings/alert-rules`);
   }
 
   override saveAlertRules(rules: DopSettings): Observable<DopSettings> {
-    return this.http.put<DopSettings>(`${this.api}/dop/settings/alert-rules`, rules).pipe(
-      catchError(() => super.saveAlertRules(rules))
-    );
+    return this.http.put<DopSettings>(`${this.api}/dop/settings/alert-rules`, rules);
   }
 
   override kpis(q: KpiQuery): Observable<KpiSet> {
-    let params = new HttpParams().set('period', q.period);
+    let params = this.withCircle(new HttpParams().set('period', q.period));
     if (q.from) params = params.set('from', q.from);
     if (q.to) params = params.set('to', q.to);
-    if (this.dopScope.circle && this.dopScope.circle !== 'all') {
-      params = params.set('circle', this.dopScope.circle);
-    }
-    return this.http.get<KpiSet>(`${this.api}/dop/analytics/kpis`, { params }).pipe(
-      catchError(() => super.kpis(q))
-    );
+    return this.http.get<KpiSet>(`${this.api}/dop/analytics/kpis`, { params });
   }
 
   override delayHeatmap(q: DelayHeatQuery): Observable<DelayHeatmap> {
-    const params = new HttpParams()
-      .set('columns', q.columns)
-      .set('days', String(q.days));
-    return this.http.get<DelayHeatmap>(`${this.api}/dop/analytics/delay-heatmap`, { params }).pipe(
-      catchError(() => super.delayHeatmap(q))
+    let params = this.withCircle(
+      new HttpParams()
+        .set('columns', q.columns)
+        .set('days', String(q.days))
     );
+    if (q.from) params = params.set('from', q.from);
+    if (q.to) params = params.set('to', q.to);
+    return this.http.get<DelayHeatmap>(`${this.api}/dop/analytics/delay-heatmap`, { params });
   }
 
   override violationHeatmap(q: ViolationQuery): Observable<ViolationHeatmap> {
-    const params = new HttpParams()
-      .set('dim', q.dim)
-      .set('days', String(q.days));
-    return this.http.get<ViolationHeatmap>(`${this.api}/dop/analytics/violation-heatmap`, { params }).pipe(
-      catchError(() => super.violationHeatmap(q))
+    let params = this.withCircle(
+      new HttpParams()
+        .set('dim', q.dim)
+        .set('days', String(q.days))
     );
+    if (q.from) params = params.set('from', q.from);
+    if (q.to) params = params.set('to', q.to);
+    return this.http.get<ViolationHeatmap>(`${this.api}/dop/analytics/violation-heatmap`, { params });
   }
 
   override zoneMonitor(): Observable<ZoneMonitor> {
-    return this.http.get<ZoneMonitor>(`${this.api}/dop/analytics/zones`).pipe(
-      catchError(() => super.zoneMonitor())
-    );
+    return this.http.get<ZoneMonitor>(`${this.api}/dop/analytics/zones`, { params: this.withCircle() });
   }
 
   override misTemplates(): Observable<MisTemplate[]> {
-    return this.http.get<MisTemplate[]>(`${this.api}/dop/mis/templates`).pipe(
-      catchError(() => super.misTemplates())
-    );
+    return this.http.get<MisTemplate[]>(`${this.api}/dop/mis/templates`);
   }
 
   override saveMisTemplate(t: MisTemplate): Observable<MisTemplate> {
-    return this.http.post<MisTemplate>(`${this.api}/dop/mis/templates`, t).pipe(
-      catchError(() => super.saveMisTemplate(t))
-    );
+    return this.http.post<MisTemplate>(`${this.api}/dop/mis/templates`, t);
   }
 
   override deleteMisTemplate(id: string): Observable<void> {
-    return this.http.delete<void>(`${this.api}/dop/mis/templates/${id}`).pipe(
-      catchError(() => super.deleteMisTemplate(id))
-    );
+    return this.http.delete<void>(`${this.api}/dop/mis/templates/${id}`);
   }
 
   override runMisTemplate(t: MisTemplate | string, q: ReportQuery): Observable<ReportResult> {
     const body = typeof t === 'string'
       ? { templateId: t, from: q.from, to: q.to }
       : { template: t, from: q.from, to: q.to };
-    return this.http.post<ReportResult>(`${this.api}/dop/mis/run`, body).pipe(
-      catchError(() => super.runMisTemplate(t, q))
-    );
+    return this.http.post<ReportResult>(`${this.api}/dop/mis/run`, body);
   }
 
   // ---- 10. Privacy, Consents, Delivery Rules & 3PL Sharing ------------------
 
   override privacySettings(): Observable<PrivacySettings> {
-    return this.http.get<PrivacySettings>(`${this.api}/dop/settings/privacy`).pipe(
-      catchError(() => super.privacySettings())
-    );
+    return this.http.get<PrivacySettings>(`${this.api}/dop/settings/privacy`);
   }
 
   override savePrivacySettings(s: PrivacySettings): Observable<PrivacySettings> {
-    return this.http.put<PrivacySettings>(`${this.api}/dop/settings/privacy`, s).pipe(
-      catchError(() => super.savePrivacySettings(s))
-    );
+    return this.http.put<PrivacySettings>(`${this.api}/dop/settings/privacy`, s);
   }
 
   override consents(q: ConsentQuery): Observable<ConsentList> {
@@ -445,62 +466,121 @@ export class HttpDopFeed extends MockDopFeed {
       .set('size', String(q.size));
     if (q.status) params = params.set('status', q.status);
     if (q.q) params = params.set('q', q.q);
-    return this.http.get<ConsentList>(`${this.api}/dop/privacy/consents`, { params }).pipe(
-      catchError(() => super.consents(q))
-    );
+    return this.http.get<ConsentList>(`${this.api}/dop/privacy/consents`, { params });
   }
 
   override recordConsent(id: string, status: 'given' | 'withdrawn'): Observable<ConsentRecord> {
-    return this.http.post<ConsentRecord>(`${this.api}/dop/privacy/consents/${id}`, { status }).pipe(
-      catchError(() => super.recordConsent(id, status))
-    );
+    return this.http.post<ConsentRecord>(`${this.api}/dop/privacy/consents/${id}`, { status });
   }
 
   override dataRequests(): Observable<DataRequest[]> {
-    return this.http.get<DataRequest[]>(`${this.api}/dop/privacy/data-requests`).pipe(
-      catchError(() => super.dataRequests())
-    );
+    return this.http.get<DataRequest[]>(`${this.api}/dop/privacy/data-requests`);
   }
 
   override deliveryRules(): Observable<DeliveryRules> {
-    return this.http.get<DeliveryRules>(`${this.api}/dop/settings/delivery-rules`).pipe(
-      catchError(() => super.deliveryRules())
-    );
+    return this.http.get<DeliveryRules>(`${this.api}/dop/settings/delivery-rules`);
   }
 
   override saveDeliveryRules(r: DeliveryRules): Observable<DeliveryRules> {
-    return this.http.put<DeliveryRules>(`${this.api}/dop/settings/delivery-rules`, r).pipe(
-      catchError(() => super.saveDeliveryRules(r))
-    );
+    return this.http.put<DeliveryRules>(`${this.api}/dop/settings/delivery-rules`, r);
   }
 
   override availableVehicles(q: AvailableQuery): Observable<AvailableList> {
+    const circle = q.circle && q.circle !== 'all' ? q.circle : this.dopScope.circle;
     let params = new HttpParams()
       .set('page', String(q.page))
       .set('size', String(q.size))
       .set('minFreeKg', String(q.minFreeKg ?? 0));
     if (q.routeId) params = params.set('routeId', q.routeId);
-    if (q.circle) params = params.set('circle', q.circle);
-    return this.http.get<AvailableList>(`${this.api}/dop/available-vehicles`, { params }).pipe(
-      catchError(() => super.availableVehicles(q))
-    );
+    if (circle && circle !== 'all') params = params.set('circle', circle);
+    return this.http.get<AvailableList>(`${this.api}/dop/available-vehicles`, { params });
   }
 
   override shareRequests(): Observable<ShareRequest[]> {
-    return this.http.get<ShareRequest[]>(`${this.api}/dop/share-requests`).pipe(
-      catchError(() => super.shareRequests())
-    );
+    return this.http.get<ShareRequest[]>(`${this.api}/dop/share-requests`);
   }
 
   override createShareRequest(input: NewShareRequest): Observable<ShareRequest> {
-    return this.http.post<ShareRequest>(`${this.api}/dop/share-requests`, input).pipe(
-      catchError(() => super.createShareRequest(input))
-    );
+    return this.http.post<ShareRequest>(`${this.api}/dop/share-requests`, input);
   }
 
   override shareRequestAction(id: string, kind: ShareActionKind, text: string): Observable<ShareRequest> {
-    return this.http.post<ShareRequest>(`${this.api}/dop/share-requests/${id}/action`, { kind, text }).pipe(
-      catchError(() => super.shareRequestAction(id, kind, text))
-    );
+    return this.http.post<ShareRequest>(`${this.api}/dop/share-requests/${id}/action`, { kind, text });
   }
+}
+
+/** The server sends null for what a device has not reported; the DopDevice model (and every screen) means "not reported" by a missing field (BUG-33). */
+function unreported<T extends object>(row: T): T {
+  return Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null)) as T;
+}
+
+function mergeSnapshot(current: FleetState | null, snap: FleetState): FleetState {
+  if (!current) return snap;
+  const prevById = new Map(current.vehicles.map((v) => [v.id, v]));
+  let mergedAny = false;
+  const vehicles = snap.vehicles.map((v) => {
+    const prev = prevById.get(v.id);
+    if (!prev || prev.lastUpdate <= v.lastUpdate) return v;
+    mergedAny = true;
+    return {
+      ...v,
+      position: prev.position,
+      speedKmph: prev.speedKmph,
+      heading: prev.heading,
+      ignition: prev.ignition,
+      status: prev.status,
+      lastUpdate: prev.lastUpdate,
+    };
+  });
+  if (!mergedAny) return snap;
+
+  const counts: Record<VehicleStatus, number> = { running: 0, idle: 0, halted: 0, offline: 0 };
+  for (const v of vehicles) counts[v.status]++;
+  return {
+    ...snap,
+    serverTime: Math.max(current.serverTime, snap.serverTime),
+    vehicles,
+    counts,
+  };
+}
+
+function applyLiveUpdate(current: FleetState, u: LiveTrackingUpdate): FleetState {
+  const idx = current.vehicles.findIndex((v) => v.deviceImei === u.imei);
+  if (idx < 0) return current;
+
+  const prev = current.vehicles[idx];
+  const now = Date.now();
+  const parsedTs = u.ts ? Date.parse(u.ts) : NaN;
+  if (Number.isFinite(parsedTs) && parsedTs < prev.lastUpdate) {
+    return current;
+  }
+  const lastUpdate = Number.isFinite(parsedTs) ? parsedTs : now;
+  const speedKmph = u.speed ?? prev.speedKmph;
+  const heading = u.heading ?? prev.heading;
+  const status: VehicleStatus = (u.speed ?? 0) > 2 ? 'running' : u.ignition ? 'idle' : 'halted';
+
+  const updated: DopVehicle = {
+    ...prev,
+    position: { lat: u.lat, lng: u.lon },
+    speedKmph,
+    heading,
+    ignition: u.ignition,
+    status,
+    lastUpdate,
+    offlineReason: null,
+  };
+
+  const vehicles = current.vehicles.slice();
+  vehicles[idx] = updated;
+
+  const counts: Record<VehicleStatus, number> = { running: 0, idle: 0, halted: 0, offline: 0 };
+  for (const v of vehicles) counts[v.status]++;
+
+  return {
+    ...current,
+    serverTime: Math.max(current.serverTime, Math.min(lastUpdate, now)),
+    vehicles,
+    counts,
+    receivedAt: now,
+  };
 }

@@ -68,8 +68,9 @@ export interface KpiSet {
 export type HeatColumns = 'day' | 'hour';
 export interface DelayHeatQuery {
   columns: HeatColumns;
-  /** 14 or 30 days. */
-  days: 14 | 30;
+  days: number;
+  from?: string;
+  to?: string;
 }
 export interface DelayCell {
   trips: number;
@@ -94,7 +95,9 @@ export const VIOLATION_TYPES = [
 ] as const;
 export interface ViolationQuery {
   dim: ViolationDim;
-  days: 7 | 30;
+  days: number;
+  from?: string;
+  to?: string;
 }
 export interface ViolationHeatmap {
   types: string[];

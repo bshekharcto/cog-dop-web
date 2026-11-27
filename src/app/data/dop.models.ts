@@ -206,7 +206,26 @@ export interface DopVehicle {
   capacityKg: number;
   /** Bag weight on the current trip from India Post IT 2.0, kg; null when not received. */
   loadKg: number | null;
+  /** Documented reason when offline > 15 min for the current offline episode (TR-54). */
+  offlineReason?: OfflineReason | null;
 }
+
+export interface OfflineReason {
+  category: string;
+  text: string;
+  by: string;
+  at: number;
+}
+
+export const OFFLINE_REASON_CATEGORIES = [
+  'Network shadow / weak GSM',
+  'Power cut / battery disconnected',
+  'Vehicle in workshop / maintenance',
+  'Driver unreachable',
+  'Device fault / hardware issue',
+  'Scheduled parking / off-duty',
+  'Other',
+] as const;
 
 export interface DopAlert {
   id: string;
@@ -283,6 +302,10 @@ export interface DopIncident {
   resolvedAt: number | null;
   resolution: string | null;
   vendorTicket: string | null;
+  ackMinutes?: number;
+  l2AfterMin?: number;
+  l3AfterMin?: number;
+  resolveMin?: number;
   actions: IncidentAction[];
 }
 
@@ -332,6 +355,10 @@ export interface DopTicket {
   vendorRef: string | null;
   resolvedAt: number | null;
   resolution: string | null;
+  assignedVendor?: string;
+  slaTargetHours?: number;
+  slaDueAt?: number;
+  slaBreached?: boolean;
   actions: TicketAction[];
 }
 
@@ -582,7 +609,7 @@ export interface SlaSummary {
   vendorTicketsOpen: number;
 }
 
-export type LogKind = 'note' | 'issue' | 'call' | 'handover';
+export type LogKind = 'note' | 'issue' | 'call' | 'handover' | 'offline-reason' | 'status-review';
 export interface LogEntry {
   id: string;
   at: number;
@@ -590,12 +617,27 @@ export interface LogEntry {
   kind: LogKind;
   regNo: string;
   text: string;
+  shift?: string;
+  reasonCategory?: string;
+  offlineSince?: number;
 }
 export interface ShiftView {
   shift: string;
+  serverTime?: number;
   entries: LogEntry[];
+  /** Timestamp of the latest 30-minute status review in the active shift, if recorded. */
+  lastStatusReviewAt?: number | null;
   /** Worked out from live data for the handover. */
-  handover: { incidents: number; escalated: number; alerts: number; tickets: number; devices: number; urgent: string[] };
+  handover: {
+    incidents: number;
+    escalated: number;
+    alerts: number;
+    tickets: number;
+    devices: number;
+    vehiclesOnTrip?: number;
+    delayedOver30Min?: number;
+    urgent: string[];
+  };
 }
 
 export interface DeviceIssue {
@@ -687,9 +729,19 @@ export interface DopContact {
   role: ContactRole;
   name: string;
   phone: string | null;
+  email?: string | null;
   circle: string;
   /** Vehicle and route of a driver, office of an officer, and so on. */
   detail: string;
+  editable?: boolean;
+}
+export interface NewContact {
+  role: ContactRole;
+  name: string;
+  phone?: string;
+  email?: string;
+  circle: string;
+  detail?: string;
 }
 export interface ContactQuery extends PageQuery {
   role: 'all' | ContactRole;
@@ -697,6 +749,47 @@ export interface ContactQuery extends PageQuery {
 }
 export interface ContactList extends Page<DopContact> {
   counts: Record<'all' | ContactRole, number>;
+}
+
+export type BreakdownStatus = 'reported' | 'contractor-contacted' | 'dispatched' | 'completed';
+export interface BreakdownAction {
+  at: number;
+  by: string;
+  status: BreakdownStatus;
+  text: string;
+}
+export interface BreakdownDispatch {
+  id: string;
+  vehicleId: string | null;
+  regNo: string;
+  circle: string;
+  reason: string;
+  location: string | null;
+  contractorId: string | null;
+  contractorName: string | null;
+  contractorPhone: string | null;
+  alternateRegNo: string | null;
+  alternateDriverName: string | null;
+  alternateDriverPhone: string | null;
+  status: BreakdownStatus;
+  reportedBy: string;
+  reportedAt: number;
+  dispatchedAt: number | null;
+  completedAt: number | null;
+  actions: BreakdownAction[];
+}
+export interface NewBreakdownDispatch {
+  vehicleId?: string;
+  regNo: string;
+  circle?: string;
+  reason: string;
+  location?: string;
+  contractorId?: string;
+  contractorName?: string;
+  contractorPhone?: string;
+  alternateRegNo?: string;
+  alternateDriverName?: string;
+  alternateDriverPhone?: string;
 }
 
 export interface ReportQuery {

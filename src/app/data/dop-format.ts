@@ -1,6 +1,17 @@
 /** Small text helpers for the DoP screens. */
 
+import { DashPeriod } from './dashboard.models';
 import { dopSettings } from './dop-settings';
+
+export function periodLabel(period: DashPeriod, customFrom?: string, customTo?: string): string {
+  if (period === 'custom' && customFrom && customTo) {
+    const f = new Date(`${customFrom}T00:00:00`);
+    const t = new Date(`${customTo}T00:00:00`);
+    const fmt = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    return customFrom === customTo ? fmt(f) : `${fmt(f)} – ${fmt(t)}`;
+  }
+  return period === 'today' ? 'Today' : period === '7d' ? 'Last 7 days' : 'Last 30 days';
+}
 
 /** Within this many minutes of the timetable still counts as on time (Alert Rules setting). */
 export const onTimeGraceMin = (): number => dopSettings().onTimeGraceMin;

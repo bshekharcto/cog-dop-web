@@ -5,7 +5,8 @@ import { Page, PageQuery } from './dop.models';
 export type AuditAction =
   | 'login' | 'logout' | 'failed-login' | 'ack-alert' | 'resolve-incident' | 'raise-ticket' | 'close-ticket'
   | 'change-alert-rule' | 'export-report' | 'user-create' | 'user-edit' | 'user-delete' | 'role-create' | 'role-edit'
-  | 'role-delete' | 'privacy-change' | 'run-mis';
+  | 'role-delete' | 'privacy-change' | 'run-mis'
+  | 'contact-change' | 'breakdown-dispatch' | 'schedule-change' | 'shift-log' | 'update-ticket';
 
 export const AUDIT_ACTION_LABEL: Record<AuditAction, string> = {
   login: 'Login',
@@ -25,6 +26,11 @@ export const AUDIT_ACTION_LABEL: Record<AuditAction, string> = {
   'role-delete': 'Delete role',
   'privacy-change': 'Change privacy setting',
   'run-mis': 'Run MIS template',
+  'contact-change': 'Change contact',
+  'breakdown-dispatch': 'Breakdown dispatch',
+  'schedule-change': 'Change report schedule',
+  'shift-log': 'Shift log entry',
+  'update-ticket': 'Update ticket',
 };
 
 export interface AuditEntry {

@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
-import { Injectable, inject } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { Observable, catchError, map, of, tap } from 'rxjs';
+import { AuthService } from '../core/auth.service';
 import { environment } from '../../environments/environment';
 
 export type Frequency = 'daily' | 'weekly' | 'monthly';
@@ -15,6 +16,17 @@ export interface ReportSchedule {
   /** Who should get it (e-mail addresses, separated by commas). */
   recipients: string;
   createdAt: number;
+}
+
+export interface ReportRun {
+  id: number;
+  scheduleId: number | null;
+  reportCode: string;
+  periodFrom: string;
+  periodTo: string;
+  recipients: string;
+  sentAt: string | null;
+  status: string;
 }
 
 interface BackendScheduleDTO {
@@ -45,22 +57,55 @@ function fromDto(d: BackendScheduleDTO): ReportSchedule {
 }
 
 /**
- * Scheduled reports: backed by cog-core-api (/api/dop/reports/schedules) with local cache fallback.
+ * Scheduled reports: backed by cog-core-api (/api/dop/reports/schedules). In live mode a failed save, delete or
+ * load is reported to the caller, never turned into fake success; localStorage only mirrors the last good list
+ * (and is the store for demo sessions).
  */
 @Injectable({ providedIn: 'root' })
 export class ReportScheduleService {
   private readonly http = inject(HttpClient);
+  private readonly auth = inject(AuthService);
   private readonly api = environment.apiUrl;
+  readonly runs = signal<ReportRun[]>([]);
+  /** True while the last read of the run history failed, so the page can say so instead of showing an empty list (BUG-32). */
+  readonly runsFailed = signal(false);
+
+  refreshRuns(): Observable<ReportRun[]> {
+    if (this.auth.isDemoSession()) return of([]);
+    return this.http.get<ReportRun[]>(`${this.api}/dop/reports/runs`).pipe(
+      map(rows => (Array.isArray(rows) ? rows : [])),
+      tap(rows => {
+        this.runs.set(rows);
+        this.runsFailed.set(false);
+      }),
+      catchError(() => {
+        this.runsFailed.set(true);
+        return of(this.runs()); // the last loaded runs stay available
+      })
+    );
+  }
+
+  runServerSchedule(id: string): Observable<ReportRun | null> {
+    if (this.auth.isDemoSession()) return of(null);
+    return this.http.post<ReportRun>(`${this.api}/dop/reports/schedules/${id}/run`, {}).pipe(
+      tap(() => this.refreshRuns().subscribe())
+    );
+  }
 
   load(): Observable<ReportSchedule[]> {
+    if (this.auth.isDemoSession()) return of(this.list());
     return this.http.get<BackendScheduleDTO[]>(`${this.api}/dop/reports/schedules`).pipe(
       map(rows => (Array.isArray(rows) ? rows.map(fromDto) : [])),
-      tap(rows => this.write(rows)),
-      catchError(() => of(this.list()))
+      tap(rows => this.write(rows))
     );
   }
 
   create(s: Omit<ReportSchedule, 'id' | 'createdAt'>): Observable<ReportSchedule> {
+    if (this.auth.isDemoSession()) {
+      const created: ReportSchedule = { ...s, id: 'S' + Date.now().toString(36), createdAt: Date.now() };
+      this.write([...this.list(), created]);
+      return of(created);
+    }
     const body = {
       reportCode: s.reportId,
       routeFilter: s.routeId || null,
@@ -74,22 +119,17 @@ export class ReportScheduleService {
       tap(created => {
         const next = [...this.list().filter(x => x.id !== created.id), created];
         this.write(next);
-      }),
-      catchError(() => {
-        const created: ReportSchedule = { ...s, id: 'S' + Date.now().toString(36), createdAt: Date.now() };
-        this.write([...this.list(), created]);
-        return of(created);
       })
     );
   }
 
   delete(id: string): Observable<void> {
+    if (this.auth.isDemoSession()) {
+      this.remove(id);
+      return of(undefined);
+    }
     return this.http.delete<void>(`${this.api}/dop/reports/schedules/${id}`).pipe(
-      tap(() => this.remove(id)),
-      catchError(() => {
-        this.remove(id);
-        return of(undefined);
-      })
+      tap(() => this.remove(id))
     );
   }
 

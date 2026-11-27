@@ -172,22 +172,26 @@ export interface IncidentTimers {
 /** Escalation level, deadlines and warnings of an incident at a given moment. */
 export function incidentTimers(i: DopIncident, now: number): IncidentTimers {
   const p = policyFor(i.type);
+  const ackMin = i.ackMinutes ?? ACK_WITHIN_MIN;
+  const l2AfterMin = i.l2AfterMin ?? p.l2AfterMin;
+  const l3AfterMin = i.l3AfterMin ?? p.l3AfterMin;
+  const resolveMin = i.resolveMin ?? p.resolveMin;
   const closed = i.status === 'resolved';
   const end = closed ? (i.resolvedAt ?? now) : now;
   const ageMs = Math.max(0, end - i.openedAt);
 
   const byAge: EscalationLevel =
-    ageMs >= p.l3AfterMin * MIN ? 3 : ageMs >= p.l2AfterMin * MIN ? 2 : 1;
+    ageMs >= l3AfterMin * MIN ? 3 : ageMs >= l2AfterMin * MIN ? 2 : 1;
   const level = (i.forcedLevel !== null && i.forcedLevel > byAge ? i.forcedLevel : byAge) as EscalationLevel;
 
   let nextLevel: EscalationLevel | null = null;
   let nextLevelAt: number | null = null;
   if (!closed && level < 3) {
     nextLevel = (level + 1) as EscalationLevel;
-    nextLevelAt = i.openedAt + (level === 1 ? p.l2AfterMin : p.l3AfterMin) * MIN;
+    nextLevelAt = i.openedAt + (level === 1 ? l2AfterMin : l3AfterMin) * MIN;
   }
 
-  const window = p.resolveMin * MIN;
+  const window = resolveMin * MIN;
   const resolveBy = i.openedAt + window;
   const pastResolveDeadline = !closed && now > resolveBy;
   return {
@@ -195,7 +199,7 @@ export function incidentTimers(i: DopIncident, now: number): IncidentTimers {
     levelLabel: p.names[level - 1],
     ackLeftMs:
       i.acknowledgedAt === null && !closed
-        ? i.openedAt + ACK_WITHIN_MIN * MIN - now
+        ? i.openedAt + ackMin * MIN - now
         : null,
     nextLevel,
     nextLevelLabel: nextLevel ? p.names[nextLevel - 1] : null,
@@ -209,7 +213,7 @@ export function incidentTimers(i: DopIncident, now: number): IncidentTimers {
       !closed &&
       p.vendorAtOnce &&
       i.vendorTicket === null &&
-      ageMs > ACK_WITHIN_MIN * MIN,
+      ageMs > ackMin * MIN,
     kpiBreach:
       !closed &&
       (i.type === 'ROUTE_DEVIATION' || i.type === 'LONG_STOPPAGE') &&
@@ -229,8 +233,8 @@ export function timerText(ms: number): string {
 }
 
 /** The solving time as a short phrase, for example "60 min" or "4 h". */
-export function solveWindowText(type: IncidentType): string {
-  const min = policyFor(type).resolveMin;
+export function solveWindowText(type: IncidentType, overrideMin?: number): string {
+  const min = overrideMin ?? policyFor(type).resolveMin;
   return min % 60 === 0 && min >= 60 ? `${min / 60} h` : `${min} min`;
 }
 

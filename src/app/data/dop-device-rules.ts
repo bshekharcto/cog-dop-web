@@ -135,8 +135,8 @@ export interface TicketTimers {
 }
 
 export function ticketTimers(t: DopTicket, now: number): TicketTimers {
-  const targetHours = TICKET_TARGET_HOURS[t.type];
-  const dueAt = t.openedAt + targetHours * HOUR;
+  const targetHours = t.slaTargetHours ?? TICKET_TARGET_HOURS[t.type];
+  const dueAt = t.slaDueAt ?? t.openedAt + targetHours * HOUR;
   const closed = t.status === 'resolved';
   const end = closed ? (t.resolvedAt as number) : now;
   const ageMs = Math.max(0, end - t.openedAt);
@@ -145,7 +145,7 @@ export function ticketTimers(t: DopTicket, now: number): TicketTimers {
     dueAt,
     leftMs: closed ? null : dueAt - now,
     overdue: !closed && now > dueAt,
-    usedPct: Math.min(100, Math.round((ageMs / (targetHours * HOUR)) * 100)),
+    usedPct: Math.min(100, Math.round((ageMs / Math.max(1, dueAt - t.openedAt)) * 100)),
     closed,
     ageMs,
     lateClose: closed && end > dueAt,

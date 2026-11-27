@@ -4,10 +4,12 @@ import { DopSettings } from './dop-settings';
 import {
   AlertList,
   AlertQuery,
+  BreakdownDispatch,
   ContactList,
   ContactQuery,
   DeviceList,
   DeviceQuery,
+  DopContact,
   DopDevice,
   DopIncident,
   DopRoute,
@@ -21,6 +23,8 @@ import {
   IncidentQuery,
   InstallRequest,
   LogEntry,
+  NewBreakdownDispatch,
+  NewContact,
   NewIncident,
   NewTicket,
   ReportQuery,
@@ -42,8 +46,7 @@ import { AvailableList, AvailableQuery, NewShareRequest, ShareActionKind, ShareR
 /**
  * THE DATA CONTRACT of the DoP screens.
  *
- * Every screen talks to this class and to nothing else. Today the routes provide MockDopFeed
- * (made-up data). The real feed is an HTTP adapter over cog-core-api; nothing in a screen changes.
+ * Every screen talks to this class and to nothing else. Demo logins use DemoDopFeed and real logins use HttpDopFeed over cog-core-api.
  *
  * It is written for the stack we really have, so that no screen needs something the backend or
  * the database cannot give cheaply:
@@ -80,6 +83,10 @@ export abstract class DopFeed {
    * poll, the last one stops it. Replays the latest value to a new subscriber.
    */
   abstract readonly fleet$: Observable<FleetState>;
+  /** True when the underlying fleet poll failed on the latest attempt. */
+  readonly feedError$?: Observable<boolean>;
+  /** Triggers an immediate fleet snapshot refresh when supported. */
+  refreshFleet?(): void;
   /** Seconds between two polls of fleet$ (for the "updated ... ago" and "delayed" states). */
   abstract readonly pollSeconds: number;
   /** Server time now, epoch ms: the browser clock corrected by the last known offset. */
@@ -94,6 +101,13 @@ export abstract class DopFeed {
   abstract saveRouteSettings(change: RouteSettingsChange): Observable<void>;
   /** The contact directory: drivers, contractors, MMS in-charges, Circle officers, the vendor desk. Paged. */
   abstract contacts(q: ContactQuery): Observable<ContactList>;
+  abstract createContact(input: NewContact): Observable<DopContact>;
+  abstract updateContact(id: string, input: NewContact): Observable<DopContact>;
+  abstract deleteContact(id: string): Observable<void>;
+  /** Breakdown and alternate-contractor vehicle dispatch tracking (tender 9.2.1 C / 9.3 B). */
+  abstract breakdowns(q?: { status?: string; q?: string }): Observable<{ rows: BreakdownDispatch[]; total: number }>;
+  abstract createBreakdown(input: NewBreakdownDispatch): Observable<BreakdownDispatch>;
+  abstract updateBreakdown(id: string, patch: Partial<NewBreakdownDispatch> & { status?: BreakdownDispatch['status']; note?: string }): Observable<BreakdownDispatch>;
 
   // ---- alerts ---------------------------------------------------------------------------------------------
 
@@ -122,7 +136,12 @@ export abstract class DopFeed {
   abstract sla(): Observable<SlaSummary>;
   /** The operator log of one period and the live summary for the handover. */
   abstract shiftLog(range: 'shift' | 'today' | '7d'): Observable<ShiftView>;
-  abstract addLogEntry(kind: Exclude<LogEntry['kind'], 'handover'>, regNo: string, text: string): Observable<LogEntry>;
+  abstract addLogEntry(
+    kind: Exclude<LogEntry['kind'], 'handover'>,
+    regNo: string,
+    text: string,
+    meta?: { reasonCategory?: string; offlineSince?: number }
+  ): Observable<LogEntry>;
   abstract handOver(note: string): Observable<LogEntry>;
 
   // ---- devices, vendor tickets, installations ---------------------------------------------------------------------------
