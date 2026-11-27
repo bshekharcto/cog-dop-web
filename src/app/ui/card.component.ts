@@ -10,12 +10,12 @@ import { ChangeDetectionStrategy, Component, input, booleanAttribute } from '@an
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
   template: `
-    <section class="flex h-full flex-col rounded-xl border border-line bg-surface shadow-card">
+    <section class="flex h-full flex-col rounded-xl border border-line bg-surface shadow-card transition-shadow hover:shadow-[0_2px_8px_rgba(28,31,38,0.06)]">
       @if (title()) {
         <header class="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line-soft px-5 py-3.5">
           <div class="min-w-0 flex-1">
-            <h2 class="truncate text-base font-semibold text-ink">{{ title() }}</h2>
-            @if (subtitle()) { <p class="mt-0.5 text-sm text-ink-muted">{{ subtitle() }}</p> }
+            <h2 class="truncate text-base font-semibold tracking-tight text-ink">{{ title() }}</h2>
+            @if (subtitle()) { <p class="mt-0.5 text-xs text-ink-muted">{{ subtitle() }}</p> }
           </div>
           <div class="flex flex-wrap items-center gap-2"><ng-content select="[actions]" /></div>
         </header>

@@ -71,7 +71,7 @@ export const GRID_THEME_DARK = themeQuartz.withParams({
       [paginationPageSizeSelector]="[10, 25, 50, 100]"
       [domLayout]="autoHeight() ? 'autoHeight' : 'normal'"
       [suppressCellFocus]="true"
-      [autoSizeStrategy]="fit"
+      [autoSizeStrategy]="autoFitStrategy()"
       [rowSelection]="undefined"
       [getRowId]="rowId()"
       [overlayNoRowsTemplate]="'<span style=&quot;color:var(--ink-muted)&quot;>Nothing to show</span>'"
@@ -90,7 +90,8 @@ export class DataGridComponent<T = unknown> {
 
   private readonly mode = inject(ThemeService);
   protected readonly theme = computed(() => (this.mode.isDark() ? GRID_THEME_DARK : GRID_THEME));
-  /** Columns share the width of the card, so nothing is cut off at the right edge. */
+  /** Columns share the width of the card, so nothing is cut off at the right edge (unless columns declare flex). */
   protected readonly fit = { type: 'fitGridWidth' as const, defaultMinWidth: 110 };
+  protected readonly autoFitStrategy = computed(() => (this.columns().some(c => typeof c.flex === 'number' && c.flex > 0) ? undefined : this.fit));
   protected readonly defaults: ColDef = { sortable: true, resizable: true, suppressMovable: true, minWidth: 90 };
 }

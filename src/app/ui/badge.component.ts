@@ -4,12 +4,12 @@ export type Tone = 'good' | 'warn' | 'bad' | 'info' | 'neutral' | 'brand';
 
 /** Class pairs (background + text) for each tone. Written out in full so Tailwind keeps them. */
 export const TONE_CLASS: Record<Tone, string> = {
-  good: 'bg-good-wash text-good',
-  warn: 'bg-warn-wash text-warn',
-  bad: 'bg-bad-wash text-bad',
-  info: 'bg-info-wash text-info',
-  neutral: 'bg-line-soft text-ink-2',
-  brand: 'bg-red-wash text-red',
+  good: 'bg-good-wash text-good border border-good/25',
+  warn: 'bg-warn-wash text-warn border border-warn/30',
+  bad: 'bg-bad-wash text-bad border border-bad/30',
+  info: 'bg-info-wash text-info border border-info/25',
+  neutral: 'bg-line-soft text-ink-2 border border-line-strong/20',
+  brand: 'bg-red-wash text-red border border-red/25',
 };
 
 /** Solid colour for dots and bars of a tone. */
@@ -27,8 +27,8 @@ export const TONE_SOLID: Record<Tone, string> = {
   selector: 'ui-badge',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<span class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium" [class]="cls()">
-    @if (dot()) { <span class="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true"></span> }
+  template: `<span class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold tracking-tight" [class]="cls()">
+    @if (dot()) { <span class="h-1.5 w-1.5 rounded-full bg-current opacity-90" aria-hidden="true"></span> }
     <ng-content />
   </span>`,
 })

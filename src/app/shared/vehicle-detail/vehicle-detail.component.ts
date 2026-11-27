@@ -1,14 +1,16 @@
 import { DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, NgZone, output, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { LucideAngularModule, Phone, X } from 'lucide-angular';
 import { map, merge, of, Subject, switchMap, tap, withLatestFrom } from 'rxjs';
+import { AuthService } from '../../core/auth.service';
 import { MAX_SIGNAL, WEAK_SIGNAL } from '../../data/dop-device-rules';
 import { DopFeed } from '../../data/dop-feed';
 import { agoText, countdownText, delayText } from '../../data/dop-format';
 import { Loadable, loadable } from '../../data/dop-load';
-import { ALERT_LABEL, DopAlert, DopTrip, DopVehicle, STATUS_LABEL, VehicleStatus } from '../../data/dop.models';
+import { ALERT_LABEL, DopAlert, DopTrip, DopVehicle, OFFLINE_REASON_CATEGORIES, OfflineReason, STATUS_LABEL, VehicleStatus } from '../../data/dop.models';
 import { BadgeComponent, Tone, ToastService } from '../../ui';
 import { StopTimelineComponent } from '../stop-timeline/stop-timeline.component';
 
@@ -31,13 +33,14 @@ export const STATUS_TONE: Record<VehicleStatus, Tone> = { running: 'good', idle:
 @Component({
   selector: 'app-vehicle-detail',
   standalone: true,
-  imports: [DecimalPipe, RouterLink, LucideAngularModule, BadgeComponent, StopTimelineComponent],
+  imports: [DecimalPipe, FormsModule, RouterLink, LucideAngularModule, BadgeComponent, StopTimelineComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex h-full min-h-0 flex-col bg-surface' },
   templateUrl: './vehicle-detail.component.html',
 })
 export class VehicleDetailComponent {
   private readonly feed = inject(DopFeed);
+  private readonly auth = inject(AuthService);
   private readonly toast = inject(ToastService);
   private readonly zone = inject(NgZone);
 
@@ -52,7 +55,14 @@ export class VehicleDetailComponent {
   protected readonly statusLabel = STATUS_LABEL;
   protected readonly statusTone = STATUS_TONE;
   protected readonly alertLabel = ALERT_LABEL;
+  protected readonly reasonCategories = OFFLINE_REASON_CATEGORIES;
+  protected readonly canAck = computed(() => this.auth.hasPermission('Alert', 'WRITE'));
+  protected readonly canWriteShift = computed(() => this.auth.hasPermission('Shift', 'WRITE'));
   protected readonly busy = signal<ReadonlySet<string>>(new Set());
+  protected readonly reasonBusy = signal(false);
+  protected readonly reasonCategory = signal<string>(OFFLINE_REASON_CATEGORIES[0]);
+  protected readonly reasonText = signal('');
+  private readonly savedReasons = signal<Record<string, OfflineReason>>({});
 
   /** Server time, ticking once a second for the countdowns and the "ago" texts (outside the zone). */
   protected readonly now = signal(this.feed.now());
@@ -105,6 +115,54 @@ export class VehicleDetailComponent {
 
   protected readonly packetOpen = signal(false);
   protected readonly packet = signal<Loadable<Packet>>({ status: 'loading', data: null, error: '' });
+
+  protected readonly requiresOfflineReason = computed(() => {
+    const v = this.vehicle();
+    return (v.status === 'offline' && v.lastUpdate === 0) || (v.lastUpdate > 0 && this.now() - v.lastUpdate > 15 * 60_000);
+  });
+  protected readonly offlineDurationMin = computed(() => {
+    const v = this.vehicle();
+    return v.lastUpdate > 0 ? Math.max(0, Math.floor((this.now() - v.lastUpdate) / 60_000)) : null;
+  });
+  protected readonly recordedOfflineReason = computed<OfflineReason | null>(() => {
+    const v = this.vehicle();
+    if (!this.requiresOfflineReason()) return null;
+    return v.offlineReason ?? this.savedReasons()[`${v.id}|${v.lastUpdate}`] ?? null;
+  });
+
+  protected saveOfflineReason(): void {
+    const v = this.vehicle();
+    const text = this.reasonText().trim();
+    if (!text || this.reasonBusy() || !this.canWriteShift()) return;
+    const category = this.reasonCategory();
+    this.reasonBusy.set(true);
+    this.feed
+      .addLogEntry('offline-reason', v.regNo, text, {
+        reasonCategory: category,
+        offlineSince: v.lastUpdate || undefined,
+      })
+      .subscribe({
+        next: (entry) => {
+          this.reasonBusy.set(false);
+          this.reasonText.set('');
+          this.savedReasons.update((m) => ({
+            ...m,
+            [`${v.id}|${v.lastUpdate}`]: {
+              category: entry.reasonCategory || category,
+              text: entry.text,
+              by: entry.by,
+              at: entry.at,
+            },
+          }));
+          this.feed.refreshFleet?.();
+          this.toast.success(`Offline reason recorded for ${v.regNo}`);
+        },
+        error: (e: unknown) => {
+          this.reasonBusy.set(false);
+          this.toast.error(`Offline reason was not saved. ${e instanceof Error && e.message ? e.message : 'Try again.'}`);
+        },
+      });
+  }
 
   constructor() {
     let timer: ReturnType<typeof setInterval> | undefined;

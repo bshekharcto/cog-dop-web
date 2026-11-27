@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signa
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { LucideAngularModule, OctagonAlert, TriangleAlert, X } from 'lucide-angular';
+import { AuthService } from '../../core/auth.service';
 import { DopAlertPopups } from '../../data/dop-alert-popups.service';
 import { DopAlertSound } from '../../data/dop-alert-sound.service';
 import { DopFeed } from '../../data/dop-feed';
@@ -59,7 +60,7 @@ const TICK_MS = 200;
             <p class="mt-1 text-sm font-semibold text-ink">{{ label[p.alert.type] }}</p>
             <p class="truncate text-sm text-ink-2">{{ p.alert.regNo }}@if (p.alert.routeName) { · {{ p.alert.routeName }} }</p>
             <div class="mt-2 flex gap-2">
-              <button type="button" class="btn btn-primary !h-8 !px-3" [disabled]="busy().has(p.alert.id)" (click)="acknowledge(p)">{{ busy().has(p.alert.id) ? 'Saving' : 'Acknowledge' }}</button>
+              @if (canAck()) { <button type="button" class="btn btn-primary !h-8 !px-3" [disabled]="busy().has(p.alert.id)" (click)="acknowledge(p)">{{ busy().has(p.alert.id) ? 'Saving' : 'Acknowledge' }}</button> }
               <a class="btn btn-secondary !h-8 !px-3" routerLink="/control-room" [queryParams]="{ vehicle: p.alert.vehicleId }" (click)="dismiss(p)">View</a>
             </div>
             <button type="button" class="absolute right-2 top-2 rounded p-1 text-ink-muted hover:bg-line-soft hover:text-ink" aria-label="Dismiss notification" (click)="dismiss(p)">
@@ -78,6 +79,8 @@ const TICK_MS = 200;
   `,
 })
 export class AlertPopupsComponent {
+  private readonly auth = inject(AuthService);
+  protected readonly canAck = computed(() => this.auth.hasPermission('Alert', 'WRITE'));
   private readonly feed = inject(DopFeed);
   private readonly sound = inject(DopAlertSound);
   private readonly popups = inject(DopAlertPopups);

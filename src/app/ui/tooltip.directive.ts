@@ -49,16 +49,18 @@ export class TooltipDirective implements OnDestroy {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private ref: OverlayRef | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private destroyed = false;
 
   protected schedule(): void {
-    if (this.uiTooltipDisabled() || !this.uiTooltip() || this.ref) return;
+    if (this.destroyed || this.uiTooltipDisabled() || !this.uiTooltip() || this.ref) return;
+    if (this.timer) clearTimeout(this.timer);
     // a short pause, so moving the mouse down the menu does not flash a label on every icon
     this.timer = setTimeout(() => this.show(), 120);
   }
 
   private show(): void {
     this.timer = null;
-    if (this.ref || this.uiTooltipDisabled()) return;
+    if (this.destroyed || !this.host.nativeElement.isConnected || this.ref || this.uiTooltipDisabled()) return;
     const ref = this.overlay.create({
       positionStrategy: this.overlay
         .position()
@@ -85,6 +87,7 @@ export class TooltipDirective implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.destroyed = true;
     this.hide();
   }
 }

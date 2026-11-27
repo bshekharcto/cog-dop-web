@@ -23,6 +23,47 @@
     <div class="col-span-2"><dt class="text-xs text-ink-muted">Mail load (India Post IT 2.0)</dt><dd class="font-medium text-ink">{{ load(v) }}</dd></div>
   </dl>
 
+  @if (requiresOfflineReason()) {
+    <section aria-label="Offline reason" class="space-y-2 rounded-lg border p-3" [class]="recordedOfflineReason() ? 'border-line bg-canvas/60' : 'border-bad/40 bg-bad-wash/40'">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="text-xs font-semibold uppercase tracking-wide text-ink-muted">
+          Offline &gt; 15 min @if (offlineDurationMin(); as mins) { ({{ mins }} min) }
+        </h3>
+        @if (recordedOfflineReason()) {
+          <ui-badge tone="good" [dot]="false">Documented</ui-badge>
+        } @else {
+          <ui-badge tone="bad" [dot]="false">Undocumented — reason required</ui-badge>
+        }
+      </div>
+
+      @if (recordedOfflineReason(); as r) {
+        <div class="space-y-0.5 text-sm">
+          <p class="font-medium text-ink">{{ r.category }}: {{ r.text }}</p>
+          <p class="text-xs text-ink-muted">Logged by {{ r.by }} · {{ ago(r.at) }}</p>
+        </div>
+      }
+
+      @if (canWriteShift()) {
+        <form class="space-y-2 pt-1" (ngSubmit)="saveOfflineReason()">
+          <div class="grid gap-2">
+            <label class="sr-only" for="vd-offline-cat">Offline reason category</label>
+            <select id="vd-offline-cat" class="input !h-8 text-xs" [ngModel]="reasonCategory()" (ngModelChange)="reasonCategory.set($event)" name="reasonCategory">
+              @for (c of reasonCategories; track c) { <option [value]="c">{{ c }}</option> }
+            </select>
+            <label class="sr-only" for="vd-offline-text">Offline reason detail</label>
+            <input id="vd-offline-text" type="text" class="input !h-8 text-xs" maxlength="300" placeholder="Record offline reason..." [ngModel]="reasonText()" (ngModelChange)="reasonText.set($event)" name="reasonText" />
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <a routerLink="/alerts/shift-log" class="text-xs font-medium text-red underline-offset-2 hover:underline">View in shift register</a>
+            <button type="submit" class="btn btn-primary !h-8 !px-3 text-xs" [disabled]="reasonText().trim().length < 2 || reasonBusy()">
+              {{ reasonBusy() ? 'Saving...' : (recordedOfflineReason() ? 'Update reason' : 'Record reason') }}
+            </button>
+          </div>
+        </form>
+      }
+    </section>
+  }
+
   @if (alerts().length > 0) {
     <section aria-label="Open alerts" class="space-y-2">
       <h3 class="text-xs font-semibold uppercase tracking-wide text-ink-muted">Open alerts</h3>
@@ -32,7 +73,7 @@
             <p class="text-sm font-medium text-ink">{{ a.severity === 'critical' ? 'Critical' : 'Warning' }}: {{ alertLabel[a.type] }}</p>
             <p class="text-xs" [class]="overdue(a) ? 'font-medium text-bad' : 'text-ink-muted'">{{ countdown(a) }}</p>
           </div>
-          <button type="button" class="btn btn-secondary" [disabled]="busy().has(a.id)" (click)="acknowledge(a)">{{ busy().has(a.id) ? 'Saving' : 'Acknowledge' }}</button>
+          @if (canAck()) { <button type="button" class="btn btn-secondary" [disabled]="busy().has(a.id)" (click)="acknowledge(a)">{{ busy().has(a.id) ? 'Saving' : 'Acknowledge' }}</button> }
         </div>
       }
     </section>

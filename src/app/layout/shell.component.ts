@@ -1,20 +1,25 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
-import { Bell, ChevronDown, CircleHelp, LogOut, LucideAngularModule, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun, User, X } from 'lucide-angular';
+import { Bell, ChevronDown, CircleHelp, LogOut, LucideAngularModule, Menu, Moon, PanelLeftClose, PanelLeftOpen, ShieldCheck, Sun, User, X } from 'lucide-angular';
 import { AuthService } from '../core/auth.service';
 import { ThemeService } from '../core/theme.service';
 import { NAV, titleFor } from '../core/nav';
 import { AlertPopupsComponent } from '../shared/alert-popups/alert-popups.component';
+import { ShiftReviewPromptComponent } from '../shared/shift-review-prompt/shift-review-prompt.component';
 import { LangSwitchComponent } from '../ui/lang-switch.component';
 import { TooltipDirective } from '../ui/tooltip.directive';
 
 @Component({
   selector: 'app-shell',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideAngularModule, AlertPopupsComponent, LangSwitchComponent, TooltipDirective],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideAngularModule, AlertPopupsComponent, ShiftReviewPromptComponent, LangSwitchComponent, TooltipDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    '(document:click)': 'onDocumentClick($event)',
+    '(document:keydown.escape)': 'menuOpen.set(false)',
+  },
   templateUrl: './shell.component.html',
 })
 export class ShellComponent {
@@ -28,7 +33,10 @@ export class ShellComponent {
     return ((parts[0]?.[0] ?? '?') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
   });
 
-  protected readonly nav = NAV;
+  protected readonly nav = computed(() =>
+    NAV.map(g => ({ ...g, items: g.items.filter(i => this.auth.canAccessPath(i.path)) }))
+      .filter(g => g.items.length > 0)
+  );
   /** On a tablet the menu starts as icons only, so the screen keeps its width. */
   protected readonly collapsed = signal(typeof window !== 'undefined' && window.innerWidth < 1280);
   protected readonly drawer = signal(false);
@@ -38,8 +46,10 @@ export class ShellComponent {
   /** Icons only: collapsed AND desktop. On a phone the opened drawer always shows the names. */
   protected readonly compact = computed(() => this.collapsed() && this.desktop());
 
+  protected readonly canViewPrivacy = computed(() => this.auth.canAccessPath('settings/privacy'));
   protected readonly menuOpen = signal(false);
-  protected readonly icons = { sun: Sun, moon: Moon, bell: Bell, help: CircleHelp, logout: LogOut, menu: Menu, close: X, collapse: PanelLeftClose, expand: PanelLeftOpen, user: User, chevron: ChevronDown };
+  private readonly profileMenu = viewChild<ElementRef<HTMLElement>>('profileMenu');
+  protected readonly icons = { sun: Sun, moon: Moon, bell: Bell, help: CircleHelp, privacy: ShieldCheck, logout: LogOut, menu: Menu, close: X, collapse: PanelLeftClose, expand: PanelLeftOpen, user: User, chevron: ChevronDown };
 
   private readonly url = toSignal(
     this.router.events.pipe(
@@ -58,11 +68,23 @@ export class ShellComponent {
       mq.addEventListener('change', on);
       inject(DestroyRef).onDestroy(() => mq.removeEventListener('change', on));
     }
-    // close the phone drawer after every navigation
-    this.router.events.pipe(filter(e => e instanceof NavigationEnd)).subscribe(() => this.drawer.set(false));
+    // close the phone drawer and profile menu after every navigation
+    this.router.events.pipe(filter(e => e instanceof NavigationEnd)).subscribe(() => {
+      this.drawer.set(false);
+      this.menuOpen.set(false);
+    });
+  }
+
+  protected onDocumentClick(event: MouseEvent): void {
+    if (!this.menuOpen()) return;
+    const host = this.profileMenu()?.nativeElement;
+    if (!host || !(event.target instanceof Node) || !host.contains(event.target)) {
+      this.menuOpen.set(false);
+    }
   }
 
   protected signOut(): void {
+    this.menuOpen.set(false);
     this.auth.logout();
   }
 }

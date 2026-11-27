@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { authGuard, guestGuard } from './core/auth.guard';
+import { authGuard, guestGuard, moduleGuard } from './core/auth.guard';
 
 /** One lazy route file per feature: features/<name>/<name>.routes.ts (each exports ROUTES). */
 const feature = (name: string, load: () => Promise<{ ROUTES: Routes }>) => ({
@@ -8,6 +8,11 @@ const feature = (name: string, load: () => Promise<{ ROUTES: Routes }>) => ({
 });
 
 export const routes: Routes = [
+  {
+    path: 'landing',
+    title: 'India Post · Fleet Tracking Platform',
+    loadComponent: () => import('./features/landing/landing.page').then(m => m.LandingPage),
+  },
   {
     path: 'login',
     canActivate: [guestGuard],
@@ -21,11 +26,11 @@ export const routes: Routes = [
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
       feature('dashboard', () => import('./features/dashboard/dashboard.routes')),
-      feature('control-room', () => import('./features/control-room/control-room.routes')),
-      feature('trips', () => import('./features/trips/trips.routes')),
-      feature('alerts', () => import('./features/alerts/alerts.routes')),
-      feature('devices', () => import('./features/devices/devices.routes')),
-      feature('reports', () => import('./features/reports/reports.routes')),
+      { ...feature('control-room', () => import('./features/control-room/control-room.routes')), canActivate: [moduleGuard('Map')] },
+      { ...feature('trips', () => import('./features/trips/trips.routes')), canActivate: [moduleGuard('Fleet')] },
+      { ...feature('alerts', () => import('./features/alerts/alerts.routes')), canActivate: [moduleGuard('Alert')] },
+      { ...feature('devices', () => import('./features/devices/devices.routes')), canActivate: [moduleGuard('Asset')] },
+      { ...feature('reports', () => import('./features/reports/reports.routes')), canActivate: [moduleGuard('Fleet')] },
       feature('settings', () => import('./features/settings/settings.routes')),
       feature('help', () => import('./features/help/help.routes')),
     ],

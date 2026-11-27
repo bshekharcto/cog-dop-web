@@ -167,6 +167,7 @@ export class SelectComponent {
       const o = this.filtered()[this.active()];
       if (o) this.pick(o);
     } else if (e.key === 'Escape') {
+      e.stopPropagation(); // closes only this dropdown, not the dialog, drawer or Full View around it (BUG-07)
       this.close();
     }
   }

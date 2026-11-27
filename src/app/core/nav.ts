@@ -7,8 +7,8 @@ import {
   Map,
   Route,
   ScrollText,
-  ShieldCheck,
   SlidersHorizontal,
+  Users,
 } from 'lucide-angular';
 
 export interface NavItem {
@@ -37,9 +37,9 @@ export const NAV: NavGroup[] = [
   {
     title: 'Settings',
     items: [
+      { path: 'settings/access-control', label: 'Users & roles', icon: Users },
       { path: 'settings/alert-rules', label: 'Alert rules', icon: SlidersHorizontal },
       { path: 'settings/audit-log', label: 'Audit log', icon: ScrollText },
-      { path: 'settings/privacy', label: 'Privacy & consent', icon: ShieldCheck },
     ],
   },
 ];
@@ -48,6 +48,7 @@ export const NAV: NavGroup[] = [
 export const titleFor = (url: string): string => {
   const path = url.split('?')[0].replace(/^\//, '');
   if (path === 'help' || path.startsWith('help/')) return 'Help';
+  if (path === 'settings/privacy' || path.startsWith('settings/privacy/')) return 'Privacy & consent';
   for (const g of NAV) for (const i of g.items) if (path === i.path || path.startsWith(i.path + '/')) return i.label;
   return 'India Post';
 };

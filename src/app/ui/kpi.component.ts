@@ -12,13 +12,13 @@ import { TONE_CLASS, Tone } from './badge.component';
   template: `
     <div class="flex h-full items-start gap-3 rounded-xl border border-line bg-surface p-4 shadow-card">
       @if (icon()) {
-        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg" [class]="chip()">
+        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-current/10" [class]="chip()">
           <lucide-icon [img]="icon()!" class="h-5 w-5" aria-hidden="true"></lucide-icon>
         </span>
       }
       <div class="min-w-0">
-        <p class="line-clamp-2 text-sm text-ink-muted">{{ label() }}</p>
-        <p class="mt-0.5 text-2xl font-semibold leading-tight text-ink">{{ value() }}</p>
+        <p class="line-clamp-2 text-xs font-medium uppercase tracking-wider text-ink-muted">{{ label() }}</p>
+        <p class="mt-1 text-2xl font-bold leading-tight tracking-tight tabular-nums text-ink">{{ value() }}</p>
         @if (hint()) { <p class="mt-1 text-xs text-ink-muted">{{ hint() }}</p> }
       </div>
     </div>

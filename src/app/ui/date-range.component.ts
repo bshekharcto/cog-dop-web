@@ -45,7 +45,8 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
       [class.border-red]="open()"
       [class.ring-2]="open()"
       [class.ring-red]="open()"
-      [class.border-line-strong]="!open()"
+      [class.border-transparent]="flush() && !open()"
+      [class.border-line-strong]="!flush() && !open()"
       aria-haspopup="dialog" [attr.aria-expanded]="open()" [attr.aria-label]="label()">
       <lucide-icon [img]="icons.cal" class="h-4 w-4 shrink-0 text-ink-muted"></lucide-icon>
       <span class="min-w-0 flex-1 truncate" [class.text-ink-muted]="!hasValue()">{{ shown() }}</span>
@@ -110,6 +111,7 @@ export class DateRangeComponent {
   readonly label = input('Date range');
   readonly placeholder = input('Any date');
   readonly compact = input(false);
+  readonly flush = input(false);
   readonly rangeChange = output<DateRange>();
 
   protected readonly icons = { cal: CalendarDays, down: ChevronDown, prev: ChevronLeft, next: ChevronRight, x: X };
