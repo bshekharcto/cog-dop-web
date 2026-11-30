@@ -8,13 +8,13 @@ function initial(): ThemeMode {
     const saved = localStorage.getItem(KEY);
     if (saved === 'light' || saved === 'dark') return saved;
   } catch {
-    /* storage blocked: follow the system */
+    /* storage blocked: default to light */
   }
-  return typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  return 'light';
 }
 
 /**
- * Light or dark. The choice is kept per browser; the first time it follows the system setting.
+ * Light or dark. Defaults to light; the user's toggle choice is kept per browser.
  * Colours come from CSS tokens (styles.scss), so a screen changes by itself. Charts, tables and
  * the map read `isDark` because they draw with their own engines.
  */
