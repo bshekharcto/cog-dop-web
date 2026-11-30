@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable, Subscription } from 'rxjs';
+import { EMPTY, Observable, Subscription } from 'rxjs';
 import { environment } from '../../environments/environment';
 
 export interface LiveTrackingUpdate {
@@ -28,6 +28,7 @@ export class BosonTrackingService {
 
   /** Opens one fleet-wide Boson WebSocket using short-lived Beta handshake tickets. */
   connectFleetTracking(): Observable<LiveTrackingUpdate> {
+    if (!environment.bosonWsUrl) return EMPTY;
     return new Observable<LiveTrackingUpdate>((observer) => {
       let stopped = false;
       let ws: WebSocket | null = null;
