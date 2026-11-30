@@ -1,0 +1,294 @@
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { RouterLink } from '@angular/router';
+import { LucideAngularModule, MapPin, Pencil, Plus, Route, X } from 'lucide-angular';
+import { catchError, of, switchMap } from 'rxjs';
+import { AuthService } from '../../core/auth.service';
+import { DopFeed } from '../../data/dop-feed';
+import { DopScopeService } from '../../data/dop-scope.service';
+import { DopRoute, NewRouteStopInput, RouteKind } from '../../data/dop.models';
+import { BadgeComponent, CardComponent, DrawerComponent, EmptyStateComponent, Opt, SelectComponent, ToastService } from '../../ui';
+
+interface DraftStop {
+  geofenceId: string;
+  plannedArrival: string;
+  plannedDeparture: string;
+  day: number;
+}
+
+@Component({
+  selector: 'app-routes-setup-page',
+  standalone: true,
+  imports: [RouterLink, LucideAngularModule, BadgeComponent, CardComponent, DrawerComponent, EmptyStateComponent, SelectComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-semibold text-ink">Routes &amp; Stop Timetables</h2>
+          <p class="text-xs text-ink-muted">Define mail routes, link stop geofences in travel order, and set planned arrival/departure times.</p>
+        </div>
+        @if (canWriteMap()) {
+          <button type="button" class="btn btn-primary !h-9 px-3.5 text-xs" (click)="openNewRoute()">
+            <lucide-icon [img]="icons.plus" class="h-4 w-4" aria-hidden="true" /> New route
+          </button>
+        }
+      </div>
+
+      @if (routes().length === 0) {
+        <ui-card>
+          <ui-empty title="No routes configured" text="Create your first AIRTN or MMS route and link hub geofences as ordered stops." [icon]="icons.route">
+            @if (canWriteMap()) {
+              <button type="button" class="btn btn-primary" (click)="openNewRoute()">Create route</button>
+            }
+          </ui-empty>
+        </ui-card>
+      } @else {
+        <div class="grid gap-3 md:grid-cols-2">
+          @for (r of routes(); track r.id) {
+            <ui-card [title]="r.name" [subtitle]="r.circle + ' · ' + r.distanceKm + ' km'">
+              <div actions class="flex items-center gap-2">
+                <ui-badge [tone]="r.kind === 'AIRTN' ? 'info' : 'neutral'">{{ r.kind }}</ui-badge>
+                @if (canWriteMap()) {
+                  <button type="button" class="btn btn-secondary !h-8 px-2.5 text-xs" (click)="openEditStops(r)">
+                    <lucide-icon [img]="icons.edit" class="h-3.5 w-3.5" aria-hidden="true" /> Edit stops
+                  </button>
+                }
+              </div>
+              @if (r.stops.length === 0) {
+                <p class="text-xs text-ink-muted">No stops linked yet. Click Edit stops to attach hub geofences and timings.</p>
+              } @else {
+                <ol class="space-y-1.5 text-xs">
+                  @for (st of r.stops; track $index) {
+                    <li class="flex items-center justify-between gap-2 rounded-lg border border-line-soft bg-canvas/40 px-2.5 py-1.5">
+                      <span class="flex min-w-0 items-center gap-2 font-medium text-ink">
+                        <span class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface text-[11px] font-semibold text-ink-2">{{ $index + 1 }}</span>
+                        <span class="truncate">{{ st.name }}</span>
+                      </span>
+                      <span class="shrink-0 tabular-nums text-ink-muted">
+                        @if (st.plannedArrival || st.plannedDeparture) {
+                          {{ st.plannedArrival || '–' }} / {{ st.plannedDeparture || '–' }} (D{{ st.day || 1 }})
+                        } @else {
+                          {{ st.radiusM }} m
+                        }
+                      </span>
+                    </li>
+                  }
+                </ol>
+              }
+            </ui-card>
+          }
+        </div>
+      }
+    </div>
+
+    <ui-drawer [open]="drawerOpen()" (openChange)="drawerOpen.set($event)" [title]="editingRoute() ? 'Edit stops: ' + editingRoute()!.name : 'New route'" width="600px">
+      <form class="space-y-4" (submit)="$event.preventDefault(); save()">
+        @if (!editingRoute()) {
+          <div>
+            <label class="label" for="r-name">Route name</label>
+            <input id="r-name" type="text" class="input" placeholder="e.g. Delhi-Ambala-Chandigarh-Parwanoo" [value]="rName()" (input)="rName.set($any($event.target).value)" />
+          </div>
+          <div class="grid grid-cols-3 gap-3">
+            <div>
+              <span class="label">Type</span>
+              <ui-select label="Route kind" [options]="kindOpts" [value]="rKind()" (valueChange)="setKind($event)" />
+            </div>
+            <div>
+              <span class="label">Circle</span>
+              <ui-select label="Circle" [options]="circleOpts()" [value]="rCircle()" (valueChange)="rCircle.set($event)" />
+            </div>
+            <div>
+              <label class="label" for="r-dist">Distance (km)</label>
+              <input id="r-dist" type="number" min="1" class="input" [value]="rDist()" (input)="rDist.set($any($event.target).value)" />
+            </div>
+          </div>
+        }
+
+        <div class="space-y-2 border-t border-line-soft pt-3">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-medium text-ink">Ordered stops &amp; timetable</span>
+            <button type="button" class="btn btn-secondary !h-8 px-2.5 text-xs" (click)="addStop()">
+              <lucide-icon [img]="icons.plus" class="h-3.5 w-3.5" aria-hidden="true" /> Add stop
+            </button>
+          </div>
+
+          @if (zoneOpts().length === 0) {
+            <p class="rounded-lg border border-warn/40 bg-warn-wash/30 px-3 py-2 text-xs text-ink-2">
+              No geofences found yet. <a routerLink="/dashboard/zones" class="font-semibold text-red underline">Create hub geofences in Zones first &rarr;</a>
+            </p>
+          }
+
+          @for (s of stops(); track $index) {
+            <div class="grid grid-cols-12 items-end gap-2 rounded-lg border border-line-soft bg-canvas/30 p-2.5">
+              <div class="col-span-5">
+                <span class="label">Stop {{ $index + 1 }}</span>
+                <ui-select [label]="'Stop ' + ($index + 1)" [options]="zoneOpts()" [value]="s.geofenceId" (valueChange)="patchStop($index, { geofenceId: $event })" placeholder="Select geofence" />
+              </div>
+              <div class="col-span-2">
+                <label class="label">Arrival</label>
+                <input type="time" class="input !px-2 text-xs" [value]="s.plannedArrival" (input)="patchStop($index, { plannedArrival: $any($event.target).value })" />
+              </div>
+              <div class="col-span-2">
+                <label class="label">Depart</label>
+                <input type="time" class="input !px-2 text-xs" [value]="s.plannedDeparture" (input)="patchStop($index, { plannedDeparture: $any($event.target).value })" />
+              </div>
+              <div class="col-span-2">
+                <label class="label">Day</label>
+                <input type="number" min="1" max="7" class="input !px-2 text-xs" [value]="s.day" (input)="patchStop($index, { day: +$any($event.target).value || 1 })" />
+              </div>
+              <div class="col-span-1 flex justify-end">
+                <button type="button" class="btn btn-ghost !h-9 !px-2 text-ink-muted hover:text-bad" (click)="removeStop($index)" aria-label="Remove stop">
+                  <lucide-icon [img]="icons.x" class="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          }
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" class="btn btn-secondary" (click)="drawerOpen.set(false)" [disabled]="busy()">Cancel</button>
+          <button type="submit" class="btn btn-primary" [disabled]="busy()">{{ busy() ? 'Saving...' : 'Save' }}</button>
+        </div>
+      </form>
+    </ui-drawer>
+  `,
+})
+export class RoutesSetupPage {
+  private readonly feed = inject(DopFeed);
+  private readonly auth = inject(AuthService);
+  private readonly scope = inject(DopScopeService);
+  private readonly toast = inject(ToastService);
+
+  protected readonly icons = { plus: Plus, edit: Pencil, route: Route, pin: MapPin, x: X };
+  protected readonly canWriteMap = computed(() => this.auth.hasPermission('Map', 'WRITE'));
+  protected readonly kindOpts: Opt[] = [
+    { value: 'AIRTN', label: 'AIRTN (Inter-state)' },
+    { value: 'MMS', label: 'MMS (Intra-circle)' },
+  ];
+
+  private readonly bump = signal(0);
+  protected readonly routes = toSignal(
+    toObservable(this.bump).pipe(switchMap(() => this.feed.routes().pipe(catchError(() => of([] as DopRoute[]))))),
+    { initialValue: [] as DopRoute[] }
+  );
+  private readonly zoneData = toSignal(
+    toObservable(this.bump).pipe(switchMap(() => this.feed.zoneMonitor().pipe(catchError(() => of(null))))),
+    { initialValue: null }
+  );
+
+  protected readonly zoneOpts = computed<Opt[]>(() =>
+    (this.zoneData()?.zones ?? []).map(z => ({ value: z.id, label: `${z.name} (${z.circle})` }))
+  );
+  protected readonly circleOpts = computed<Opt[]>(() => {
+    const names = new Set<string>(this.scope.circles);
+    for (const r of this.routes()) if (r.circle) names.add(r.circle);
+    for (const z of this.zoneData()?.zones ?? []) if (z.circle) names.add(z.circle);
+    if (names.size === 0) {
+      for (const c of ['Delhi', 'Maharashtra', 'Karnataka', 'Tamil Nadu', 'Punjab', 'Gujarat']) names.add(c);
+    }
+    return [...names].sort().map(c => ({ value: c, label: c }));
+  });
+
+  protected readonly drawerOpen = signal(false);
+  protected readonly busy = signal(false);
+  protected readonly editingRoute = signal<DopRoute | null>(null);
+  protected readonly rName = signal('');
+  protected readonly rKind = signal<RouteKind>('AIRTN');
+  protected readonly rCircle = signal('Delhi');
+  protected readonly rDist = signal('250');
+  protected readonly stops = signal<DraftStop[]>([]);
+
+  protected setKind(v: string): void {
+    this.rKind.set(v === 'MMS' ? 'MMS' : 'AIRTN');
+  }
+
+  protected openNewRoute(): void {
+    this.editingRoute.set(null);
+    this.rName.set('');
+    this.rKind.set('AIRTN');
+    this.rDist.set('250');
+    const cur = this.scope.circle !== 'all' ? this.scope.circle : (this.circleOpts()[0]?.value ?? 'Delhi');
+    this.rCircle.set(cur);
+    this.stops.set([]);
+    this.drawerOpen.set(true);
+  }
+
+  protected openEditStops(r: DopRoute): void {
+    this.editingRoute.set(r);
+    const zones = this.zoneData()?.zones ?? [];
+    this.stops.set(
+      r.stops.map(s => ({
+        geofenceId: s.geofenceId || zones.find(z => z.name.toLowerCase() === s.name.toLowerCase())?.id || '',
+        plannedArrival: s.plannedArrival ?? '',
+        plannedDeparture: s.plannedDeparture ?? '',
+        day: s.day ?? 1,
+      }))
+    );
+    this.drawerOpen.set(true);
+  }
+
+  protected addStop(): void {
+    this.stops.update(list => [...list, { geofenceId: this.zoneOpts()[0]?.value ?? '', plannedArrival: '', plannedDeparture: '', day: 1 }]);
+  }
+
+  protected patchStop(idx: number, patch: Partial<DraftStop>): void {
+    this.stops.update(list => list.map((s, i) => (i === idx ? { ...s, ...patch } : s)));
+  }
+
+  protected removeStop(idx: number): void {
+    this.stops.update(list => list.filter((_, i) => i !== idx));
+  }
+
+  protected save(): void {
+    if (this.busy()) return;
+    const stopInputs: NewRouteStopInput[] = this.stops()
+      .filter(s => s.geofenceId)
+      .map(s => ({
+        geofenceId: s.geofenceId,
+        plannedArrival: s.plannedArrival || null,
+        plannedDeparture: s.plannedDeparture || null,
+        day: s.day || 1,
+      }));
+
+    if (stopInputs.length !== this.stops().length) {
+      return this.toast.show('Select a geofence for every stop or remove empty rows.', 'error');
+    }
+
+    const editing = this.editingRoute();
+    this.busy.set(true);
+    if (editing) {
+      this.feed.saveRouteStops(editing.id, stopInputs).subscribe({
+        next: () => {
+          this.busy.set(false);
+          this.drawerOpen.set(false);
+          this.bump.update(n => n + 1);
+          this.toast.show(`Stops saved for "${editing.name}".`, 'success');
+        },
+        error: () => {
+          this.busy.set(false);
+          this.toast.show('Could not save route stops.', 'error');
+        },
+      });
+      return;
+    }
+
+    const name = this.rName().trim();
+    if (!name) {
+      this.busy.set(false);
+      return this.toast.show('Enter a route name.', 'error');
+    }
+    this.feed.createRoute({ name, kind: this.rKind(), circle: this.rCircle(), distanceKm: Number(this.rDist()) || 120, stops: stopInputs }).subscribe({
+      next: created => {
+        this.busy.set(false);
+        this.drawerOpen.set(false);
+        this.bump.update(n => n + 1);
+        this.toast.show(`Route "${created.name}" created.`, 'success');
+      },
+      error: () => {
+        this.busy.set(false);
+        this.toast.show('Could not create route.', 'error');
+      },
+    });
+  }
+}

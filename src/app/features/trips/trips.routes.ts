@@ -11,6 +11,7 @@ export const ROUTES: Routes = [
         children: [
           { path: '', title: 'Hub board', loadComponent: () => import('./hub-board.page').then(m => m.HubBoardPage) },
           { path: 'list', title: 'Trips', loadComponent: () => import('./trips-list.page').then(m => m.TripsListPage) },
+          { path: 'routes', title: 'Routes & schedules', loadComponent: () => import('./routes-setup.page').then(m => m.RoutesSetupPage) },
           { path: 'available', title: 'Available vehicles', loadComponent: () => import('./available.page').then(m => m.AvailablePage) },
         ],
       },

@@ -1,14 +1,15 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
-import { ColDef, ICellRendererParams, ValueGetterParams } from 'ag-grid-community';
-import { LucideAngularModule, Search, TriangleAlert } from 'lucide-angular';
+import { ColDef, ICellRendererParams, RowClickedEvent, ValueGetterParams } from 'ag-grid-community';
+import { LucideAngularModule, Plus, Search, TriangleAlert } from 'lucide-angular';
 import { catchError, debounceTime, distinctUntilChanged, of, scan, Subject, switchMap } from 'rxjs';
+import { AuthService } from '../../core/auth.service';
 import { DopFeed } from '../../data/dop-feed';
 import { Loadable, loadable } from '../../data/dop-load';
 import { delayTone, lateMin, onTimeGraceMin } from '../../data/dop-format';
 import { DopRoute, DopTrip, TripList, TripState } from '../../data/dop.models';
-import { CardComponent, DataGridComponent, DateRange, DateRangeComponent, EmptyStateComponent, KpiComponent, Opt, PagerComponent, SelectComponent, TabItem, TabsComponent, ToastService, TONE_CLASS, Tone } from '../../ui';
+import { CardComponent, DataGridComponent, DateRange, DateRangeComponent, DrawerComponent, EmptyStateComponent, KpiComponent, Opt, PagerComponent, SelectComponent, TabItem, TabsComponent, ToastService, TONE_CLASS, Tone } from '../../ui';
 import { DELAY_BADGE, dayTime, esc, hhmm, TRIP_STATE_TEXT, TRIP_STATE_TONE } from './trip-ui';
 
 type Tab = 'ongoing' | 'completed' | 'scheduled' | 'all';
@@ -47,7 +48,7 @@ function timeCell(plan: number | null, at: number | null, actual: boolean, verb:
 @Component({
   selector: 'app-trips-list-page',
   standalone: true,
-  imports: [LucideAngularModule, CardComponent, DataGridComponent, DateRangeComponent, EmptyStateComponent, KpiComponent, PagerComponent, SelectComponent, TabsComponent],
+  imports: [LucideAngularModule, CardComponent, DataGridComponent, DateRangeComponent, DrawerComponent, EmptyStateComponent, KpiComponent, PagerComponent, SelectComponent, TabsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="space-y-4">
@@ -76,6 +77,11 @@ function timeCell(plan: number | null, at: number | null, actual: boolean, verb:
             <span class="label">Date range</span>
             <ui-date-range [from]="dateRange().from" [to]="dateRange().to" (rangeChange)="setDateRange($event)" placeholder="Selective dates..." />
           </div>
+          @if (canWriteFleet()) {
+            <button type="button" class="btn btn-primary ml-auto" (click)="openNewTrip()">
+              <lucide-icon [img]="icons.plus" class="h-4 w-4" aria-hidden="true" /> New trip
+            </button>
+          }
         </div>
         <div class="px-4"><ui-tabs [items]="tabs()" [active]="tab()" (activeChange)="setTab($event)" /></div>
 
@@ -91,22 +97,59 @@ function timeCell(plan: number | null, at: number | null, actual: boolean, verb:
           <ui-empty title="No trips to show" [text]="emptyText()" />
         } @else {
           <div [class.opacity-60]="state().status === 'loading'" class="transition-opacity">
-            <ui-grid [rows]="rows()" [columns]="columns" paging="none" [autoHeight]="true" [rowId]="rowId" (rowClicked)="open($event.data)" />
+            <ui-grid [rows]="rows()" [columns]="gridColumns()" paging="none" [autoHeight]="true" [rowId]="rowId" (rowClicked)="open($event)" />
           </div>
           <ui-pager [page]="page() + 1" [pageSize]="size" [total]="list()!.total" (pageChange)="setPage($event - 1)" />
         }
       </ui-card>
-      <p class="text-xs text-ink-muted">Open a trip that has started to replay it. A trip starts and ends when the vehicle leaves or enters the area around a stop. Sorting reorders the page you see.</p>
+      <p class="text-xs text-ink-muted">Open a trip that has started to replay it. A trip starts and ends automatically at hub geofences, or manually using Start / End. Sorting reorders the page you see.</p>
     </div>
+
+    <ui-drawer [open]="newOpen()" (openChange)="newOpen.set($event)" title="Schedule or start trip">
+      <form class="space-y-4" (submit)="$event.preventDefault(); saveTrip()">
+        <div>
+          <span class="label">Vehicle</span>
+          <ui-select label="Vehicle" [options]="vehicleOptions()" [value]="tVehicleId()" (valueChange)="tVehicleId.set($event)" placeholder="Choose vehicle" />
+        </div>
+        <div>
+          <span class="label">Route</span>
+          <ui-select label="Route" [options]="routeOptions()" [value]="tRouteId()" (valueChange)="tRouteId.set($event)" placeholder="Choose route" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="label" for="t-date">Trip date</label>
+            <input id="t-date" type="date" class="input" [value]="tDate()" (input)="tDate.set($any($event.target).value)" />
+          </div>
+          <div>
+            <label class="label" for="t-load">Mail load (kg, optional)</label>
+            <input id="t-load" type="number" min="0" step="10" class="input" placeholder="e.g. 2400" [value]="tLoadKg()" (input)="tLoadKg.set($any($event.target).value)" />
+          </div>
+        </div>
+        <div>
+          <label class="label" for="t-ref">IT 2.0 Trip Ref (optional)</label>
+          <input id="t-ref" type="text" class="input" placeholder="e.g. IT2-DEL-001" [value]="tRef()" (input)="tRef.set($any($event.target).value)" />
+        </div>
+        <label class="flex items-center gap-2 text-sm text-ink">
+          <input type="checkbox" class="h-4 w-4 accent-red" [checked]="tStartNow()" (change)="tStartNow.set($any($event.target).checked)" />
+          Start immediately (status Running)
+        </label>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" class="btn btn-secondary" (click)="newOpen.set(false)" [disabled]="savingTrip()">Cancel</button>
+          <button type="submit" class="btn btn-primary" [disabled]="savingTrip()">{{ savingTrip() ? 'Saving...' : (tStartNow() ? 'Start trip' : 'Schedule trip') }}</button>
+        </div>
+      </form>
+    </ui-drawer>
   `,
 })
 export class TripsListPage {
   private readonly feed = inject(DopFeed);
+  private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly toast = inject(ToastService);
 
-  protected readonly icons = { search: Search, alert: TriangleAlert };
+  protected readonly icons = { search: Search, alert: TriangleAlert, plus: Plus };
+  protected readonly canWriteFleet = computed(() => this.auth.hasPermission('Fleet', 'WRITE'));
   protected readonly size = PAGE_SIZE;
   protected readonly grace = onTimeGraceMin();
   protected readonly late = lateMin();
@@ -121,6 +164,20 @@ export class TripsListPage {
 
   private readonly routes = toSignal(this.feed.routes().pipe(catchError(() => of([] as DopRoute[]))), { initialValue: [] as DopRoute[] });
   protected readonly routeOptions = computed<Opt[]>(() => this.routes().map(r => ({ value: r.id, label: r.name })));
+  private readonly fleet = toSignal(this.feed.fleet$.pipe(catchError(() => of(null))), { initialValue: null });
+  protected readonly vehicleOptions = computed<Opt[]>(() =>
+    (this.fleet()?.vehicles ?? []).map(v => ({ value: v.id, label: `${v.regNo} (${v.circle})` }))
+  );
+
+  protected readonly newOpen = signal(false);
+  protected readonly savingTrip = signal(false);
+  protected readonly tVehicleId = signal('');
+  protected readonly tRouteId = signal('');
+  protected readonly tDate = signal(new Date().toISOString().slice(0, 10));
+  protected readonly tLoadKg = signal('');
+  protected readonly tRef = signal('');
+  protected readonly tStartNow = signal(false);
+  private readonly actionBusyId = signal<string | null>(null);
 
   protected readonly state = toSignal(
     toObservable(computed(() => ({ tab: this.tab(), routeId: this.routeId(), q: this.q(), page: this.page(), range: this.dateRange(), n: this.bump() }))).pipe(
@@ -214,6 +271,24 @@ export class TripsListPage {
     },
   ];
 
+  private readonly actionCol: ColDef<DopTrip> = {
+    headerName: 'Action',
+    width: 110,
+    sortable: false,
+    cellRenderer: (p: ICellRendererParams<DopTrip>) => {
+      const t = p.data;
+      if (!t || t.state === 'completed') return '';
+      if (t.state === 'scheduled') {
+        return `<button type="button" data-trip-action="start" class="btn btn-primary !h-7 px-2.5 text-xs">Start</button>`;
+      }
+      return `<button type="button" data-trip-action="end" class="btn btn-secondary !h-7 px-2.5 text-xs">End</button>`;
+    },
+  };
+
+  protected readonly gridColumns = computed<ColDef<DopTrip>[]>(() =>
+    this.canWriteFleet() ? [...this.columns, this.actionCol] : this.columns
+  );
+
   constructor() {
     this.search$.pipe(debounceTime(250), distinctUntilChanged(), takeUntilDestroyed(this.destroyRef)).subscribe(q => {
       this.q.set(q);
@@ -251,9 +326,76 @@ export class TripsListPage {
   protected reload(): void {
     this.bump.update(n => n + 1);
   }
-  protected open(t: DopTrip | undefined): void {
+  protected open(ev: RowClickedEvent<DopTrip>): void {
+    const t = ev.data;
     if (!t) return;
+    const btn = (ev.event?.target as HTMLElement | null)?.closest('[data-trip-action]') as HTMLElement | null;
+    if (btn) {
+      const act = btn.getAttribute('data-trip-action');
+      if (act === 'start' || act === 'end') {
+        this.runTripAction(t, act);
+        return;
+      }
+    }
     if (t.state === 'scheduled') return this.toast.show('This trip has not started yet. It can be replayed once the vehicle leaves its first stop.');
     void this.router.navigate(['/trips/replay', t.id], { state: { trip: t } });
+  }
+
+  protected openNewTrip(): void {
+    this.tVehicleId.set(this.vehicleOptions()[0]?.value ?? '');
+    this.tRouteId.set(this.routeOptions()[0]?.value ?? '');
+    this.tDate.set(new Date().toISOString().slice(0, 10));
+    this.tLoadKg.set('');
+    this.tRef.set('');
+    this.tStartNow.set(false);
+    this.newOpen.set(true);
+  }
+
+  protected saveTrip(): void {
+    if (this.savingTrip()) return;
+    const vehicleId = this.tVehicleId();
+    const routeId = this.tRouteId();
+    if (!vehicleId || !routeId) return this.toast.show('Select both a vehicle and a route.', 'error');
+
+    const loadNum = this.tLoadKg().trim() ? Number(this.tLoadKg()) : null;
+    this.savingTrip.set(true);
+    this.feed.createTrip({
+      vehicleId,
+      routeId,
+      tripDate: this.tDate() || undefined,
+      startNow: this.tStartNow(),
+      loadKg: loadNum !== null && Number.isFinite(loadNum) ? loadNum : null,
+      it2TripRef: this.tRef().trim() || null,
+    }).subscribe({
+      next: () => {
+        this.savingTrip.set(false);
+        this.newOpen.set(false);
+        this.tab.set(this.tStartNow() ? 'ongoing' : 'scheduled');
+        this.page.set(0);
+        this.reload();
+        this.toast.show(this.tStartNow() ? 'Trip started.' : 'Trip scheduled.', 'success');
+      },
+      error: () => {
+        this.savingTrip.set(false);
+        this.toast.show('Could not save trip.', 'error');
+      },
+    });
+  }
+
+  private runTripAction(t: DopTrip, act: 'start' | 'end'): void {
+    if (this.actionBusyId() === t.id) return;
+    this.actionBusyId.set(t.id);
+    const req$ = act === 'start' ? this.feed.startTrip(t.id) : this.feed.endTrip(t.id);
+    req$.subscribe({
+      next: () => {
+        this.actionBusyId.set(null);
+        this.reload();
+        this.toast.show(act === 'start' ? `Trip started for ${t.regNo}.` : `Trip ended for ${t.regNo}.`, 'success');
+      },
+      error: () => {
+        this.actionBusyId.set(null);
+        this.toast.show(`Could not ${act} trip.`, 'error');
+      },
+    });
   }
 }

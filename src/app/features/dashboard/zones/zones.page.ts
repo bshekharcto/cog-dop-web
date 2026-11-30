@@ -3,12 +3,14 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { ColDef, RowClickedEvent } from 'ag-grid-community';
 import { combineLatest, map, switchMap } from 'rxjs';
-import { ArrowRight, CheckCircle2, LucideAngularModule, MapPin, Maximize2, Navigation, Search, ShieldAlert, Truck, X } from 'lucide-angular';
+import { ArrowRight, CheckCircle2, LucideAngularModule, MapPin, Maximize2, Navigation, Plus, Search, ShieldAlert, Trash2, Truck, X } from 'lucide-angular';
+import { AuthService } from '../../../core/auth.service';
 import { SkippedCheckpoint, TouchpointRow, ZoneEvent, ZoneEventKind, ZoneInfo, ZoneMonitor, ZoneType } from '../../../data/dashboard.models';
 import { DopFeed } from '../../../data/dop-feed';
 import { Loadable, loadable } from '../../../data/dop-load';
 import { DopScopeService } from '../../../data/dop-scope.service';
-import { BadgeComponent, CardComponent, DataGridComponent, TabItem, TabsComponent } from '../../../ui';
+import { BadgeComponent, CardComponent, DataGridComponent, DrawerComponent, Opt, SelectComponent, TabItem, TabsComponent, ToastService } from '../../../ui';
+import { TextDialogComponent } from '../../devices/text-dialog.component';
 import { DashSegComponent, SegOption } from '../seg.component';
 import { DashStateComponent } from '../state.component';
 import { ZonesMapComponent } from './zones-map.component';
@@ -61,7 +63,7 @@ const KIND_PILLS: SegOption<KindFilter>[] = [
 @Component({
   selector: 'app-dashboard-zones',
   standalone: true,
-  imports: [RouterLink, LucideAngularModule, BadgeComponent, CardComponent, DataGridComponent, TabsComponent, DashSegComponent, DashStateComponent, ZonesMapComponent],
+  imports: [RouterLink, LucideAngularModule, BadgeComponent, CardComponent, DataGridComponent, DrawerComponent, SelectComponent, TabsComponent, DashSegComponent, DashStateComponent, ZonesMapComponent, TextDialogComponent],
   templateUrl: './zones.page.html',
   host: { class: 'block space-y-4' },
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -69,8 +71,12 @@ const KIND_PILLS: SegOption<KindFilter>[] = [
 export class ZonesPage {
   private readonly feed = inject(DopFeed);
   private readonly scope = inject(DopScopeService);
+  private readonly auth = inject(AuthService);
+  private readonly toast = inject(ToastService);
   private readonly router = inject(Router);
   private readonly opsPanel = viewChild<ElementRef<HTMLElement>>('opsPanel');
+
+  protected readonly canWriteMap = computed(() => this.auth.hasPermission('Map', 'WRITE'));
 
   protected readonly icons = {
     arrow: ArrowRight,
@@ -82,6 +88,8 @@ export class ZonesPage {
     search: Search,
     check: CheckCircle2,
     x: X,
+    plus: Plus,
+    trash: Trash2,
   };
 
   protected readonly typeLabel = ZONE_TYPE_LABEL;
@@ -105,6 +113,38 @@ export class ZonesPage {
   protected readonly critOrUnauth = signal(false);
   private readonly retry = signal(0);
   private last: ZoneMonitor | null = null;
+
+  protected readonly zoneTypeOpts: Opt[] = [
+    { value: 'hub', label: 'Hub / RMS / MMS' },
+    { value: 'checkpoint', label: 'Checkpoint' },
+    { value: 'toll', label: 'Toll plaza' },
+    { value: 'restricted', label: 'Restricted area' },
+  ];
+  protected readonly shapeOpts: SegOption<'circle' | 'polygon'>[] = [
+    { value: 'circle', label: 'Circle' },
+    { value: 'polygon', label: 'Polygon' },
+  ];
+  protected readonly createOpen = signal(false);
+  protected readonly savingZone = signal(false);
+  protected readonly zName = signal('');
+  protected readonly zType = signal<ZoneType>('hub');
+  protected readonly zCircle = signal('Delhi');
+  protected readonly zShape = signal<'circle' | 'polygon'>('circle');
+  protected readonly zLat = signal('28.6139');
+  protected readonly zLng = signal('77.2090');
+  protected readonly zRadius = signal('200');
+  protected readonly zPolygon = signal('');
+  protected readonly deleting = signal<ZoneInfo | null>(null);
+  protected readonly deleteBusy = signal(false);
+
+  protected readonly circleOpts = computed<Opt[]>(() => {
+    const names = new Set<string>(this.scope.circles);
+    for (const z of this.zones()) if (z.circle) names.add(z.circle);
+    if (names.size === 0) {
+      for (const c of ['Delhi', 'Maharashtra', 'Karnataka', 'Tamil Nadu', 'Punjab', 'Gujarat']) names.add(c);
+    }
+    return [...names].sort().map(c => ({ value: c, label: c }));
+  });
 
   protected readonly state = toSignal(
     combineLatest([this.scope.circle$, toObservable(this.retry)]).pipe(
@@ -242,5 +282,85 @@ export class ZonesPage {
 
   protected openTrip(e: RowClickedEvent<SkippedCheckpoint>): void {
     if (e.data) void this.router.navigate(['/trips/replay', e.data.tripId]);
+  }
+
+  protected openCreate(): void {
+    this.zName.set('');
+    this.zType.set('hub');
+    this.zShape.set('circle');
+    this.zRadius.set('200');
+    this.zPolygon.set('');
+    const cur = this.scope.circle !== 'all' ? this.scope.circle : (this.circleOpts()[0]?.value ?? 'Delhi');
+    this.zCircle.set(cur);
+    this.createOpen.set(true);
+  }
+
+  protected setZoneType(v: string): void {
+    if (v === 'hub' || v === 'checkpoint' || v === 'toll' || v === 'restricted') this.zType.set(v);
+  }
+
+  protected saveZone(): void {
+    if (this.savingZone()) return;
+    const name = this.zName().trim();
+    if (!name) return this.toast.show('Enter a zone name.', 'error');
+    const circle = this.zCircle() || 'Delhi';
+
+    if (this.zShape() === 'polygon') {
+      const points = this.zPolygon()
+        .split(/\r?\n/)
+        .map(line => line.split(',').map(x => Number(x.trim())))
+        .filter(([lat, lng]) => Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0 && lng !== 0)
+        .map(([lat, lng]) => ({ lat, lng }));
+      if (points.length < 3) return this.toast.show('Polygon needs at least 3 valid "lat, lng" lines.', 'error');
+      this.submitZone({ name, type: this.zType(), circle, points });
+      return;
+    }
+
+    const lat = Number(this.zLat());
+    const lng = Number(this.zLng());
+    const radiusM = Number(this.zRadius()) || 200;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat === 0 || lng === 0) {
+      return this.toast.show('Enter valid non-zero latitude and longitude.', 'error');
+    }
+    this.submitZone({ name, type: this.zType(), circle, lat, lng, radiusM: Math.max(50, radiusM) });
+  }
+
+  private submitZone(input: Parameters<DopFeed['createZone']>[0]): void {
+    this.savingZone.set(true);
+    this.feed.createZone(input).subscribe({
+      next: created => {
+        this.savingZone.set(false);
+        this.createOpen.set(false);
+        this.selectedId.set(created.id);
+        this.last = null;
+        this.reload();
+        this.toast.show(`Geofence "${created.name}" created.`, 'success');
+      },
+      error: () => {
+        this.savingZone.set(false);
+        this.toast.show('Could not create geofence.', 'error');
+      },
+    });
+  }
+
+  protected confirmDeleteZone(): void {
+    const z = this.deleting();
+    if (!z || this.deleteBusy()) return;
+    this.deleteBusy.set(true);
+    this.feed.deleteZone(z.id).subscribe({
+      next: () => {
+        this.deleteBusy.set(false);
+        this.deleting.set(null);
+        if (this.selectedId() === z.id) this.selectedId.set(null);
+        this.last = null;
+        this.reload();
+        this.toast.show(`Deleted "${z.name}".`, 'success');
+      },
+      error: () => {
+        this.deleteBusy.set(false);
+        this.deleting.set(null);
+        this.toast.show('Could not delete geofence.', 'error');
+      },
+    });
   }
 }

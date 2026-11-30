@@ -1,5 +1,14 @@
+@if (canWriteMap()) {
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <p class="text-xs text-ink-muted">Create hub, checkpoint, toll, or restricted geofences (200 m default radius).</p>
+    <button type="button" class="btn btn-primary !h-9 px-3.5 text-xs" (click)="openCreate()">
+      <lucide-icon [img]="icons.plus" class="h-4 w-4" aria-hidden="true" /> New geofence
+    </button>
+  </div>
+}
+
 <dash-state [status]="state().status" [hasData]="!!state().data" [empty]="zones().length === 0"
-  emptyTitle="No zones yet" emptyText="Draw a zone in the Control room map and it shows up here."
+  emptyTitle="No zones yet" emptyText="Create a geofence using New geofence above and it shows up here."
   errorTitle="The zones could not be loaded" [error]="state().error" (retry)="reload()">
   @if (state().data; as z) {
     <div class="space-y-4">
@@ -137,6 +146,11 @@
                   <lucide-icon [img]="icons.x" class="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               </span>
+              @if (canWriteMap()) {
+                <button type="button" class="btn btn-secondary !h-8 px-2.5 text-xs text-bad hover:border-bad/40" (click)="deleting.set(sel)">
+                  <lucide-icon [img]="icons.trash" class="h-3.5 w-3.5" aria-hidden="true" /> Delete
+                </button>
+              }
             }
             <button type="button" class="btn btn-secondary !h-8 px-3 text-xs" (click)="fitMap()">
               <lucide-icon [img]="icons.fit" class="h-3.5 w-3.5" aria-hidden="true" /> Fit all
@@ -209,3 +223,59 @@
     </div>
   }
 </dash-state>
+
+<ui-drawer [open]="createOpen()" (openChange)="createOpen.set($event)" title="New geofence">
+  <form class="space-y-4" (submit)="$event.preventDefault(); saveZone()">
+    <div>
+      <label class="label" for="z-name">Zone name</label>
+      <input id="z-name" type="text" class="input" placeholder="e.g. Ambala RMS Hub" [value]="zName()" (input)="zName.set($any($event.target).value)" />
+    </div>
+    <div class="grid grid-cols-2 gap-3">
+      <div>
+        <span class="label">Type</span>
+        <ui-select label="Zone type" [options]="zoneTypeOpts" [value]="zType()" (valueChange)="setZoneType($event)" />
+      </div>
+      <div>
+        <span class="label">Circle</span>
+        <ui-select label="Circle" [options]="circleOpts()" [value]="zCircle()" (valueChange)="zCircle.set($event)" />
+      </div>
+    </div>
+    <div>
+      <span class="label">Shape</span>
+      <dash-seg label="Geofence shape" [options]="shapeOpts" [value]="zShape()" (valueChange)="zShape.set($event)" />
+    </div>
+    @if (zShape() === 'circle') {
+      <div class="grid grid-cols-3 gap-3">
+        <div>
+          <label class="label" for="z-lat">Latitude</label>
+          <input id="z-lat" type="number" step="0.0001" class="input" [value]="zLat()" (input)="zLat.set($any($event.target).value)" />
+        </div>
+        <div>
+          <label class="label" for="z-lng">Longitude</label>
+          <input id="z-lng" type="number" step="0.0001" class="input" [value]="zLng()" (input)="zLng.set($any($event.target).value)" />
+        </div>
+        <div>
+          <label class="label" for="z-rad">Radius (m)</label>
+          <input id="z-rad" type="number" min="50" step="10" class="input" [value]="zRadius()" (input)="zRadius.set($any($event.target).value)" />
+        </div>
+      </div>
+    } @else {
+      <div>
+        <label class="label" for="z-poly">Coordinates (one "lat, lng" per line, min 3)</label>
+        <textarea id="z-poly" rows="5" class="input font-mono text-xs" placeholder="28.615, 77.205&#10;28.618, 77.212&#10;28.611, 77.215"
+          [value]="zPolygon()" (input)="zPolygon.set($any($event.target).value)"></textarea>
+      </div>
+    }
+    <div class="flex justify-end gap-2 pt-2">
+      <button type="button" class="btn btn-secondary" (click)="createOpen.set(false)" [disabled]="savingZone()">Cancel</button>
+      <button type="submit" class="btn btn-primary" [disabled]="savingZone()">{{ savingZone() ? 'Saving...' : 'Create geofence' }}</button>
+    </div>
+  </form>
+</ui-drawer>
+
+@if (deleting(); as dz) {
+  <dop-text-dialog [title]="'Delete ' + dz.name + '?'" action="Delete zone" cancelLabel="Keep zone" busyLabel="Deleting"
+    [withText]="false" [busy]="deleteBusy()" (cancel)="deleting.set(null)" (submit)="confirmDeleteZone()">
+    <p class="text-sm text-ink-2">This hides the geofence from monitoring and stops using it for new stops.</p>
+  </dop-text-dialog>
+}

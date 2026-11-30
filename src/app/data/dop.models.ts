@@ -28,12 +28,16 @@ export interface LatLng {
 }
 
 export interface DopStop extends LatLng {
+  geofenceId?: string | null;
   name: string;
   /**
    * Geofence radius around the stop, metres. A trip starts automatically when the vehicle
    * leaves it. The tender default is 200 m, configurable.
    */
   radiusM: number;
+  plannedArrival?: string | null;
+  plannedDeparture?: string | null;
+  day?: number;
 }
 
 /** AIRTN = All India RTN (inter-state, fixed daily schedule). MMS = Mail Motor Service (intra-state). */
@@ -800,4 +804,38 @@ export interface ReportQuery {
   regNo?: string;
   /** Hub / zone name (a stop of a route), or empty / missing for all zones. */
   zone?: string;
+}
+
+export interface NewZoneInput {
+  name: string;
+  type: 'hub' | 'checkpoint' | 'toll' | 'restricted';
+  circle: string;
+  lat?: number;
+  lng?: number;
+  radiusM?: number;
+  points?: LatLng[];
+}
+
+export interface NewRouteStopInput {
+  geofenceId: string;
+  plannedArrival?: string | null;
+  plannedDeparture?: string | null;
+  day?: number;
+}
+
+export interface NewRouteInput {
+  name: string;
+  circle: string;
+  kind: RouteKind;
+  distanceKm?: number;
+  stops?: NewRouteStopInput[];
+}
+
+export interface NewTripInput {
+  vehicleId: string;
+  routeId: string;
+  tripDate?: string;
+  startNow?: boolean;
+  loadKg?: number | null;
+  it2TripRef?: string | null;
 }

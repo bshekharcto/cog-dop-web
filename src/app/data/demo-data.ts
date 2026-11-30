@@ -1,4 +1,4 @@
-import { ALERT_LABEL, AlertList, AlertQuery, AlertSeverity, AlertType, ConnectionState, ContactList, ContactQuery, ContactRole, DeviceList, DeviceQuery, DopAlert, DopContact, DopDevice, DopIncident, DopRoute, DopSnapshot, DopStop, DopTicket, DopTrack, DopTrip, DopVehicle, EventSeverity, FleetState, HubBoardData, INCIDENT_LABEL, IncidentAction, IncidentActionKind, IncidentList, IncidentQuery, IncidentStatus, IncidentType, InstallRequest, LatLng, LogEntry, NewIncident, NewTicket, Page, PageQuery, ReportData, ReportQuery, RouteDetail, RouteSettingsChange, STATUS_LABEL, ShiftView, SlaSummary, TICKET_LABEL, TicketAction, TicketActionKind, TicketList, TicketQuery, TicketStatus, TicketType, TrackEvent, TrackPoint, TripFacts, TripList, TripQuery, TripStop, VehicleStatus } from './dop.models';
+import { ALERT_LABEL, AlertList, AlertQuery, AlertSeverity, AlertType, ConnectionState, ContactList, ContactQuery, ContactRole, DeviceList, DeviceQuery, DopAlert, DopContact, DopDevice, DopIncident, DopRoute, DopSnapshot, DopStop, DopTicket, DopTrack, DopTrip, DopVehicle, EventSeverity, FleetState, HubBoardData, INCIDENT_LABEL, IncidentAction, IncidentActionKind, IncidentList, IncidentQuery, IncidentStatus, IncidentType, InstallRequest, LatLng, LogEntry, NewIncident, NewRouteInput, NewRouteStopInput, NewTicket, NewTripInput, NewZoneInput, Page, PageQuery, ReportData, ReportQuery, RouteDetail, RouteSettingsChange, STATUS_LABEL, ShiftView, SlaSummary, TICKET_LABEL, TicketAction, TicketActionKind, TicketList, TicketQuery, TicketStatus, TicketType, TrackEvent, TrackPoint, TripFacts, TripList, TripQuery, TripStop, VehicleStatus } from './dop.models';
 import { AvailableList, AvailableQuery, AvailableStatus, AvailableVehicle, NewShareRequest, ShareActionKind, ShareRequest, ShareStatus } from './available.models';
 import { DopSettings, dopSettings, dopSettings as currentSettings, saveDopSettings } from './dop-settings';
 import { DashDriver, DashPeriod, DelayCell, DelayHeatQuery, DelayHeatmap, KpiQuery, KpiSet, SkippedCheckpoint, TouchpointRow, VIOLATION_TYPES, ViolationHeatmap, ViolationQuery, ZoneEvent, ZoneInfo, ZoneMonitor } from './dashboard.models';
@@ -3844,7 +3844,21 @@ private cached<T>(key: string, ttlMs: number, work: () => T): T {
   }
 
   routes(): Observable<DopRoute[]> {
-    return this.reply(() => this.world().routes);
+    return this.reply(() => this.mergedRoutes());
+  }
+
+  private mergedRoutes(): DopRoute[] {
+    return [...this.world().routes, ...this.customRoutes].map(r =>
+      this.routeStopsOverride.has(r.id) ? { ...r, stops: this.routeStopsOverride.get(r.id)! } : r
+    );
+  }
+
+  private mergedTrips(): DopTrip[] {
+    const base = [...this.customTrips, ...this.world().trips];
+    return base.map(t => {
+      const ov = this.tripOverrides.get(t.id);
+      return ov ? { ...t, ...ov } : t;
+    });
   }
 
   routeDetail(routeId: string): Observable<RouteDetail> {
@@ -3917,16 +3931,17 @@ private cached<T>(key: string, ttlMs: number, work: () => T): T {
   trips(q: TripQuery): Observable<TripList> {
     return this.reply(() => {
       const snap = this.world();
+      const allTrips = this.mergedTrips();
       const day = new Date();
       day.setHours(0, 0, 0, 0);
-      const lastAt = (t: DopTrip): number => (t.stops[t.stops.length - 1].arrivedAt ?? 0) as number;
-      const doneToday = snap.trips.filter(t => t.state === 'completed' && lastAt(t) >= day.getTime());
-      const running = snap.trips.filter(t => t.state === 'running');
+      const lastAt = (t: DopTrip): number => (t.stops[t.stops.length - 1]?.arrivedAt ?? t.stops[0]?.scheduledDeparture ?? 0) as number;
+      const doneToday = allTrips.filter(t => t.state === 'completed' && lastAt(t) >= day.getTime());
+      const running = allTrips.filter(t => t.state === 'running');
       const counts = {
         ongoing: running.length,
         completedToday: doneToday.length,
-        completed: snap.trips.filter(t => t.state === 'completed').length,
-        scheduled: snap.trips.filter(t => t.state === 'scheduled').length,
+        completed: allTrips.filter(t => t.state === 'completed').length,
+        scheduled: allTrips.filter(t => t.state === 'scheduled').length,
         late: running.filter(t => t.delayMin >= lateMin()).length,
         deviating: running.filter(t => t.deviationKm !== null).length,
         onTimePct: doneToday.length ? Math.round((doneToday.filter(t => t.delayMin <= onTimeGraceMin()).length / doneToday.length) * 100) : null,
@@ -3934,7 +3949,7 @@ private cached<T>(key: string, ttlMs: number, work: () => T): T {
       const order = (t: DopTrip): number => (t.state === 'running' ? 0 : t.state === 'scheduled' ? 1 : 2);
       const fromMs = q.from ? new Date(`${q.from}T00:00:00`).getTime() : null;
       const toMs = q.to ? new Date(`${q.to}T23:59:59.999`).getTime() : null;
-      const rows = snap.trips
+      const rows = allTrips
         .filter(t => {
           if (q.state !== 'all' && t.state !== q.state) return false;
           if (q.routeId && t.routeId !== q.routeId) return false;
@@ -3946,14 +3961,14 @@ private cached<T>(key: string, ttlMs: number, work: () => T): T {
           }
           return true;
         })
-        .sort((a, b) => order(a) - order(b) || (a.state === 'completed' ? lastAt(b) - lastAt(a) : (a.stops[0].expectedDeparture ?? 0) - (b.stops[0].expectedDeparture ?? 0)))
+        .sort((a, b) => order(a) - order(b) || (a.state === 'completed' ? lastAt(b) - lastAt(a) : ((a.stops[0]?.expectedDeparture ?? 0) - (b.stops[0]?.expectedDeparture ?? 0))))
         .map(t => ({ ...t, driverName: snap.vehicles.find(v => v.id === t.vehicleId)?.driverName }));
       return { ...this.slice(rows, q), counts };
     });
   }
 
   trip(tripId: string): Observable<DopTrip | null> {
-    return this.reply(() => this.world().trips.find(t => t.id === tripId) ?? null, 150);
+    return this.reply(() => this.mergedTrips().find(t => t.id === tripId) ?? null, 150);
   }
 
   track(tripId: string): Observable<DopTrack | null> {
@@ -4587,8 +4602,27 @@ private buildContacts(snap: DopSnapshot): DopContact[] {
     const toTime = Math.max(a, b);
     return this.reply(() => this.cached(`dash:viol:${q.dim}:${q.days}:${q.from ?? ''}:${q.to ?? ''}:${this.scope.circle}`, 60_000, () => buildViolationHeat(this.buildReportData(fromTime, toTime, now), q)), 350);
   }
+  private customZones: ZoneInfo[] = [];
+  private deletedZoneIds = new Set<string>();
+  private customRoutes: DopRoute[] = [];
+  private routeStopsOverride = new Map<string, DopStop[]>();
+  private customTrips: DopTrip[] = [];
+  private tripOverrides = new Map<string, Partial<DopTrip>>();
+
+  private buildCurrentZoneMonitor(): ZoneMonitor {
+    const mon = this.cached(`dash:zones:${this.scope.circle}`, 20_000, () =>
+      buildZoneMonitor(this.buildReportData(startOfDay(Date.now()) - 86_400_000, Date.now(), Date.now()), Date.now())
+    );
+    const circle = this.scope.circle;
+    const extra = circle === 'all' ? this.customZones : this.customZones.filter(z => z.circle.toLowerCase() === circle.toLowerCase());
+    return {
+      ...mon,
+      zones: [...extra, ...mon.zones].filter(z => !this.deletedZoneIds.has(z.id)),
+    };
+  }
+
   zoneMonitor(): Observable<ZoneMonitor> {
-    return this.reply(() => this.cached(`dash:zones:${this.scope.circle}`, 20_000, () => buildZoneMonitor(this.buildReportData(startOfDay(Date.now()) - 86_400_000, Date.now(), Date.now()), Date.now())), 350);
+    return this.reply(() => this.buildCurrentZoneMonitor(), 350);
   }
 
   private misList: MisTemplate[] | null = null;
@@ -4664,6 +4698,128 @@ private buildContacts(snap: DopSnapshot): DopContact[] {
   }
   shareRequestAction(id: string, kind: ShareActionKind, text: string): Observable<ShareRequest> {
     return this.reply(() => (seedShareRequests(this.world().vehicles, this.now()), mockShareAction(id, kind, text, this.now(), this.operator)), 250);
+  }
+
+  createZone(input: NewZoneInput): Observable<ZoneInfo> {
+    return this.reply(() => {
+      const pts = input.points && input.points.length >= 3 ? input.points : null;
+      const lat = pts ? pts.reduce((s, p) => s + p.lat, 0) / pts.length : (input.lat ?? 28.6139);
+      const lng = pts ? pts.reduce((s, p) => s + p.lng, 0) / pts.length : (input.lng ?? 77.209);
+      const zone: ZoneInfo = {
+        id: `custom:${Date.now()}`,
+        name: input.name.trim(),
+        type: input.type,
+        shape: pts ? 'polygon' : 'circle',
+        circle: input.circle || 'Delhi',
+        centre: { lat, lng },
+        radiusM: pts ? null : Math.max(50, input.radiusM ?? 200),
+        polygon: pts,
+        insideNow: 0,
+      };
+      this.customZones = [zone, ...this.customZones];
+      return zone;
+    }, 200);
+  }
+
+  deleteZone(zoneId: string): Observable<void> {
+    return this.reply(() => {
+      this.deletedZoneIds.add(zoneId);
+      this.customZones = this.customZones.filter(z => z.id !== zoneId);
+    }, 150);
+  }
+
+  private resolveStops(stops: NewRouteStopInput[]): DopStop[] {
+    const zones = this.buildCurrentZoneMonitor().zones;
+    return stops.map((s, i) => {
+      const z = zones.find(x => x.id === s.geofenceId || x.name === s.geofenceId);
+      return {
+        geofenceId: s.geofenceId,
+        name: z?.name ?? `Stop ${i + 1}`,
+        lat: z?.centre.lat ?? 28.6139,
+        lng: z?.centre.lng ?? 77.209,
+        radiusM: z?.radiusM ?? 200,
+        plannedArrival: s.plannedArrival ?? null,
+        plannedDeparture: s.plannedDeparture ?? null,
+        day: s.day ?? 1,
+      };
+    });
+  }
+
+  createRoute(input: NewRouteInput): Observable<DopRoute> {
+    return this.reply(() => {
+      const route: DopRoute = {
+        id: `r-custom-${Date.now()}`,
+        name: input.name.trim(),
+        color: '#2563eb',
+        circle: input.circle || 'Delhi',
+        kind: input.kind,
+        distanceKm: Math.max(1, input.distanceKm ?? 120),
+        avgSpeedKmph: 40,
+        haltMin: 15,
+        stops: this.resolveStops(input.stops ?? []),
+      };
+      this.customRoutes = [route, ...this.customRoutes];
+      return route;
+    }, 200);
+  }
+
+  saveRouteStops(routeId: string, stops: NewRouteStopInput[]): Observable<DopRoute> {
+    return this.reply(() => {
+      const resolved = this.resolveStops(stops);
+      this.routeStopsOverride.set(routeId, resolved);
+      return this.mergedRoutes().find(r => r.id === routeId)!;
+    }, 200);
+  }
+
+  createTrip(input: NewTripInput): Observable<DopTrip> {
+    return this.reply(() => {
+      const snap = this.world();
+      const v = snap.vehicles.find(x => x.id === input.vehicleId);
+      const r = this.mergedRoutes().find(x => x.id === input.routeId);
+      const now = Date.now();
+      const stops: TripStop[] = (r?.stops ?? []).map((st, idx, arr) => ({
+        name: st.name,
+        scheduledArrival: idx === 0 ? null : now + idx * HOUR,
+        scheduledDeparture: idx === arr.length - 1 ? null : now + idx * HOUR + 15 * MIN,
+        arrivedAt: input.startNow && idx === 0 ? now : null,
+        departedAt: input.startNow && idx === 0 ? now : null,
+        expectedArrival: idx === 0 ? null : now + idx * HOUR,
+        expectedDeparture: idx === arr.length - 1 ? null : now + idx * HOUR + 15 * MIN,
+      }));
+      const trip: DopTrip = {
+        id: `trip-custom-${Date.now()}`,
+        vehicleId: input.vehicleId,
+        regNo: v?.regNo ?? 'VAN-NEW',
+        routeId: input.routeId,
+        routeName: r?.name ?? 'Custom Route',
+        from: stops[0]?.name ?? r?.circle ?? 'Origin',
+        to: stops.length > 1 ? stops[stops.length - 1].name : (r?.name ?? 'Destination'),
+        state: input.startNow ? 'running' : 'scheduled',
+        delayMin: 0,
+        distanceKm: r?.distanceKm ?? 120,
+        deviationKm: null,
+        loadKg: input.loadKg ?? null,
+        capacityKg: v?.capacityKg ?? 1500,
+        driverName: v?.driverName,
+        stops,
+      };
+      this.customTrips = [trip, ...this.customTrips];
+      return trip;
+    }, 200);
+  }
+
+  startTrip(tripId: string): Observable<DopTrip> {
+    return this.reply(() => {
+      this.tripOverrides.set(tripId, { state: 'running' });
+      return this.mergedTrips().find(t => t.id === tripId)!;
+    }, 150);
+  }
+
+  endTrip(tripId: string): Observable<DopTrip> {
+    return this.reply(() => {
+      this.tripOverrides.set(tripId, { state: 'completed' });
+      return this.mergedTrips().find(t => t.id === tripId)!;
+    }, 150);
   }
 }
 

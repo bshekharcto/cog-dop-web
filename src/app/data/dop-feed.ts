@@ -1,5 +1,5 @@
 import { Observable } from 'rxjs';
-import { DelayHeatQuery, DelayHeatmap, KpiQuery, KpiSet, ViolationHeatmap, ViolationQuery, ZoneMonitor } from './dashboard.models';
+import { DelayHeatQuery, DelayHeatmap, KpiQuery, KpiSet, ViolationHeatmap, ViolationQuery, ZoneInfo, ZoneMonitor } from './dashboard.models';
 import { DopSettings } from './dop-settings';
 import {
   AlertList,
@@ -26,7 +26,11 @@ import {
   NewBreakdownDispatch,
   NewContact,
   NewIncident,
+  NewRouteInput,
+  NewRouteStopInput,
   NewTicket,
+  NewTripInput,
+  NewZoneInput,
   ReportQuery,
   RouteDetail,
   RouteSettingsChange,
@@ -210,6 +214,13 @@ export abstract class DopFeed {
   abstract shareRequests(): Observable<ShareRequest[]>;
   abstract createShareRequest(input: NewShareRequest): Observable<ShareRequest>;
   abstract shareRequestAction(id: string, kind: ShareActionKind, text: string): Observable<ShareRequest>;
+  abstract createZone(input: NewZoneInput): Observable<ZoneInfo>;
+  abstract deleteZone(zoneId: string): Observable<void>;
+  abstract createRoute(input: NewRouteInput): Observable<DopRoute>;
+  abstract saveRouteStops(routeId: string, stops: NewRouteStopInput[]): Observable<DopRoute>;
+  abstract createTrip(input: NewTripInput): Observable<DopTrip>;
+  abstract startTrip(tripId: string): Observable<DopTrip>;
+  abstract endTrip(tripId: string): Observable<DopTrip>;
 }
 
 /** A device row as the feed returns it (exported for convenience of the screens). */

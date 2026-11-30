@@ -19,6 +19,7 @@ export class TripsLayoutComponent {
   protected readonly tabs: TabItem[] = [
     { id: 'hub', label: 'Hub board', link: '/trips' },
     { id: 'list', label: 'Trips', link: '/trips/list' },
+    { id: 'routes', label: 'Routes & schedules', link: '/trips/routes' },
     { id: 'available', label: 'Available vehicles', link: '/trips/available' },
   ];
 }

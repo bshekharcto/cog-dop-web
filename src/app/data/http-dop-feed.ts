@@ -4,7 +4,7 @@ import { EMPTY, Observable, Subject, catchError, filter, map, merge, scan, share
 import { environment } from '../../environments/environment';
 import { AvailableList, AvailableQuery, NewShareRequest, ShareActionKind, ShareRequest } from './available.models';
 import { BosonTrackingService, LiveTrackingUpdate } from './boson-tracking.service';
-import { DelayHeatQuery, DelayHeatmap, KpiQuery, KpiSet, ViolationHeatmap, ViolationQuery, ZoneMonitor } from './dashboard.models';
+import { DelayHeatQuery, DelayHeatmap, KpiQuery, KpiSet, ViolationHeatmap, ViolationQuery, ZoneInfo, ZoneMonitor } from './dashboard.models';
 import { DopFeed } from './dop-feed';
 import { DopScopeService } from './dop-scope.service';
 import { DopSettings } from './dop-settings';
@@ -35,7 +35,11 @@ import {
   NewBreakdownDispatch,
   NewContact,
   NewIncident,
+  NewRouteInput,
+  NewRouteStopInput,
   NewTicket,
+  NewTripInput,
+  NewZoneInput,
   ReportQuery,
   RouteDetail,
   RouteSettingsChange,
@@ -506,6 +510,34 @@ export class HttpDopFeed extends DopFeed {
 
   override shareRequestAction(id: string, kind: ShareActionKind, text: string): Observable<ShareRequest> {
     return this.http.post<ShareRequest>(`${this.api}/dop/share-requests/${id}/action`, { kind, text });
+  }
+
+  override createZone(input: NewZoneInput): Observable<ZoneInfo> {
+    return this.http.post<ZoneInfo>(`${this.api}/dop/zones`, input);
+  }
+
+  override deleteZone(zoneId: string): Observable<void> {
+    return this.http.delete<void>(`${this.api}/dop/zones/${encodeURIComponent(zoneId)}`);
+  }
+
+  override createRoute(input: NewRouteInput): Observable<DopRoute> {
+    return this.http.post<DopRoute>(`${this.api}/dop/routes`, input);
+  }
+
+  override saveRouteStops(routeId: string, stops: NewRouteStopInput[]): Observable<DopRoute> {
+    return this.http.put<DopRoute>(`${this.api}/dop/routes/${encodeURIComponent(routeId)}/stops`, stops);
+  }
+
+  override createTrip(input: NewTripInput): Observable<DopTrip> {
+    return this.http.post<DopTrip>(`${this.api}/dop/trips`, input);
+  }
+
+  override startTrip(tripId: string): Observable<DopTrip> {
+    return this.http.post<DopTrip>(`${this.api}/dop/trips/${encodeURIComponent(tripId)}/start`, {});
+  }
+
+  override endTrip(tripId: string): Observable<DopTrip> {
+    return this.http.post<DopTrip>(`${this.api}/dop/trips/${encodeURIComponent(tripId)}/end`, {});
   }
 }
 
