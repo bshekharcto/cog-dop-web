@@ -42,12 +42,10 @@ async function signIn(page: Page, r: Role) {
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|googleapis|gstatic|maps|favicon/i.test(m.text())) problems.push('console: ' + m.text().slice(0, 160)); });
   await page.addInitScript(() => { try { localStorage.setItem('dop.alertPopupMode', 'off'); localStorage.removeItem('dop.circle'); } catch { /* ignore */ } });
   await page.goto('/login');
-  await page.getByRole('button', { name: `Use demo user ${r.user}` }).click();                       // the demo panel fills the form
-  await expect(page.locator('#user')).toHaveValue(r.user);
-  await expect(page.locator('#pass')).toHaveValue('1234');
-  await page.locator('form button[type="submit"]').click();
+  await page.getByRole('button', { name: /Sign in with a demo account/i }).click();
+  await page.getByRole('button', { name: `Use demo user ${r.user}` }).click();                       // one click signs in immediately
   await expect(page).toHaveURL(/\/(dashboard|landing)/);
-  await expect(page.locator('header button[aria-haspopup="true"]')).toContainText(r.name);
+  await expect(page.locator('header button[aria-haspopup="true"]')).toHaveAttribute('title', r.name);
   await page.addStyleTag({ content: 'app-shift-review-prompt{display:none!important}' });
   return { calls, problems };
 }
@@ -65,11 +63,19 @@ test.describe('The login page of the demo site', () => {
   test('lists all eight demo users with what each can see and do, and each "Use" button fills the form', async ({ page }) => {
     await page.goto('/login');
     const guide = page.locator('[data-testid="demo-guide"]');
+    await expect(guide).not.toBeVisible();
+    await expect(page.locator('#user')).toBeVisible();
+
+    await page.getByRole('button', { name: /Sign in with a demo account/i }).click();
     await expect(guide).toBeVisible();
     await expect(guide.locator('li')).toHaveCount(8);
     for (const r of ROLES) await expect(guide.locator(`button[aria-label="Use demo user ${r.user}"]`)).toBeVisible();
     await expect(guide).toContainText('1234');
     await page.screenshot({ path: SHOT + 'login-guide.png', fullPage: true });
+
+    await page.getByRole('button', { name: /Back to sign in/i }).click();
+    await expect(guide).not.toBeVisible();
+    await expect(page.locator('#user')).toBeVisible();
   });
 
   test('a wrong password is refused with the normal message (no server is contacted for demo names; others go to the real API)', async ({ page }) => {

@@ -129,18 +129,17 @@
           </a>
 
           @if (user(); as u) {
-            <!-- User profile pill + dropdown -->
+            <!-- User profile circular initials button + dropdown -->
             <div #profileMenu class="relative ml-1">
               <button
                 type="button"
                 (click)="menuOpen.set(!menuOpen())"
-                class="flex h-9 items-center gap-2 rounded-lg border border-line bg-surface pl-1.5 pr-2 text-left transition-colors hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red/40"
+                class="flex h-9 w-9 items-center justify-center rounded-full bg-red-wash text-xs font-bold leading-none text-red transition-shadow hover:ring-2 hover:ring-red/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red/40"
                 [title]="u.userName"
+                [attr.aria-label]="u.userName + ' account menu'"
                 [attr.aria-expanded]="menuOpen()"
                 aria-haspopup="true">
-                <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-red-wash text-xs font-bold text-red">{{ initials() }}</span>
-                <span class="hidden max-w-[8rem] truncate text-xs font-semibold text-ink sm:inline">{{ u.userName }}</span>
-                <lucide-icon [img]="icons.chevron" class="h-3.5 w-3.5 shrink-0 text-ink-muted" aria-hidden="true"></lucide-icon>
+                {{ initials() }}
               </button>
 
               @if (menuOpen()) {

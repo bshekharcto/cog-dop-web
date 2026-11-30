@@ -172,7 +172,7 @@ export async function loginAs(page: Page, account: DemoAccountSpec): Promise<voi
   await page.locator('#pass').fill(account.password);
   await page.locator('form button[type="submit"]').click();
   await expect(page).toHaveURL(/\/dashboard/);
-  await expect(page.locator('header button[aria-haspopup="true"]')).toContainText(account.displayName);
+  await expect(page.locator('header button[aria-haspopup="true"]')).toHaveAttribute('title', account.displayName);
 }
 
 export async function logout(page: Page): Promise<void> {

@@ -1,7 +1,7 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { ArrowRight, Eye, EyeOff, LoaderCircle, Lock, LucideAngularModule, TriangleAlert, User } from 'lucide-angular';
+import { ArrowLeft, ArrowRight, Eye, EyeOff, LoaderCircle, Lock, LucideAngularModule, TriangleAlert, User } from 'lucide-angular';
 import { AuthService } from '../../core/auth.service';
 import { DEMO_ENABLED, DEMO_PASSWORD } from '../../core/demo-accounts';
 import { DEMO_GUIDE } from '../../core/demo-guide';
@@ -32,7 +32,7 @@ import { LangSwitchComponent } from '../../ui/lang-switch.component';
       </header>
 
       <!-- Desktop left branding panel: maroon/gold identity with subtle telemetry route network -->
-      <aside class="relative hidden overflow-hidden bg-red-deep text-white lg:flex lg:flex-col" style="background: linear-gradient(155deg, #9b1a20 0%, #6e1015 58%, #4d0a0e 100%);">
+      <aside class="relative hidden overflow-hidden bg-red-deep text-white lg:sticky lg:top-0 lg:flex lg:h-[100dvh] lg:flex-col" style="background: linear-gradient(155deg, #9b1a20 0%, #6e1015 58%, #4d0a0e 100%);">
         <svg class="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 800 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
           <defs>
             <pattern id="login-route-grid" width="32" height="32" patternUnits="userSpaceOnUse">
@@ -108,25 +108,26 @@ import { LangSwitchComponent } from '../../ui/lang-switch.component';
           <ui-lang-switch />
         </div>
 
-        <div class="mx-auto mt-2 w-full max-w-[416px] sm:mt-4 lg:my-auto">
-          <section class="rounded-2xl border border-line bg-surface p-5 shadow-[0_4px_24px_rgba(28,31,38,0.06)] sm:p-8" aria-labelledby="login-heading">
-            <h2 id="login-heading" class="text-2xl font-semibold tracking-tight text-ink">Sign in</h2>
-            <p class="mt-1.5 text-sm text-ink-muted">Use your account username and password.</p>
+        <div [class]="'mx-auto mt-2 w-full sm:mt-4 lg:my-auto ' + (demoOn && demoView() ? 'max-w-[540px]' : 'max-w-[416px]')">
+          @if (!demoOn || !demoView()) {
+            <section class="rounded-2xl border border-line bg-surface p-5 shadow-[0_4px_24px_rgba(28,31,38,0.06)] sm:p-8" aria-labelledby="login-heading">
+              <h2 id="login-heading" class="text-2xl font-semibold tracking-tight text-ink">Sign in</h2>
+              <p class="mt-1.5 text-sm text-ink-muted">Use your account username and password.</p>
 
-            @if (returnUrl && !error()) {
-              <p class="mt-4 rounded-lg border border-info/25 bg-info-wash px-3.5 py-2.5 text-sm font-medium text-info sm:mt-5">
-                Sign in to continue.
-              </p>
-            }
+              @if (returnUrl && !error()) {
+                <p class="mt-4 rounded-lg border border-info/25 bg-info-wash px-3.5 py-2.5 text-sm font-medium text-info sm:mt-5">
+                  Sign in to continue.
+                </p>
+              }
 
-            @if (error()) {
-              <div role="alert" class="mt-4 flex items-start gap-2.5 rounded-lg border border-bad/30 bg-bad-wash px-3.5 py-3 text-sm font-medium text-bad sm:mt-5">
-                <lucide-icon [img]="alertIcon" class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true"></lucide-icon>
-                <span>{{ error() }}</span>
-              </div>
-            }
+              @if (error()) {
+                <div role="alert" class="mt-4 flex items-start gap-2.5 rounded-lg border border-bad/30 bg-bad-wash px-3.5 py-3 text-sm font-medium text-bad sm:mt-5">
+                  <lucide-icon [img]="alertIcon" class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true"></lucide-icon>
+                  <span>{{ error() }}</span>
+                </div>
+              }
 
-            <form class="mt-5 space-y-4 sm:mt-6 sm:space-y-5" (ngSubmit)="submit()" #f="ngForm" novalidate [attr.aria-busy]="busy()">
+              <form class="mt-5 space-y-4 sm:mt-6 sm:space-y-5" (ngSubmit)="submit()" #f="ngForm" novalidate [attr.aria-busy]="busy()">
               <div>
                 <label for="user" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-ink-2">Username</label>
                 <div class="relative">
@@ -169,32 +170,59 @@ import { LangSwitchComponent } from '../../ui/lang-switch.component';
                   <lucide-icon [img]="arrowIcon" class="h-4 w-4" aria-hidden="true"></lucide-icon>
                 }
               </button>
-            </form>
+              </form>
 
-            <p class="mt-5 border-t border-line-soft pt-4 text-xs leading-relaxed text-ink-muted sm:mt-6 sm:pt-5">
-              Trouble signing in? Contact your MMS unit in-charge or the support desk.
-            </p>
-          </section>
-          @if (demoOn) {
-            <section class="mt-4 rounded-2xl border border-line bg-surface p-4 shadow-card sm:p-5" aria-labelledby="demo-heading" data-testid="demo-guide">
-              <h2 id="demo-heading" class="text-sm font-semibold text-ink">Demo accounts</h2>
-              <p class="mt-1 text-xs leading-relaxed text-ink-muted">
-                Sample data inside the app: nothing is saved and no server is used. Password for every demo user:
-                <span class="font-mono font-semibold text-ink">{{ demoPassword }}</span>. Choose a user to fill the form, then press Sign in.
+              @if (demoOn) {
+                <div class="mt-3 text-center">
+                  <button type="button" (click)="openDemoView()"
+                    class="inline-flex items-center gap-1.5 rounded px-1.5 py-1 text-xs font-medium text-red transition-colors hover:text-red-deep hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red/30">
+                    <span>Sign in with a demo account</span>
+                    <lucide-icon [img]="arrowIcon" class="h-3.5 w-3.5" aria-hidden="true"></lucide-icon>
+                  </button>
+                </div>
+              }
+
+              <p class="mt-5 border-t border-line-soft pt-4 text-xs leading-relaxed text-ink-muted sm:mt-6 sm:pt-5">
+                Trouble signing in? Contact your MMS unit in-charge or the support desk.
               </p>
-              <ul class="mt-3 space-y-2">
+            </section>
+          } @else {
+            <section class="rounded-2xl border border-line bg-surface p-5 shadow-[0_4px_24px_rgba(28,31,38,0.06)] sm:p-6" aria-labelledby="demo-heading" data-testid="demo-guide">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 id="demo-heading" class="text-lg font-semibold tracking-tight text-ink">Demo accounts</h2>
+                <button type="button" (click)="closeDemoView()"
+                  class="inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs font-medium text-ink-muted transition-colors hover:bg-line-soft hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red/30">
+                  <lucide-icon [img]="arrowLeftIcon" class="h-3.5 w-3.5" aria-hidden="true"></lucide-icon>
+                  <span>Back to sign in</span>
+                </button>
+              </div>
+              <p class="mt-1 text-xs leading-relaxed text-ink-muted">
+                Sample data inside the app &middot; Password: <span class="font-mono font-semibold text-ink">{{ demoPassword }}</span>. Choose a role to sign in.
+              </p>
+              <ul class="mt-3 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                 @for (g of demoGuide; track g.username) {
-                  <li class="rounded-lg border border-line-soft p-2.5">
-                    <div class="flex items-center justify-between gap-2">
-                      <p class="text-sm font-semibold text-ink">{{ g.title }}</p>
-                      <button type="button" class="btn btn-secondary !h-7 !px-2.5 text-xs" (click)="useDemo(g.username)" [attr.aria-label]="'Use demo user ' + g.username">Use {{ g.username }}</button>
+                  <li (click)="previewDemo(g.username)"
+                    [class]="'flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 transition-colors ' + (selectedDemo() === g.username ? 'border-red/40 bg-red/5' : 'border-line-soft hover:border-line')">
+                    <div class="min-w-0">
+                      <p class="truncate text-xs font-semibold text-ink" [title]="g.title">{{ g.title }}</p>
+                      <p class="truncate font-mono text-[11px] text-ink-muted">{{ g.username }}</p>
                     </div>
-                    <p class="mt-1 text-xs text-ink-2"><span class="font-medium">Sees:</span> {{ g.sees }}</p>
-                    <p class="text-xs text-ink-2"><span class="font-medium">Can:</span> {{ g.can }}</p>
-                    <p class="text-xs text-ink-muted"><span class="font-medium">Try first:</span> {{ g.tryFirst }}</p>
+                    <button type="button" class="btn btn-secondary !h-7 shrink-0 !px-2 text-xs" (click)="$event.stopPropagation(); useDemo(g.username)"
+                      [disabled]="busy()"
+                      [attr.aria-label]="'Use demo user ' + g.username" [attr.aria-pressed]="selectedDemo() === g.username">
+                      Use {{ g.username }}
+                    </button>
                   </li>
                 }
               </ul>
+              @if (activeGuide(); as g) {
+                <div class="mt-3 space-y-0.5 rounded-lg border border-line-soft bg-canvas/70 px-3 py-2 text-[11px] leading-snug text-ink-2">
+                  <p class="font-semibold text-ink">{{ g.title }}</p>
+                  <p><span class="font-medium">Sees:</span> {{ g.sees }}</p>
+                  <p><span class="font-medium">Can:</span> {{ g.can }}</p>
+                  <p class="text-ink-muted"><span class="font-medium">Try first:</span> {{ g.tryFirst }}</p>
+                </div>
+              }
             </section>
           }
         </div>
@@ -224,12 +252,32 @@ export class LoginPage {
   protected username = '';
   protected password = '';
   protected readonly show = signal(false);
+  protected readonly demoView = signal(false);
+  protected readonly selectedDemo = signal(this.demoGuide[0]?.username ?? '');
+  protected readonly activeGuide = computed(
+    () => this.demoGuide.find((g) => g.username === this.selectedDemo()) ?? this.demoGuide[0] ?? null
+  );
 
-  /** Demo site only: fill the form with a demo user (the person still presses Sign in). */
+  protected openDemoView(): void {
+    this.error.set('');
+    this.demoView.set(true);
+  }
+
+  protected closeDemoView(): void {
+    this.demoView.set(false);
+  }
+
+  protected previewDemo(user: string): void {
+    this.selectedDemo.set(user);
+  }
+
+  /** Demo site only: sign in immediately as a demo user. */
   protected useDemo(user: string): void {
+    this.selectedDemo.set(user);
     this.username = user;
     this.password = this.demoPassword;
     this.error.set('');
+    this.submit();
   }
   protected readonly busy = signal(false);
   protected readonly error = signal('');
@@ -240,6 +288,7 @@ export class LoginPage {
   protected readonly userIcon = User;
   protected readonly lockIcon = Lock;
   protected readonly arrowIcon = ArrowRight;
+  protected readonly arrowLeftIcon = ArrowLeft;
   protected readonly loaderIcon = LoaderCircle;
 
   private readonly auth = inject(AuthService);
