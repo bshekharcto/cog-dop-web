@@ -1,6 +1,6 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { EMPTY, Observable, Subject, catchError, filter, map, merge, scan, shareReplay, skip, switchMap, tap, timer } from 'rxjs';
+import { EMPTY, Observable, Subject, catchError, filter, map, merge, of, scan, shareReplay, skip, switchMap, tap, timer } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { AvailableList, AvailableQuery, NewShareRequest, ShareActionKind, ShareRequest } from './available.models';
 import { BosonTrackingService, LiveTrackingUpdate } from './boson-tracking.service';
@@ -84,6 +84,19 @@ export class HttpDopFeed extends DopFeed {
     return circle && circle !== 'all' ? params.set('circle', circle) : params;
   }
 
+  /** Populates circle picker from backend sites, with fleet vehicles as fallback if Site:READ is restricted. */
+  syncCircles(): void {
+    this.http
+      .get<Array<{ name?: string | null }>>(`${this.api}/site/`)
+      .pipe(catchError(() => of([])))
+      .subscribe(sites => {
+        const names = [...new Set(sites.map(s => s.name?.trim()).filter((n): n is string => !!n))].sort((a, b) =>
+          a.localeCompare(b)
+        );
+        if (names.length > 0) this.dopScope.circles = names;
+      });
+  }
+
   // ---- 1. Live Fleet (REST snapshot + Boson WebSocket deltas) --------------
 
   private readonly refresh$ = new Subject<void>();
@@ -96,7 +109,15 @@ export class HttpDopFeed extends DopFeed {
     filter(() => !document.hidden),
     switchMap(() =>
       this.http.get<FleetState>(`${this.api}/dop/fleet`, { params: this.withCircle() }).pipe(
-        tap((state) => this.syncServerClock(state.serverTime)),
+        tap(state => {
+          this.syncServerClock(state.serverTime);
+          if (this.dopScope.circles.length === 0) {
+            const fromFleet = [...new Set(state.vehicles.map(v => v.circle?.trim()).filter((c): c is string => !!c))].sort(
+              (a, b) => a.localeCompare(b)
+            );
+            if (fromFleet.length > 0) this.dopScope.circles = fromFleet;
+          }
+        }),
         catchError(() => EMPTY)
       )
     )

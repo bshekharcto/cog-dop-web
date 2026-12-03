@@ -1,4 +1,4 @@
-import { Injectable, effect, inject } from '@angular/core';
+import { Injectable, effect, inject, signal } from '@angular/core';
 import { BehaviorSubject, distinctUntilChanged, map } from 'rxjs';
 import { AuthService } from '../core/auth.service';
 
@@ -17,15 +17,16 @@ const KEY = 'dop.circle';
 @Injectable({ providedIn: 'root' })
 export class DopScopeService {
   private readonly auth = inject(AuthService);
-  private all: string[] = [];
+  private readonly all = signal<string[]>([]);
 
   /** Circles to choose from (the feed fills in every circle; a limited user sees only theirs). */
   get circles(): string[] {
     const allowed = this.auth.assignedCircles();
-    return allowed ? this.all.filter(c => allowed.includes(c)) : this.all;
+    const list = this.all();
+    return allowed ? list.filter(c => allowed.includes(c)) : list;
   }
   set circles(v: string[]) {
-    this.all = v;
+    this.all.set(v);
   }
 
   /** True when the user may look at every circle ("All circles" can be offered). */
@@ -39,6 +40,7 @@ export class DopScopeService {
     // a different user signs in (same browser session): re-publish so every screen re-reads its own limits
     effect(() => {
       this.auth.assignedCircles();
+      if (!this.auth.isAuthenticated()) return;
       this.subject.next(this.subject.value);
     });
   }

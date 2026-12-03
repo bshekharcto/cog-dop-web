@@ -1909,7 +1909,7 @@ private saved: SavedSettings = this.loadSettings();
 private inc: SavedIncidents = this.loadIncidents();
 private tk: SavedTickets = this.loadTickets();
 private scope = inject(DopScopeService);
-  private circlesInit = (this.scope.circles = [...new Set(SEEDS.map(x => x.circle))].sort());
+  readonly demoCircles = [...new Set(SEEDS.map(x => x.circle))].sort();
   private scopeSub: Subscription = this.scope.circle$.pipe(skip(1)).subscribe(() => {
     this.stale(); // the cached fleet belongs to the old circle: rebuild it now, not after up to 3 s
     this.emit();

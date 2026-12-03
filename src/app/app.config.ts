@@ -1,14 +1,15 @@
-import { ApplicationConfig, inject, Injectable, provideZoneChangeDetection } from '@angular/core';
+import { ApplicationConfig, computed, effect, inject, Injectable, provideZoneChangeDetection } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { Title } from '@angular/platform-browser';
 import { provideRouter, RouterStateSnapshot, TitleStrategy, withComponentInputBinding } from '@angular/router';
-import { shareReplay, switchMap, combineLatest, EMPTY } from 'rxjs';
+import { EMPTY, shareReplay, switchMap } from 'rxjs';
 
 import { authInterceptor, envelopeInterceptor } from './core/auth.interceptor';
 import { AuthService } from './core/auth.service';
 import { routes } from './app.routes';
 import { DopFeed } from './data/dop-feed';
+import { DopScopeService } from './data/dop-scope.service';
 import { DemoDopFeed } from './data/demo-data';
 import { HttpDopFeed } from './data/http-dop-feed';
 
@@ -28,6 +29,21 @@ class RoutingDopFeed extends DopFeed {
   private readonly auth = inject(AuthService);
   private readonly demo = inject(DemoDopFeed);
   private readonly http = inject(HttpDopFeed);
+  private readonly scope = inject(DopScopeService);
+
+  constructor() {
+    super();
+    effect(() => {
+      if (!this.auth.isAuthenticated()) {
+        this.scope.circles = [];
+      } else if (this.auth.isDemoSession()) {
+        this.scope.circles = this.demo.demoCircles;
+      } else {
+        this.scope.circles = [];
+        this.http.syncCircles();
+      }
+    });
+  }
 
   private active(): DopFeed {
     return this.auth.isDemoSession() ? this.demo : this.http;
@@ -41,11 +57,12 @@ class RoutingDopFeed extends DopFeed {
     return this.active().pollSeconds;
   }
 
-  override readonly fleet$ = combineLatest([
-    toObservable(this.auth.isAuthenticated),
-    toObservable(this.auth.isDemoSession),
-  ]).pipe(
-    switchMap(([authed, isDemo]) => (!authed ? EMPTY : isDemo ? this.demo.fleet$ : this.http.fleet$)),
+  private readonly mode$ = toObservable(
+    computed(() => (!this.auth.isAuthenticated() ? 'off' : this.auth.isDemoSession() ? 'demo' : 'live'))
+  );
+
+  override readonly fleet$ = this.mode$.pipe(
+    switchMap(mode => (mode === 'off' ? EMPTY : mode === 'demo' ? this.demo.fleet$ : this.http.fleet$)),
     shareReplay({ bufferSize: 1, refCount: true })
   );
 
