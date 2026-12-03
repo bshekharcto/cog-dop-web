@@ -11,6 +11,7 @@ import { DownloadKind, DownloadMenuComponent, ReportBodyComponent, ReportTabsCom
 import { downloadCsv, downloadExcel, downloadPdf } from './report-file';
 import { MisWizardComponent } from './mis-wizard.component';
 import { lastDays, periodText } from './report-util';
+import { errText } from '../../data/dop-format';
 
 type Mode = 'list' | 'build' | 'run';
 type Days = 7 | 14 | 30;
@@ -30,7 +31,7 @@ type Days = 7 | 14 | 30;
         <app-report-tabs />
         <div class="flex flex-wrap items-center gap-3">
           <p class="min-w-0 flex-1 text-sm text-ink-muted">
-            @if (canWrite()) { Make your own report templates without code: pick the data, columns and filters, how to group it and which chart to draw. Templates are kept in this browser. } @else { Run the saved report templates. Changing them needs write access. }
+            @if (canWrite()) { Make your own report templates without code: pick the data, columns and filters, how to group it and which chart to draw. Templates are saved on the server. } @else { Run the saved report templates. Changing them needs write access. }
           </p>
           @if (canWrite()) { <button type="button" class="btn btn-primary" (click)="create()"><lucide-icon [img]="icons.plus" class="h-4 w-4"></lucide-icon> New template</button> }
         </div>
@@ -172,7 +173,7 @@ export class MisBuilderPage {
     this.templates.update(t => ({ ...t, status: 'loading', error: '' }));
     this.feed.misTemplates().subscribe({
       next: data => this.templates.set({ status: 'ready', data, error: '' }),
-      error: (e: unknown) => this.templates.update(t => ({ status: 'error', data: t.data, error: e instanceof Error ? e.message : '' })),
+      error: (e: unknown) => this.templates.update(t => ({ status: 'error', data: t.data, error: errText(e) })),
     });
   }
 
@@ -253,7 +254,7 @@ export class MisBuilderPage {
         this.result.set({ status: 'ready', data, error: '' });
       },
       error: (e: unknown) => {
-        if (id === this.runId) this.result.update(r => ({ status: 'error', data: r.data, error: e instanceof Error ? e.message : '' }));
+        if (id === this.runId) this.result.update(r => ({ status: 'error', data: r.data, error: errText(e) }));
       },
     });
   }

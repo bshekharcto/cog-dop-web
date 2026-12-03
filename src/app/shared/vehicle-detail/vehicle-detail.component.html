@@ -5,7 +5,7 @@
       <h2 class="text-lg font-semibold text-ink">{{ v.regNo }}</h2>
       <ui-badge [tone]="statusTone[v.status]">{{ statusLabel[v.status] }}</ui-badge>
     </div>
-    <p class="mt-0.5 truncate text-sm text-ink-muted">{{ v.routeName }} · {{ v.vehicleType }} · {{ v.ownership === 'hired' ? 'Hired' : 'Departmental' }}</p>
+    <p class="mt-0.5 truncate text-sm text-ink-muted">{{ v.routeName }} · {{ v.vehicleType }}@if (v.ownership) { · {{ v.ownership === 'hired' ? 'Hired' : 'Departmental' }} }</p>
   </div>
   <button type="button" class="rounded-lg p-1.5 text-ink-muted hover:bg-line-soft hover:text-ink" (click)="closed.emit()" aria-label="Close vehicle details">
     <lucide-icon [img]="icons.x" class="h-5 w-5"></lucide-icon>

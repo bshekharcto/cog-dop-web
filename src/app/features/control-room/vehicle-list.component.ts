@@ -51,7 +51,7 @@ export const STATUS_DOT: Record<VehicleStatus, string> = {
             [class]="v.status === 'running' ? 'bg-good-wash text-good' : v.status === 'idle' ? 'bg-warn-wash text-warn' : v.status === 'halted' ? 'bg-info-wash text-info' : 'bg-bad-wash text-bad'">
             {{ label[v.status] }}
           </span>
-          <span class="block mt-0.5 text-[11px] font-semibold text-ink-2">{{ v.status === 'offline' ? (v.lastUpdate | date: 'HH:mm') : (v.speedKmph | number: '1.0-0') + ' km/h' }}</span>
+          <span class="block mt-0.5 text-[11px] font-semibold text-ink-2">{{ v.status === 'offline' ? (v.lastUpdate > 0 ? (v.lastUpdate | date: 'HH:mm') : '—') : (v.speedKmph | number: '1.0-0') + ' km/h' }}</span>
         </div>
       </button>
     </cdk-virtual-scroll-viewport>

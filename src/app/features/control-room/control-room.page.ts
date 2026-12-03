@@ -150,6 +150,7 @@ export class ControlRoomPage {
   protected readonly filtering = computed(() => this.status() !== 'all' || !!this.routeId() || !!this.query() || this.alertsOnly());
 
   constructor() {
+    this.feed.feedError$?.pipe(takeUntilDestroyed()).subscribe(v => this.failed.set(v));
     this.retry$
       .pipe(
         tap(() => this.failed.set(false)),

@@ -877,7 +877,7 @@ function buildZoneMonitor(d: ReportData, now: number): ZoneMonitor {
 
   const withInside: ZoneInfo[] = zones.map(z => ({
     ...z,
-    insideNow: d.vehicles.filter(v => (z.polygon ? inPolygon(v.position, z.polygon) : distM(v.position, z.centre) <= (z.radiusM ?? 0))).length,
+    insideNow: d.vehicles.filter(v => v.position && (z.polygon ? inPolygon(v.position, z.polygon) : distM(v.position, z.centre) <= (z.radiusM ?? 0))).length,
   }));
   const zoneById = new Map(withInside.map(z => [z.id, z]));
   const events: ZoneEvent[] = [];
@@ -947,7 +947,7 @@ function buildZoneMonitor(d: ReportData, now: number): ZoneMonitor {
   return {
     now,
     zones: withInside,
-    vehicles: d.vehicles.map(v => ({ regNo: v.regNo, position: v.position, status: v.status })),
+    vehicles: d.vehicles.flatMap(v => (v.position ? [{ regNo: v.regNo, position: v.position, status: v.status }] : [])),
     events: events.slice(0, 150),
     skipped: skipped.sort((a, b) => b.plannedAt - a.plannedAt).slice(0, 15),
     touchpoints,

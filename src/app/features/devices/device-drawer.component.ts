@@ -50,8 +50,8 @@ import { loadQuery } from './load-query';
               <div><dt class="text-xs text-ink-muted">GPS</dt><dd class="mt-1 text-ink">{{ gps(d) }}</dd></div>
               <div><dt class="text-xs text-ink-muted">Ignition</dt><dd class="mt-1 text-ink">{{ d.ignition === undefined ? none : d.ignition ? 'On' : 'Off' }}</dd></div>
               <div><dt class="text-xs text-ink-muted">Tamper</dt><dd class="mt-1 text-ink">{{ tamper(d) ? 'Alert raised' : 'No alert' }}</dd></div>
-              <div><dt class="text-xs text-ink-muted">Firmware</dt><dd class="mt-1 text-ink">{{ d.firmware ?? none }}@if (d.firmware && d.firmware !== latest) { <span class="text-warn"> (expected {{ latest }})</span> }</dd></div>
-              <div><dt class="text-xs text-ink-muted">Device IMEI</dt><dd class="mt-1 text-ink">{{ d.imei }}</dd></div>
+              <div><dt class="text-xs text-ink-muted">Firmware</dt><dd class="mt-1 text-ink">{{ d.firmware || none }}@if (d.firmware && d.firmware !== latest) { <span class="text-warn"> (expected {{ latest }})</span> }</dd></div>
+              <div><dt class="text-xs text-ink-muted">Device IMEI</dt><dd class="mt-1 text-ink">{{ d.imei || none }}</dd></div>
               <div><dt class="text-xs text-ink-muted">Last packet</dt><dd class="mt-1 text-ink">{{ ago(d.lastPacketAt) }}</dd></div>
             </dl>
             <p class="mt-1 text-xs text-ink-muted">Signal is on a 0 to {{ max }} scale. Battery is the device's own backup battery, in volts.</p>

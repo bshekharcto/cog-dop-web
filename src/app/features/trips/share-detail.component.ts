@@ -5,6 +5,7 @@ import { AuthService } from '../../core/auth.service';
 import { DopFeed } from '../../data/dop-feed';
 import { ShareActionKind, ShareRequest, ShareStatus } from '../../data/available.models';
 import { BadgeComponent, DrawerComponent, Tone, ToastService } from '../../ui';
+import { errText } from '../../data/dop-format';
 
 export const SHARE_TEXT: Record<ShareStatus, string> = { requested: 'Requested', approved: 'Approved', booked: 'Booked', rejected: 'Rejected' };
 export const SHARE_TONE: Record<ShareStatus, Tone> = { requested: 'warn', approved: 'info', booked: 'good', rejected: 'bad' };
@@ -161,7 +162,7 @@ export class ShareDetailComponent {
       },
       error: (e: unknown) => {
         this.busy.set(false);
-        this.toast.error(`The change was not saved. Nothing was changed; try again.${e instanceof Error && e.message ? ' ' + e.message : ''}`);
+        this.toast.error(`The change was not saved. Nothing was changed; try again.${errText(e) ? ' ' + errText(e) : ''}`);
       },
     });
   }

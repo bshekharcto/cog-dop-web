@@ -1,6 +1,6 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { EMPTY, Observable, Subject, catchError, filter, map, merge, of, scan, shareReplay, skip, switchMap, tap, timer } from 'rxjs';
+import { BehaviorSubject, EMPTY, Observable, Subject, catchError, filter, map, merge, of, scan, shareReplay, skip, switchMap, tap, timer } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { AvailableList, AvailableQuery, NewShareRequest, ShareActionKind, ShareRequest } from './available.models';
 import { BosonTrackingService, LiveTrackingUpdate } from './boson-tracking.service';
@@ -17,6 +17,7 @@ import {
   ContactList,
   ContactQuery,
   DeviceList,
+  DopDevice,
   DeviceQuery,
   DopContact,
   DopIncident,
@@ -100,6 +101,8 @@ export class HttpDopFeed extends DopFeed {
   // ---- 1. Live Fleet (REST snapshot + Boson WebSocket deltas) --------------
 
   private readonly refresh$ = new Subject<void>();
+  private readonly pollFailed = new BehaviorSubject(false);
+  override readonly feedError$ = this.pollFailed.asObservable();
 
   private readonly poll$ = merge(
     timer(0, this.pollSeconds * 1000),
@@ -110,6 +113,7 @@ export class HttpDopFeed extends DopFeed {
     switchMap(() =>
       this.http.get<FleetState>(`${this.api}/dop/fleet`, { params: this.withCircle() }).pipe(
         tap(state => {
+          this.pollFailed.next(false);
           this.syncServerClock(state.serverTime);
           if (this.dopScope.circles.length === 0) {
             const fromFleet = [...new Set(state.vehicles.map(v => v.circle?.trim()).filter((c): c is string => !!c))].sort(
@@ -118,7 +122,10 @@ export class HttpDopFeed extends DopFeed {
             if (fromFleet.length > 0) this.dopScope.circles = fromFleet;
           }
         }),
-        catchError(() => EMPTY)
+        catchError(() => {
+          this.pollFailed.next(true);
+          return EMPTY;
+        })
       )
     )
   );
@@ -261,7 +268,7 @@ export class HttpDopFeed extends DopFeed {
     if (q.q) params = params.set('q', q.q);
 
     return this.http.get<DeviceList>(`${this.api}/dop/health`, { params }).pipe(
-      map(list => ({ ...list, rows: list.rows.map(unreported) }))
+      map(list => ({ ...list, rows: list.rows.map(deviceRow) }))
     );
   }
 
@@ -465,7 +472,8 @@ export class HttpDopFeed extends DopFeed {
   }
 
   override deleteMisTemplate(id: string): Observable<void> {
-    return this.http.delete<void>(`${this.api}/dop/mis/templates/${id}`);
+    // The server answers 200 with the plain text "Deleted": parse it as text, not JSON.
+    return this.http.delete(`${this.api}/dop/mis/templates/${id}`, { responseType: 'text' }).pipe(map(() => undefined));
   }
 
   override runMisTemplate(t: MisTemplate | string, q: ReportQuery): Observable<ReportResult> {
@@ -636,4 +644,14 @@ function applyLiveUpdate(current: FleetState, u: LiveTrackingUpdate): FleetState
     counts,
     receivedAt: now,
   };
+}
+
+const TELEMETRY = ['gpsFix', 'satellites', 'powerConnected', 'mainVoltage', 'internalBatteryV', 'gsmSignal', 'firmware', 'ignition'];
+
+/** A device that never sent a packet has no readings: the server's zeros/blanks are placeholders, so drop them (screens show "Not reported"). */
+function deviceRow(row: DopDevice): DopDevice {
+  const r = unreported(row) as unknown as Record<string, unknown>;
+  const never = !(row.lastPacketAt > 0);
+  for (const k of TELEMETRY) if ((never || r[k] === '') && k in r) delete r[k];
+  return r as unknown as DopDevice;
 }

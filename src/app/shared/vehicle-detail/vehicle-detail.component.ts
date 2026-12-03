@@ -13,6 +13,7 @@ import { Loadable, loadable } from '../../data/dop-load';
 import { ALERT_LABEL, DopAlert, DopTrip, DopVehicle, OFFLINE_REASON_CATEGORIES, OfflineReason, STATUS_LABEL, VehicleStatus } from '../../data/dop.models';
 import { BadgeComponent, Tone, ToastService } from '../../ui';
 import { StopTimelineComponent } from '../stop-timeline/stop-timeline.component';
+import { errText } from '../../data/dop-format';
 
 interface Fact {
   label: string;
@@ -101,6 +102,20 @@ export class VehicleDetailComponent {
   protected readonly facts = computed<Fact[]>(() => {
     const v = this.vehicle();
     const weak = v.gsmSignal < WEAK_SIGNAL;
+    // lastUpdate 0 = the device never sent a packet: its zeros are placeholders, not readings
+    if (!(v.lastUpdate > 0)) {
+      const NR = 'Not reported';
+      return [
+        { label: 'Ignition', text: NR, tone: '' },
+        { label: 'Vehicle power', text: NR, tone: '' },
+        { label: 'Vehicle voltage', text: NR, tone: '' },
+        { label: 'Internal battery', text: NR, tone: '' },
+        { label: 'GPS', text: 'No GPS fix', tone: 'bad' },
+        { label: 'GSM signal', text: NR, tone: '' },
+        { label: 'Firmware', text: v.firmware || NR, tone: '' },
+        { label: 'IMEI', text: v.deviceImei || NR, tone: '' },
+      ];
+    }
     return [
       { label: 'Ignition', text: v.ignition ? 'On' : 'Off', tone: '' },
       { label: 'Vehicle power', text: v.powerConnected ? 'Connected' : 'Cut', tone: v.powerConnected ? '' : 'bad' },
@@ -159,7 +174,7 @@ export class VehicleDetailComponent {
         },
         error: (e: unknown) => {
           this.reasonBusy.set(false);
-          this.toast.error(`Offline reason was not saved. ${e instanceof Error && e.message ? e.message : 'Try again.'}`);
+          this.toast.error(`Offline reason was not saved. ${errText(e) ? errText(e) : 'Try again.'}`);
         },
       });
   }

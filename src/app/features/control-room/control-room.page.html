@@ -35,7 +35,7 @@
         [class]="ac.critical > 0 ? 'border-bad bg-bad-wash text-bad animate-pulse' : ac.open > 0 ? 'border-warn bg-warn-wash text-warn' : 'border-line bg-surface text-ink-2 hover:border-ink-muted'"
         [attr.aria-label]="'Open alerts ' + ac.open + ', critical ' + ac.critical">
         <lucide-icon [img]="icons.bell" class="h-3.5 w-3.5"></lucide-icon>
-        @if (ac.open === 0) { Nominal } @else { {{ ac.critical }} Crit · {{ ac.open }} Alerts }
+        @if (failed()) { Feed offline } @else if (ac.open === 0) { Nominal } @else { {{ ac.critical }} Crit · {{ ac.open }} Alerts }
       </a>
 
       <!-- Fullscreen Toggle Button in Command Bar -->
@@ -175,7 +175,7 @@
         <span class="inline-flex items-center gap-1.5 px-2 text-[11px] font-bold"
           [class]="stale() || failed() ? 'text-warn' : 'text-good'">
           <span class="h-2 w-2 rounded-full bg-current animate-pulse" aria-hidden="true"></span>
-          {{ stale() ? 'Latency ' + ageText() : 'Live · ' + ageText() }}
+          {{ failed() ? 'Offline' : stale() ? 'Latency ' + ageText() : 'Live · ' + ageText() }}
         </span>
       </div>
 

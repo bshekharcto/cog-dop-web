@@ -3,7 +3,7 @@ import { toObservable } from '@angular/core/rxjs-interop';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { Title } from '@angular/platform-browser';
 import { provideRouter, RouterStateSnapshot, TitleStrategy, withComponentInputBinding } from '@angular/router';
-import { EMPTY, shareReplay, switchMap } from 'rxjs';
+import { EMPTY, of, shareReplay, switchMap } from 'rxjs';
 
 import { authInterceptor, envelopeInterceptor } from './core/auth.interceptor';
 import { AuthService } from './core/auth.service';
@@ -66,6 +66,7 @@ class RoutingDopFeed extends DopFeed {
     shareReplay({ bufferSize: 1, refCount: true })
   );
 
+  override readonly feedError$ = this.mode$.pipe(switchMap(mode => (mode === 'live' ? this.http.feedError$ : of(false))));
   override refreshFleet = () => this.active().refreshFleet?.();
   override now = () => this.active().now();
   override routes = () => this.active().routes();

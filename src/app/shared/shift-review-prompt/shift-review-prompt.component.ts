@@ -8,6 +8,7 @@ import { AuthService } from '../../core/auth.service';
 import { DopFeed } from '../../data/dop-feed';
 import { ShiftReviewService } from '../../data/shift-review.service';
 import { ToastService } from '../../ui';
+import { errText } from '../../data/dop-format';
 
 @Component({
   selector: 'app-shift-review-prompt',
@@ -116,7 +117,7 @@ export class ShiftReviewPromptComponent {
       },
       error: (e: unknown) => {
         this.busy.set(false);
-        this.toast.error(`Review not saved. ${e instanceof Error && e.message ? e.message : 'Try again.'}`);
+        this.toast.error(`Review not saved. ${errText(e) ? errText(e) : 'Try again.'}`);
       },
     });
   }

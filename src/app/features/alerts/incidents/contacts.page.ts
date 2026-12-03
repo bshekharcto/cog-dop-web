@@ -12,6 +12,7 @@ import { TextDialogComponent } from '../../devices/text-dialog.component';
 import { fmtTime } from './shared/incident-ui';
 import { LoadStateComponent } from './shared/load-state.component';
 import { SegmentedComponent, SegItem } from './shared/segmented.component';
+import { errText } from '../../../data/dop-format';
 
 const PAGE_SIZE = 25;
 const ROLE_LABEL: Record<ContactRole, string> = { driver: 'Driver', contractor: 'Contractor', mms: 'MMS in-charge', circle: 'Circle officer', vendor: 'Vendor desk' };
@@ -477,7 +478,7 @@ export class IncidentContactsPage {
       },
       error: (e: unknown) => {
         this.saving.set(false);
-        this.formError.set(e instanceof Error ? e.message : 'Failed to save contact');
+        this.formError.set(errText(e) || 'Failed to save contact');
       },
     });
   }
@@ -499,7 +500,7 @@ export class IncidentContactsPage {
       error: (e: unknown) => {
         this.removeBusy.set(false);
         this.removing.set(null);
-        this.toast.error(e instanceof Error ? e.message : 'Could not delete contact');
+        this.toast.error(errText(e) || 'Could not delete contact');
       },
     });
   }
@@ -575,7 +576,7 @@ export class IncidentContactsPage {
         },
         error: (e: unknown) => {
           this.saving.set(false);
-          this.formError.set(e instanceof Error ? e.message : 'Failed to save breakdown dispatch');
+          this.formError.set(errText(e) || 'Failed to save breakdown dispatch');
         },
       });
       return;
@@ -601,7 +602,7 @@ export class IncidentContactsPage {
       },
       error: (e: unknown) => {
         this.saving.set(false);
-        this.formError.set(e instanceof Error ? e.message : 'Failed to update dispatch');
+        this.formError.set(errText(e) || 'Failed to update dispatch');
       },
     });
   }

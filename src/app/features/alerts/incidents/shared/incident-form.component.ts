@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { DopFeed } from '../../../../data/dop-feed';
 import { DopIncident, INCIDENT_LABEL, IncidentType } from '../../../../data/dop.models';
 import { Opt, SelectComponent, ToastService } from '../../../../ui';
+import { errText } from '../../../../data/dop-format';
 
 /** The "Log incident" form (inside a drawer). */
 @Component({
@@ -65,7 +66,7 @@ export class IncidentFormComponent {
       },
       error: (e: unknown) => {
         this.busy.set(false);
-        this.error.set(`The incident was not logged. ${e instanceof Error && e.message ? e.message : 'Try again.'}`);
+        this.error.set(`The incident was not logged. ${errText(e) ? errText(e) : 'Try again.'}`);
       },
     });
   }

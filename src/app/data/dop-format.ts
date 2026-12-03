@@ -47,6 +47,7 @@ export function relativeText(epoch: number, now: number): string {
 }
 
 export function agoText(epoch: number, now: number): string {
+  if (!(epoch > 0)) return 'Never reported'; // 0 = the device has never sent a packet
   const sec = Math.max(0, Math.round((now - epoch) / 1000));
   if (sec < 60) return `${sec} s ago`;
   const min = Math.floor(sec / 60);
@@ -58,4 +59,20 @@ export function countdownText(deadline: number, now: number): string {
   const s = Math.abs(sec);
   const text = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
   return sec >= 0 ? `${text} left` : `${text} overdue`;
+}
+
+/** A readable reason for a failed call. HttpErrorResponse is not an Error, so `e instanceof Error` alone hides the server's reason. */
+export function errText(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  const r = e as { status?: number; error?: { message?: unknown } | string } | null;
+  if (!r || typeof r !== 'object') return '';
+  const m = typeof r.error === 'object' && r.error ? r.error.message : typeof r.error === 'string' ? r.error : '';
+  if (r.status === 403) return 'You do not have permission to do this.';
+  if (typeof m === 'string' && m.trim() && r.status && r.status < 500) {
+    const t = m.trim().toLowerCase();
+    return t.charAt(0).toUpperCase() + t.slice(1) + '.';
+  }
+  if (r.status === 0) return 'The server could not be reached.';
+  if (r.status && r.status >= 500) return `The server had an internal error (HTTP ${r.status}).`;
+  return '';
 }

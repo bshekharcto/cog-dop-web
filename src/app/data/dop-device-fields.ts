@@ -21,10 +21,10 @@ export interface PacketField {
 export function lastPacketFields(v: DopVehicle): PacketField[] {
   const f = (n: number, d = 1): string => n.toFixed(d);
   return [
-    { field: 'IMEI_NUMBER', value: v.deviceImei, meaning: 'Which device' },
+    { field: 'IMEI_NUMBER', value: v.deviceImei || 'Not reported', meaning: 'Which device' },
     {
       field: 'time',
-      value: new Date(v.lastUpdate).toISOString().replace('T', ' ').slice(0, 19) + ' UTC',
+      value: v.lastUpdate > 0 ? new Date(v.lastUpdate).toISOString().replace('T', ' ').slice(0, 19) + ' UTC' : 'Never reported',
       meaning: 'GPS time of the packet',
     },
     {
@@ -36,19 +36,19 @@ export function lastPacketFields(v: DopVehicle): PacketField[] {
     },
     {
       field: 'Latitude / Longitude',
-      value: `${v.position.lat.toFixed(5)}, ${v.position.lng.toFixed(5)}`,
+      value: v.position ? `${v.position.lat.toFixed(5)}, ${v.position.lng.toFixed(5)}` : 'No GPS fix',
       meaning: 'Position',
     },
     { field: 'Speed', value: `${f(v.speedKmph)} km/h`, meaning: 'Speed' },
     { field: 'Head_Degree', value: `${Math.round(v.heading)} deg`, meaning: 'Direction of travel' },
-    { field: 'Altitude', value: `${v.altitudeM} m`, meaning: 'Height above sea level' },
+    { field: 'Altitude', value: v.altitudeM == null ? 'Not reported' : `${v.altitudeM} m`, meaning: 'Height above sea level' },
     {
       field: 'GPS_Fix',
       value: v.gpsFix ? '1' : '0',
       meaning: v.gpsFix ? 'GPS position is valid' : 'No GPS fix',
     },
     { field: 'Number_Of_Satellites', value: String(v.satellites), meaning: 'Satellites in view' },
-    { field: 'HDOP', value: f(v.hdop), meaning: 'GPS accuracy, lower is better' },
+    { field: 'HDOP', value: v.hdop == null ? 'Not reported' : f(v.hdop), meaning: 'GPS accuracy, lower is better' },
     {
       field: 'Vehicle_Status',
       value: v.ignition ? 'A' : 'N',
@@ -70,8 +70,8 @@ export function lastPacketFields(v: DopVehicle): PacketField[] {
       value: `${v.gsmSignal} of ${MAX_SIGNAL}`,
       meaning: 'Mobile network signal',
     },
-    { field: 'Network_Operator_Name', value: v.operator, meaning: 'Mobile operator' },
-    { field: 'Software_Version', value: v.firmware, meaning: 'Firmware' },
+    { field: 'Network_Operator_Name', value: v.operator || 'Not reported', meaning: 'Mobile operator' },
+    { field: 'Software_Version', value: v.firmware || 'Not reported', meaning: 'Firmware' },
     {
       field: 'Emergency_Status / Tamper_Alert',
       value: '0 / C',

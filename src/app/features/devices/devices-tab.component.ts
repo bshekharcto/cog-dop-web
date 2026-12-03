@@ -15,6 +15,7 @@ import { HealthMeterComponent } from './health-meter.component';
 import { LevelBadgeComponent } from './level-badge.component';
 import { TextDialogComponent } from './text-dialog.component';
 import { loadQuery } from './load-query';
+import { errText } from '../../data/dop-format';
 
 const SIZE = 25;
 
@@ -144,7 +145,7 @@ export class DevicesTabComponent {
       },
       error: (e: unknown) => {
         this.busy.set(false);
-        this.toast.error(`Could not raise the ticket. ${e instanceof Error ? e.message : ''} Nothing was changed; try again.`.replace('  ', ' '));
+        this.toast.error(`Could not raise the ticket. ${errText(e)} Nothing was changed; try again.`.replace('  ', ' '));
       },
     });
   }

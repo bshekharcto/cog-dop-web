@@ -93,7 +93,7 @@ export function deviceIssues(v: DopVehicle, now: number): DeviceIssue[] {
       detail: `Network signal ${v.gsmSignal} of ${MAX_SIGNAL} (limit ${WEAK_SIGNAL}, to be confirmed)`,
     });
   }
-  if (v.firmware !== LATEST_FIRMWARE) {
+  if (v.firmware && v.firmware !== LATEST_FIRMWARE) { // no firmware reported = no device data yet, not an old version
     out.push({
       type: 'FIRMWARE',
       label: 'Old firmware',

@@ -22,6 +22,7 @@ import { ReportResult, zoneNames } from '../../data/report-defs';
 import { CardComponent, Opt, SelectComponent, ToastService } from '../../ui';
 import { ReportBodyComponent } from './report-parts';
 import { lastDays } from './report-util';
+import { errText } from '../../data/dop-format';
 
 const STEPS = ['Name', 'Data', 'Columns', 'Filters', 'Group and chart', 'Preview and save'];
 type Days = 7 | 14 | 30;
@@ -348,7 +349,7 @@ export class MisWizardComponent implements OnInit {
       },
       error: (e: unknown) => {
         this.saving.set(false);
-        this.toast.error(e instanceof Error && e.message ? e.message : 'The template was not saved. Try again.');
+        this.toast.error(errText(e) ? errText(e) : 'The template was not saved. Try again.');
       },
     });
   }

@@ -11,6 +11,7 @@ import { InstallRequest, InstallStatus } from '../../data/dop.models';
 import { INSTALL_STAGES, INSTALL_STATUS } from './device-meta';
 import { TextDialogComponent } from './text-dialog.component';
 import { loadQuery } from './load-query';
+import { errText } from '../../data/dop-format';
 
 type DialogKind = 'new' | 'schedule' | 'installed' | 'verified' | 'note';
 interface DialogInfo { title: string; hint: string; action: string; required: boolean; done: string }
@@ -138,7 +139,7 @@ export class InstallsTabComponent {
       },
       error: (e: unknown) => {
         this.busy.set(false);
-        this.toast.error(`Could not save. ${e instanceof Error ? e.message : ''} Nothing was changed; try again.`);
+        this.toast.error(`Could not save. ${errText(e)} Nothing was changed; try again.`);
       },
     });
   }

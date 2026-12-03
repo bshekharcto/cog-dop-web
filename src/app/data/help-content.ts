@@ -217,7 +217,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       'Type the e-mail addresses it is meant for, separated by commas, and click Add schedule.',
       'Use Make now (PDF) on a saved schedule to see what it would send.',
     ],
-    text: ['For now the schedules are kept in this browser and nothing is e-mailed. E-mail sending starts when the notification service is connected.'],
+    text: ['Schedules are saved on the server and run at the set time (IST). E-mail delivery works only once the notification service is connected.'],
   },
   {
     id: 'alert-rules',

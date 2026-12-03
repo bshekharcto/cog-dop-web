@@ -27,6 +27,9 @@ export class DopScopeService {
   }
   set circles(v: string[]) {
     this.all.set(v);
+    // a circle saved in this browser by another user or a demo session may not exist for this one: fall back to all
+    const saved = this.subject.value;
+    if (v.length > 0 && saved !== 'all' && !v.includes(saved)) this.subject.next('all');
   }
 
   /** True when the user may look at every circle ("All circles" can be offered). */

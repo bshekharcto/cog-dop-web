@@ -14,6 +14,7 @@ import { BadgeComponent, CardComponent, EmptyStateComponent, ToastService } from
 import { fmtTime, injectNow, LOG_LABEL, LOG_TONE } from './shared/incident-ui';
 import { LoadStateComponent } from './shared/load-state.component';
 import { SegmentedComponent, SegItem } from './shared/segmented.component';
+import { errText } from '../../../data/dop-format';
 
 type Period = 'shift' | 'today' | '7d';
 type EntryKind = 'note' | 'issue' | 'call';
@@ -366,7 +367,7 @@ export class IncidentShiftLogPage {
       },
       error: (e: unknown) => {
         this.busy.set(false);
-        this.toast.error(`The review was not saved. ${e instanceof Error && e.message ? e.message : 'Try again.'}`);
+        this.toast.error(`The review was not saved. ${errText(e) ? errText(e) : 'Try again.'}`);
       },
     });
   }
@@ -389,7 +390,7 @@ export class IncidentShiftLogPage {
       },
       error: (e: unknown) => {
         this.reasonBusyId.set(null);
-        this.toast.error(`Offline reason was not saved. ${e instanceof Error && e.message ? e.message : 'Try again.'}`);
+        this.toast.error(`Offline reason was not saved. ${errText(e) ? errText(e) : 'Try again.'}`);
       },
     });
   }
@@ -408,7 +409,7 @@ export class IncidentShiftLogPage {
       },
       error: (e: unknown) => {
         this.busy.set(false);
-        this.toast.error(`The entry was not saved. ${e instanceof Error && e.message ? e.message : 'Nothing was changed; try again.'}`);
+        this.toast.error(`The entry was not saved. ${errText(e) ? errText(e) : 'Nothing was changed; try again.'}`);
       },
     });
   }
@@ -441,7 +442,7 @@ export class IncidentShiftLogPage {
       error: (e: unknown) => {
         this.busy.set(false);
         this.confirmHandover.set(false);
-        this.toast.error(`The hand-over was not saved. ${e instanceof Error && e.message ? e.message : 'Try again.'}`);
+        this.toast.error(`The hand-over was not saved. ${errText(e) ? errText(e) : 'Try again.'}`);
       },
     });
   }

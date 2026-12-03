@@ -199,6 +199,7 @@ export class FleetMapComponent {
 
     this.zone.runOutsideAngular(() => {
       for (const v of list) {
+        if (!v.position) continue; // no GPS fix yet: listed elsewhere, never plotted
         activeIds.add(v.id);
         const alert = levels.get(v.id);
         const isSelected = v.id === selectedId;

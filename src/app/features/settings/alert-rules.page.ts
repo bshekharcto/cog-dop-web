@@ -7,6 +7,7 @@ import { DELIVERY_LEVELS, DeliveryChannels, DeliveryLevel, DeliveryRules, Recipi
 import { CardComponent, EmptyStateComponent, ToastService } from '../../ui';
 import { NumFieldComponent } from './num-field.component';
 import { UnsavedBarComponent } from './unsaved-bar.component';
+import { errText } from '../../data/dop-format';
 
 interface FieldDef { key: keyof DopSettings; label: string; help: string; step?: number }
 interface GroupDef { title: string; blurb: string; fields: FieldDef[] }
@@ -263,7 +264,7 @@ export class AlertRulesPage {
       },
       error: (e: unknown) => {
         this.saving.set(false);
-        this.toast.error(`Changes not saved. ${e instanceof Error && e.message ? e.message + ' ' : ''}Check the values and try again.`);
+        this.toast.error(`Changes not saved. ${errText(e) ? errText(e) + ' ' : ''}Check the values and try again.`);
       },
     });
   }

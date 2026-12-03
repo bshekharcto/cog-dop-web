@@ -6,6 +6,7 @@ import { incidentTimers, levelName, policyFor, solveWindowText } from '../../../
 import { DopIncident, INCIDENT_LABEL, IncidentActionKind } from '../../../../data/dop.models';
 import { BadgeComponent, TONE_SOLID, ToastService } from '../../../../ui';
 import { ACTION_LABEL, fmtTime, leftText, levelTone, nextLevelText, solveBarTone, sourceText, spanText, statusOf } from './incident-ui';
+import { errText } from '../../../../data/dop-format';
 
 type Mode = 'call' | 'note' | 'escalate' | 'vendor' | 'resolve';
 type ActKind = Exclude<IncidentActionKind, 'opened'>;
@@ -223,7 +224,7 @@ export class IncidentDetailComponent {
       },
       error: (e: unknown) => {
         this.busy.set(false);
-        this.error.set(`${i.code} was not updated. ${e instanceof Error && e.message ? e.message : 'Nothing was changed; try again.'}`);
+        this.error.set(`${i.code} was not updated. ${errText(e) ? errText(e) : 'Nothing was changed; try again.'}`);
       },
     });
   }

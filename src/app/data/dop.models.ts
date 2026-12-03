@@ -168,7 +168,8 @@ export interface DopVehicle {
   routeId: string;
   routeName: string;
   circle: string;
-  position: LatLng;
+  /** null when the device never sent a real GPS fix (no device yet): do not plot it. */
+  position: LatLng | null;
   /** Degrees clockwise from north. */
   heading: number;
   speedKmph: number;
@@ -201,13 +202,13 @@ export interface DopVehicle {
   /** Ignition on (device field Vehicle_Status = A). */
   ignition: boolean;
   /** Metres above sea level (Altitude). */
-  altitudeM: number;
+  altitudeM: number | null;
   /** Mobile operator the device is on (Network_Operator_Name). */
   operator: string;
   /** Horizontal dilution of precision, lower is better (HDOP). */
-  hdop: number;
+  hdop: number | null;
   /** Rated payload, kg (India Post vehicle master). */
-  capacityKg: number;
+  capacityKg: number | null;
   /** Bag weight on the current trip from India Post IT 2.0, kg; null when not received. */
   loadKg: number | null;
   /** Documented reason when offline > 15 min for the current offline episode (TR-54). */

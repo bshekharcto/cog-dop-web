@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, mo
 import { DopFeed } from '../../data/dop-feed';
 import { AvailableVehicle, NewShareRequest, ShareRequest } from '../../data/available.models';
 import { DrawerComponent, ToastService } from '../../ui';
+import { errText } from '../../data/dop-format';
 
 type Field = 'customer' | 'contactPerson' | 'phone' | 'loadKg' | 'pickup' | 'drop' | 'needBy';
 const FIELDS: Field[] = ['customer', 'contactPerson', 'phone', 'loadKg', 'pickup', 'drop', 'needBy'];
@@ -141,7 +142,7 @@ export class RequestFormComponent {
       },
       error: (e: unknown) => {
         this.busy.set(false);
-        this.toast.error(`The request was not sent. Nothing was changed; try again.${e instanceof Error && e.message ? ' ' + e.message : ''}`);
+        this.toast.error(`The request was not sent. Nothing was changed; try again.${errText(e) ? ' ' + errText(e) : ''}`);
       },
     });
   }

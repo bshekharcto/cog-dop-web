@@ -128,12 +128,14 @@ export class ReportScheduleService {
       this.remove(id);
       return of(undefined);
     }
-    return this.http.delete<void>(`${this.api}/dop/reports/schedules/${id}`).pipe(
-      tap(() => this.remove(id))
+    return this.http.delete(`${this.api}/dop/reports/schedules/${id}`, { responseType: 'text' }).pipe(
+      tap(() => this.remove(id)),
+      map(() => undefined)
     );
   }
 
   list(): ReportSchedule[] {
+    if (!this.auth.isDemoSession()) return []; // live schedules come from the server only: browser storage is shared with demo sessions and other users
     try {
       const raw = localStorage.getItem(KEY);
       const v = raw ? (JSON.parse(raw) as ReportSchedule[]) : [];
@@ -159,6 +161,7 @@ export class ReportScheduleService {
   }
 
   private write(v: ReportSchedule[]): void {
+    if (!this.auth.isDemoSession()) return;
     try {
       localStorage.setItem(KEY, JSON.stringify(v));
     } catch {
