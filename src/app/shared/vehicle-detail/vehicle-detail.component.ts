@@ -31,6 +31,11 @@ export const STATUS_TONE: Record<VehicleStatus, Tone> = { running: 'good', idle:
  * the current trip with its stops, what the tracking device reports, and its last raw packet.
  * The trip is fetched only for the open vehicle, and again when it sends a new packet.
  */
+/** A numeric reading, or null when it was not reported (null/undefined/NaN, and 0 when 0 is impossible). */
+function reading(n: number | null | undefined, zeroMeansMissing = false): number | null {
+  return typeof n === 'number' && Number.isFinite(n) && !(zeroMeansMissing && n === 0) ? n : null;
+}
+
 @Component({
   selector: 'app-vehicle-detail',
   standalone: true,
@@ -101,7 +106,6 @@ export class VehicleDetailComponent {
 
   protected readonly facts = computed<Fact[]>(() => {
     const v = this.vehicle();
-    const weak = v.gsmSignal < WEAK_SIGNAL;
     // lastUpdate 0 = the device never sent a packet: its zeros are placeholders, not readings
     if (!(v.lastUpdate > 0)) {
       const NR = 'Not reported';
@@ -116,13 +120,21 @@ export class VehicleDetailComponent {
         { label: 'IMEI', text: v.deviceImei || NR, tone: '' },
       ];
     }
+    // null/undefined = the device did not report it; 0 internal battery or 0 GSM cannot come from a device that just sent a packet
+    const NR = 'Not reported';
+    const main = reading(v.mainBatteryV);
+    const internal = reading(v.internalBatteryV, true);
+    const gsm = reading(v.gsmSignal, true);
+    const sats = reading(v.satellites);
+    const fix = v.gpsFix as boolean | null | undefined;
+    const weak = gsm !== null && gsm < WEAK_SIGNAL;
     return [
       { label: 'Ignition', text: v.ignition ? 'On' : 'Off', tone: '' },
       { label: 'Vehicle power', text: v.powerConnected ? 'Connected' : 'Cut', tone: v.powerConnected ? '' : 'bad' },
-      { label: 'Vehicle voltage', text: `${v.mainBatteryV.toFixed(1)} V`, tone: '' },
-      { label: 'Internal battery', text: `${v.internalBatteryV.toFixed(2)} V`, tone: '' },
-      { label: 'GPS', text: `${v.gpsFix ? 'Fix' : 'No fix'}, ${v.satellites} satellites`, tone: v.gpsFix ? '' : 'bad' },
-      { label: 'GSM signal', text: `${v.gsmSignal} of ${MAX_SIGNAL}${weak ? ' (weak)' : ''}`, tone: weak ? 'warn' : '' },
+      { label: 'Vehicle voltage', text: main === null ? NR : `${main.toFixed(1)} V`, tone: '' },
+      { label: 'Internal battery', text: internal === null ? NR : `${internal.toFixed(2)} V`, tone: '' },
+      { label: 'GPS', text: fix == null ? NR : `${fix ? 'Fix' : 'No fix'}${sats === null ? '' : `, ${sats} satellites`}`, tone: fix === false ? 'bad' : '' },
+      { label: 'GSM signal', text: gsm === null ? NR : `${gsm} of ${MAX_SIGNAL}${weak ? ' (weak)' : ''}`, tone: weak ? 'warn' : '' },
       { label: 'Firmware', text: v.firmware || 'Not reported', tone: '' },
       { label: 'IMEI', text: v.deviceImei || 'Not reported', tone: '' },
     ];

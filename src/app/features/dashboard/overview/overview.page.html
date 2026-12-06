@@ -25,7 +25,7 @@
   <div role="alert" class="flex flex-wrap items-center gap-3 rounded-xl border border-bad/30 bg-bad-wash px-5 py-3.5">
     <div class="min-w-0 flex-1">
       <p class="font-semibold text-bad">The dashboard could not be loaded</p>
-      <p class="text-sm text-ink-2">{{ state().error || 'The server did not answer.' }} @if (kpis()) { The figures below are from the last load. }Check the connection and try again.</p>
+      <p class="text-sm text-ink-2">{{ state().error || 'The server did not answer.' }} @if (kpis()) { The figures below are from the last load. }@if (!state().error.startsWith('You do not have permission')) { Check the connection and try again. }</p>
     </div>
     <button type="button" class="btn btn-secondary" (click)="reload()"><lucide-icon [img]="icons.refresh" class="h-4 w-4" aria-hidden="true" />Try again</button>
   </div>

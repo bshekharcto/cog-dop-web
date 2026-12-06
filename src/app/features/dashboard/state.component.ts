@@ -17,7 +17,7 @@ import { EmptyStateComponent } from '../../ui';
       <div role="alert" class="m-4 flex flex-wrap items-center gap-3 rounded-lg border border-bad/30 bg-bad-wash px-4 py-3">
         <div class="min-w-0 flex-1">
           <p class="font-semibold text-bad">{{ errorTitle() }}</p>
-          <p class="text-sm text-ink-2">{{ error() || 'The server did not answer.' }} Check the connection and try again.</p>
+          <p class="text-sm text-ink-2">{{ error() || 'The server did not answer.' }} @if (!error().startsWith('You do not have permission')) { Check the connection and try again. }</p>
         </div>
         <button type="button" class="btn btn-secondary" (click)="retry.emit()"><lucide-icon [img]="refresh" class="h-4 w-4" aria-hidden="true" />Try again</button>
       </div>

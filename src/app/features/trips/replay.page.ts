@@ -56,7 +56,7 @@ type Load = Loadable<DopTrack | null>;
 
       @if (state().status === 'error') {
         <div class="rounded-xl border border-line bg-surface shadow-card">
-          <ui-empty title="The trip could not be loaded" text="The replay could not reach the data source. Check the connection and try again." [icon]="icons.alert">
+          <ui-empty title="The trip could not be loaded" [text]="state().error.startsWith('You do not have permission') ? state().error : 'The replay could not reach the data source. Check the connection and try again.'" [icon]="icons.alert">
             <button type="button" class="btn btn-primary" (click)="reload()">Try again</button>
           </ui-empty>
         </div>

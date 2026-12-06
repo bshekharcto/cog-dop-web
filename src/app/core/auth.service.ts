@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { catchError, forkJoin, map, Observable, of, switchMap, tap } from 'rxjs';
+import { catchError, forkJoin, map, Observable, of, shareReplay, switchMap, tap } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { DEMO_ACCOUNTS, DEMO_ENABLED, DEMO_PASSWORD, makeDemoToken } from './demo-accounts';
 
@@ -31,10 +31,13 @@ interface Claims {
 interface ModuleDto {
   moduleId: number;
   moduleName: string;
+  modulePath?: string | null;
+  moduleType?: string | null;
 }
 
 interface SubModuleDto {
-  subModuleParamName?: string;
+  subModuleParamName?: string | null;
+  subModulePath?: string | null;
   permissionLevel?: PermissionLevel | null;
   childSubModules?: SubModuleDto[] | null;
 }
@@ -42,6 +45,16 @@ interface SubModuleDto {
 interface LoginResponse {
   token: string;
 }
+
+const PERM_ALIASES: Record<string, string[]> = {
+  map: ['map', 'dop-live-map', 'control room'],
+  fleet: ['fleet', 'dop-trips', 'hub & trips', 'dop-dashboard', 'dashboard', 'dop-reports', 'reports'],
+  alert: ['alert', 'alerts', 'dop-incidents', 'alerts & incidents'],
+  asset: ['asset', 'dop-devices', 'device health'],
+  role: ['role', 'roles', 'role management', 'users & roles', 'dop-alert-rules', 'alert rules'],
+  shift: ['shift', 'shift log', 'dop-incidents', 'alerts & incidents'],
+  user: ['user', 'users', 'user management', 'contacts'],
+};
 
 const normalizeRole = (r: string): string => r.trim().toUpperCase().replace(/[\s-]+/g, '_');
 
@@ -83,7 +96,7 @@ export class LoginError extends Error {
 
 /**
  * Sign-in against cog-core-api (POST /auth/login) with the same JWT the Beta app uses.
- * Loads dynamic RoleSubModuleMapping permissions from GET /api/auth/modules in live mode,
+ * Loads dynamic RoleSubModuleMapping permissions from GET /api/auth/modules and /api/auth/modules/{id} in live mode,
  * and falls back to JWT Roles claims when in demo mock mode.
  */
 @Injectable({ providedIn: 'root' })
@@ -94,6 +107,7 @@ export class AuthService {
 
   private readonly tokenSig = signal<string | null>(load());
   private readonly modulePerms = signal<Map<string, PermissionLevel> | null>(null);
+  private permsLoad$: Observable<boolean> | null = null;
 
   /** The valid token, or null when there is none or it has expired. */
   readonly token = computed(() => {
@@ -120,18 +134,24 @@ export class AuthService {
     return Array.isArray(c) && c.length > 0 ? c : null;
   });
   readonly isAdmin = computed(() => ADMIN_ROLES.some(r => this.roleSet().has(r)));
+  private readonly isSuperuser = computed(() => !this.isDemoSession() && this.roleSet().has('SUPERUSER'));
   readonly isAuditor = computed(() => this.roleSet().has('AUDITOR'));
   readonly isViewer = computed(() => !this.isAdmin() && VIEWER_ROLES.some(r => this.roleSet().has(r)));
 
   readonly canViewSettings = computed(() => {
+    if (this.isSuperuser()) return true;
     const perms = this.modulePerms();
-    return perms ? this.hasPermission('Role', 'WRITE') : this.isAdmin();
+    return perms
+      ? this.hasAnyPerm(['role', 'roles', 'role management', 'users & roles', 'dop-alert-rules', 'alert rules'], 'WRITE')
+      : this.isAdmin();
   });
   readonly canViewAudit = computed(() => {
+    if (this.isSuperuser()) return true;
     const perms = this.modulePerms();
-    return perms ? this.hasPermission('Role', 'READ') : (this.isAdmin() || this.isAuditor());
+    return perms ? this.hasAnyPerm(['dop-audit-log', 'audit log', 'role'], 'READ') : (this.isAdmin() || this.isAuditor());
   });
   readonly canWriteOps = computed(() => {
+    if (this.isSuperuser()) return true;
     const perms = this.modulePerms();
     if (perms) {
       return this.hasPermission('Alert', 'WRITE') || this.hasPermission('Fleet', 'WRITE') || this.hasPermission('Shift', 'WRITE');
@@ -152,72 +172,129 @@ export class AuthService {
     }
   }
 
-  hasPermission(subModule: string, required: PermissionLevel = 'READ'): boolean {
-    if (this.isAdmin()) return true;
+  private hasAnyPerm(keys: string[], required: PermissionLevel): boolean {
+    // Admin roles (e.g. prod ROOT) keep full access: their role is not mapped to the DOP_* sub-modules, so the matrix cannot lock them out.
+    if (this.isSuperuser() || this.isAdmin()) return true;
     const perms = this.modulePerms();
-    if (!perms) {
-      if (subModule.toLowerCase() === 'role') return required === 'READ' ? this.canViewAudit() : this.isAdmin();
-      return required === 'READ' ? true : !this.isViewer();
+    if (perms !== null) {
+      return keys.some(k => {
+        const level = perms.get(k);
+        return Boolean(level && PERM_RANK[level] >= PERM_RANK[required]);
+      });
     }
-    const level = perms.get(subModule.trim().toLowerCase());
-    return level ? PERM_RANK[level] >= PERM_RANK[required] : false;
+    if (this.isAdmin()) return true;
+    if (keys.includes('role')) return required === 'READ' ? this.canViewAudit() : this.isAdmin();
+    return required === 'READ' ? true : !this.isViewer();
+  }
+
+  hasPermission(subModule: string, required: PermissionLevel = 'READ'): boolean {
+    const key = subModule.trim().toLowerCase();
+    return this.hasAnyPerm(PERM_ALIASES[key] ?? [key], required);
   }
 
   canAccessPath(path: string): boolean {
-    if (path === 'dashboard' || path.startsWith('dashboard/')) return this.hasPermission('Fleet', 'READ');
-    if (path === 'control-room' || path.startsWith('control-room/')) return this.hasPermission('Map', 'READ');
-    if (path === 'trips' || path.startsWith('trips/')) return this.hasPermission('Fleet', 'READ');
-    if (path === 'alerts' || path.startsWith('alerts/')) return this.hasPermission('Alert', 'READ');
-    if (path === 'devices' || path.startsWith('devices/')) return this.hasPermission('Asset', 'READ');
-    if (path === 'reports' || path.startsWith('reports/')) return this.hasPermission('Fleet', 'READ');
+    if (path === 'dashboard' || path.startsWith('dashboard/')) {
+      return this.hasAnyPerm(['dop-dashboard', 'dashboard', 'fleet'], 'READ');
+    }
+    if (path === 'control-room' || path.startsWith('control-room/')) {
+      return this.hasAnyPerm(['dop-live-map', 'control room', 'map'], 'READ');
+    }
+    if (path === 'trips' || path.startsWith('trips/')) {
+      return this.hasAnyPerm(['dop-trips', 'hub & trips', 'fleet'], 'READ');
+    }
+    if (path === 'alerts' || path.startsWith('alerts/')) {
+      return this.hasAnyPerm(['dop-incidents', 'alerts & incidents', 'alert', 'alerts'], 'READ');
+    }
+    if (path === 'devices' || path.startsWith('devices/')) {
+      return this.hasAnyPerm(['dop-devices', 'device health', 'asset'], 'READ');
+    }
+    if (path === 'reports' || path.startsWith('reports/')) {
+      return this.hasAnyPerm(['reports', 'report', 'dop-report-archive', 'dop-report-schedules', 'dop-mis-builder', 'fleet'], 'READ');
+    }
     if (path === 'settings/audit-log') return this.canViewAudit();
+    if (path === 'settings/privacy') return this.hasAnyPerm(['dop-privacy', 'privacy & consent', 'role'], 'WRITE');
+    if (path === 'settings/alert-rules') return this.hasAnyPerm(['dop-alert-rules', 'alert rules', 'role'], 'WRITE');
     if (path === 'settings' || path.startsWith('settings/')) return this.canViewSettings();
     return true;
   }
 
-  loadModulePermissions(): void {
-    if (!this.isAuthenticated() || this.isDemoSession()) return;
-    this.http.get<Record<string, ModuleDto[]>>(`${environment.apiUrl}/auth/modules`).pipe(
-      switchMap(res => {
-        const ids = [...new Set(
-          Object.values(res ?? {})
-            .flat()
-            .filter(m => m && typeof m.moduleId === 'number')
-            .map(m => m.moduleId)
-        )];
-        if (ids.length === 0) return of([] as Record<string, SubModuleDto[]>[]);
-        return forkJoin(
-          ids.map(id =>
-            this.http.get<Record<string, SubModuleDto[]>>(`${environment.apiUrl}/auth/modules/${id}/sub-modules`)
-              .pipe(catchError(() => of({} as Record<string, SubModuleDto[]>)))
-          )
-        );
-      }),
-      catchError(() => of(null))
-    ).subscribe(subMaps => {
-      if (!subMaps) return;
-      const permMap = new Map<string, PermissionLevel>();
-      const record = (name: string | undefined, level: PermissionLevel | null | undefined) => {
-        if (!name || !level || !(level in PERM_RANK)) return;
-        const key = name.trim().toLowerCase();
-        const prev = permMap.get(key);
-        if (!prev || PERM_RANK[level] > PERM_RANK[prev]) permMap.set(key, level);
-      };
-      const walk = (items: SubModuleDto[]) => {
-        for (const s of items) {
-          record(s.subModuleParamName, s.permissionLevel);
-          if (s.childSubModules?.length) walk(s.childSubModules);
-        }
-      };
-      for (const m of subMaps) walk(Object.values(m ?? {}).flat());
-      if (permMap.size > 0) this.modulePerms.set(permMap);
-    });
+  ensurePermissionsLoaded(): Observable<boolean> {
+    if (!this.isAuthenticated() || this.isDemoSession() || this.isSuperuser() || this.modulePerms() !== null) {
+      return of(true);
+    }
+    if (!this.permsLoad$) {
+      this.permsLoad$ = this.http.get<Record<string, ModuleDto[]>>(`${environment.apiUrl}/auth/modules`).pipe(
+        switchMap(res => {
+          if (!res || typeof res !== 'object' || Array.isArray(res)) return of(null);
+          const uniqueModules = new Map<number, ModuleDto>();
+          for (const m of Object.values(res).flat()) {
+            if (m && typeof m.moduleId === 'number' && !uniqueModules.has(m.moduleId)) {
+              uniqueModules.set(m.moduleId, m);
+            }
+          }
+          const modules = [...uniqueModules.values()];
+          if (modules.length === 0) {
+            this.modulePerms.set(new Map());
+            return of(null);
+          }
+          return forkJoin(
+            modules.map(m =>
+              this.http.get<Record<string, SubModuleDto[]>>(`${environment.apiUrl}/auth/modules/${m.moduleId}`).pipe(
+                catchError(() => of({} as Record<string, SubModuleDto[]>)),
+                map(subMap => ({ module: m, subMap }))
+              )
+            )
+          );
+        }),
+        tap(loaded => {
+          if (!loaded) return;
+          const permMap = new Map<string, PermissionLevel>();
+          const record = (name: string | null | undefined, level: PermissionLevel) => {
+            const k = name?.trim().toLowerCase();
+            if (!k) return;
+            const prev = permMap.get(k);
+            if (!prev || PERM_RANK[level] > PERM_RANK[prev]) permMap.set(k, level);
+          };
+          for (const { module, subMap } of loaded) {
+            let modLevel: PermissionLevel | null = null;
+            const walk = (items: SubModuleDto[]) => {
+              for (const s of items) {
+                const lvl: PermissionLevel =
+                  s.permissionLevel && s.permissionLevel in PERM_RANK ? s.permissionLevel : 'READ';
+                if (!modLevel || PERM_RANK[lvl] > PERM_RANK[modLevel]) modLevel = lvl;
+                record(s.subModuleParamName, lvl);
+                record(s.subModulePath, lvl);
+                if (s.childSubModules?.length) walk(s.childSubModules);
+              }
+            };
+            walk(Object.values(subMap ?? {}).flat());
+            const effectiveModLevel = modLevel ?? 'READ';
+            record(module.modulePath, effectiveModLevel);
+            record(module.moduleName, effectiveModLevel);
+          }
+          this.modulePerms.set(permMap);
+        }),
+        catchError(() => of(null)),
+        map(() => true),
+        shareReplay(1)
+      );
+    }
+    return this.permsLoad$;
+  }
+
+  loadModulePermissions(force = false): void {
+    if (force && this.isAuthenticated() && !this.isDemoSession() && !this.isSuperuser()) {
+      this.permsLoad$ = null;
+      this.modulePerms.set(null);
+    }
+    this.ensurePermissionsLoaded().subscribe();
   }
 
   login(username: string, password: string): Observable<AuthUser> {
     const demoKey = username.trim().toLowerCase();
     const demoAccount = DEMO_ACCOUNTS[demoKey];
     if (DEMO_ENABLED && demoAccount && password === DEMO_PASSWORD) {
+      this.permsLoad$ = null;
       this.modulePerms.set(new Map(Object.entries(demoAccount.perms)));
       this.setToken(makeDemoToken(demoKey, demoAccount));
       return of(this.user()!);
@@ -225,6 +302,8 @@ export class AuthService {
     return this.http.post<LoginResponse>(`${environment.apiUrl}/auth/login`, { username, password }).pipe(
       tap(r => {
         if (!r?.token || !decode(r.token)) throw new LoginError('The server sent an unexpected answer.', 'server');
+        this.permsLoad$ = null;
+        this.modulePerms.set(null);
         this.setToken(r.token);
         this.loadModulePermissions();
         this.http.post(`${environment.apiUrl}/auth/login-time`, null).pipe(catchError(() => of(null))).subscribe();
@@ -246,6 +325,7 @@ export class AuthService {
     if (this.isAuthenticated() && !this.isDemoSession()) {
       this.http.post(`${environment.apiUrl}/auth/logout-time`, null).pipe(catchError(() => of(null))).subscribe();
     }
+    this.permsLoad$ = null;
     this.modulePerms.set(null);
     this.setToken(null);
     void this.router.navigate(['/login'], returnUrl ? { queryParams: { returnUrl } } : undefined);

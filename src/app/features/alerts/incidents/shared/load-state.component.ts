@@ -12,7 +12,7 @@ import { LucideAngularModule, TriangleAlert } from 'lucide-angular';
       <div class="flex flex-col items-center gap-2 px-6 py-10 text-center" role="alert">
         <lucide-icon [img]="warn" class="h-6 w-6 text-bad" aria-hidden="true"></lucide-icon>
         <p class="font-medium text-ink">{{ title() }}</p>
-        <p class="max-w-md text-sm text-ink-muted">{{ error() || 'The service did not answer.' }} Check the connection, then try again.</p>
+        <p class="max-w-md text-sm text-ink-muted">{{ error() || 'The service did not answer.' }} @if (!error().startsWith('You do not have permission')) { Check the connection, then try again. }</p>
         <button type="button" class="btn btn-secondary" (click)="retry.emit()">Try again</button>
       </div>
     } @else if (status() === 'loading' && !hasData()) {

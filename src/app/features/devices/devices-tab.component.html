@@ -34,7 +34,7 @@
 
   <ui-card [flush]="true" title="Devices" [subtitle]="list() ? list()!.total + ' match' : ''">
     @if (state().status === 'error' && !list()) {
-      <ui-empty title="Could not load the devices" text="The device list did not load. Check the connection and try again." [icon]="icons.offline">
+      <ui-empty title="Could not load the devices" [text]="state().error.startsWith('You do not have permission') ? state().error : 'The device list did not load. Check the connection and try again.'" [icon]="icons.offline">
         <button type="button" class="btn btn-primary" (click)="retry()">Try again</button>
       </ui-empty>
     } @else if (state().status === 'loading' && !list()) {

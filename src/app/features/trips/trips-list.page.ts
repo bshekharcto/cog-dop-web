@@ -86,7 +86,7 @@ function timeCell(plan: number | null, at: number | null, actual: boolean, verb:
         <div class="px-4"><ui-tabs [items]="tabs()" [active]="tab()" (activeChange)="setTab($event)" /></div>
 
         @if (state().status === 'error') {
-          <ui-empty title="The trips could not be loaded" text="The list could not reach the data source. Check the connection and try again." [icon]="icons.alert">
+          <ui-empty title="The trips could not be loaded" [text]="state().error.startsWith('You do not have permission') ? state().error : 'The list could not reach the data source. Check the connection and try again.'" [icon]="icons.alert">
             <button type="button" class="btn btn-primary" (click)="reload()">Try again</button>
           </ui-empty>
         } @else if (!list()) {

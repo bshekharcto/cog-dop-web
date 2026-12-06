@@ -62,7 +62,7 @@ const kg = (n: number): string => `${n.toLocaleString('en-IN')} kg`;
           </div>
         </div>
         @if (vState().status === 'error') {
-          <ui-empty title="The vehicles could not be loaded" text="The list could not reach the data source. Check the connection and try again." [icon]="icons.alert">
+          <ui-empty title="The vehicles could not be loaded" [text]="vState().error.startsWith('You do not have permission') ? vState().error : 'The list could not reach the data source. Check the connection and try again.'" [icon]="icons.alert">
             <button type="button" class="btn btn-primary" (click)="reloadVehicles()">Try again</button>
           </ui-empty>
         } @else if (!vList()) {
@@ -79,7 +79,7 @@ const kg = (n: number): string => `${n.toLocaleString('en-IN')} kg`;
 
       <ui-card title="Share requests" subtitle="Select a request to approve, book, reject or add a note" [flush]="true">
         @if (rState().status === 'error') {
-          <ui-empty title="The requests could not be loaded" text="The list could not reach the data source. Check the connection and try again." [icon]="icons.alert">
+          <ui-empty title="The requests could not be loaded" [text]="rState().error.startsWith('You do not have permission') ? rState().error : 'The list could not reach the data source. Check the connection and try again.'" [icon]="icons.alert">
             <button type="button" class="btn btn-primary" (click)="reloadRequests()">Try again</button>
           </ui-empty>
         } @else if (!requests()) {

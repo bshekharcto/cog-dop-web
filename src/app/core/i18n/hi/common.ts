@@ -4,6 +4,7 @@ import { HiDict } from './types';
 export const HI_COMMON: HiDict = {
   // menu and header
   'Dashboard': 'डैशबोर्ड',
+  'You do not have permission to view this section.': 'आपको यह अनुभाग देखने की अनुमति नहीं है।',
   'Control Room': 'नियंत्रण कक्ष',
   'Hub & Trips': 'हब और यात्राएँ',
   'Alerts & Incidents': 'अलर्ट और घटनाएँ',

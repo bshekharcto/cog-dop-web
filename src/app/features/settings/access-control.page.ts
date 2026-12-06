@@ -378,9 +378,10 @@ const MODULE_DESCRIPTIONS: Record<string, string> = {
           </div>
         </div>
 
+        @if (userProblem()) { <p class="text-xs font-medium text-bad" role="alert">{{ userProblem() }}</p> }
         <div class="flex justify-end gap-2 pt-2">
           <button type="button" class="btn btn-secondary" (click)="userDrawerOpen.set(false)">Cancel</button>
-          <button type="submit" class="btn btn-primary" [disabled]="savingUser() || uRoleIds().size === 0 || (!editingUser() && (!uName().trim() || !uEmail().trim() || !uPass().trim()))">
+          <button type="submit" class="btn btn-primary" [disabled]="savingUser() || !!userProblem() || uRoleIds().size === 0 || (!editingUser() && (!uName().trim() || !uEmail().trim() || !uPass().trim()))">
             {{ savingUser() ? 'Saving...' : (editingUser() ? 'Save access' : 'Create user') }}
           </button>
         </div>
@@ -448,6 +449,14 @@ export class AccessControlPage {
   protected readonly uEmail = signal('');
   protected readonly uMobile = signal('');
   protected readonly uPass = signal('');
+  /** Why a new user cannot be created yet (empty when the entered details are acceptable). */
+  protected readonly userProblem = computed(() => {
+    if (this.editingUser()) return '';
+    if (this.uEmail().trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(this.uEmail().trim())) return 'Enter a valid e-mail address.';
+    if (this.uMobile().trim() && !/^\+?[0-9 ]{10,15}$/.test(this.uMobile().trim())) return 'Enter a valid mobile number (10 to 15 digits).';
+    if (this.uPass() && this.uPass().length < 8) return 'The password needs at least 8 characters.';
+    return '';
+  });
   protected readonly uRoleIds = signal<ReadonlySet<number>>(new Set());
   protected readonly uSiteIds = signal<ReadonlySet<number>>(new Set());
   protected readonly savingUser = signal(false);
@@ -612,7 +621,7 @@ export class AccessControlPage {
     try {
       await firstValueFrom(this.svc.saveRoleSubModules(rid, this.draftPerms()));
       await this.loadRolePerms(rid);
-      this.auth.loadModulePermissions();
+      this.auth.loadModulePermissions(true);
       this.toast.success('Module permissions saved.');
     } catch {
       this.toast.error('Could not save permissions.');

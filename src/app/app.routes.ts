@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { authGuard, guestGuard, moduleGuard } from './core/auth.guard';
+import { authGuard, guestGuard, pathGuard } from './core/auth.guard';
 
 /** One lazy route file per feature: features/<name>/<name>.routes.ts (each exports ROUTES). */
 const feature = (name: string, load: () => Promise<{ ROUTES: Routes }>) => ({
@@ -26,11 +26,11 @@ export const routes: Routes = [
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
       feature('dashboard', () => import('./features/dashboard/dashboard.routes')),
-      { ...feature('control-room', () => import('./features/control-room/control-room.routes')), canActivate: [moduleGuard('Map')] },
-      { ...feature('trips', () => import('./features/trips/trips.routes')), canActivate: [moduleGuard('Fleet')] },
-      { ...feature('alerts', () => import('./features/alerts/alerts.routes')), canActivate: [moduleGuard('Alert')] },
-      { ...feature('devices', () => import('./features/devices/devices.routes')), canActivate: [moduleGuard('Asset')] },
-      { ...feature('reports', () => import('./features/reports/reports.routes')), canActivate: [moduleGuard('Fleet')] },
+      { ...feature('control-room', () => import('./features/control-room/control-room.routes')), canActivate: [pathGuard('control-room')] },
+      { ...feature('trips', () => import('./features/trips/trips.routes')), canActivate: [pathGuard('trips')] },
+      { ...feature('alerts', () => import('./features/alerts/alerts.routes')), canActivate: [pathGuard('alerts')] },
+      { ...feature('devices', () => import('./features/devices/devices.routes')), canActivate: [pathGuard('devices')] },
+      { ...feature('reports', () => import('./features/reports/reports.routes')), canActivate: [pathGuard('reports')] },
       feature('settings', () => import('./features/settings/settings.routes')),
       feature('help', () => import('./features/help/help.routes')),
     ],

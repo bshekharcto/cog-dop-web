@@ -87,7 +87,7 @@ const START: Load = { status: 'loading', data: null, error: '' };
         <div class="rounded-xl border border-line bg-surface shadow-card">
           <ui-empty
             title="The hub board could not be loaded"
-            text="The board could not reach the data source. Check the connection and try again."
+            [text]="state().error.startsWith('You do not have permission') ? state().error : 'The board could not reach the data source. Check the connection and try again.'"
             [icon]="icons.alert"
           >
             <button type="button" class="btn btn-primary" (click)="refresh()">

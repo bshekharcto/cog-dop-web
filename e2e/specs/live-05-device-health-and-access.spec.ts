@@ -44,7 +44,6 @@ test.describe('Device Health on the real API', () => {
 
 test.describe('OPEN findings (documented expected-failures)', () => {
   test('BUG-34: a user with NO permissions should not be shown the operational screens', async ({ page }) => {
-    test.fail(!process.env['AUDIT_RAW'], 'BUG-34 open: the frontend loads permissions from a route the backend does not have, so everyone sees every screen. Needs the CLR-01 decision.');
     await liveLogin(page, 'zz_noaccess', { ignore: [/^403 /] });
     const nav = (await page.locator('aside nav a').allInnerTexts()).map(s => s.trim());
     expect(nav).not.toContain('Device Health');

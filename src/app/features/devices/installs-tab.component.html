@@ -17,7 +17,7 @@
 
   <ui-card [flush]="true" title="Installation requests" [subtitle]="all().length + ' in total'">
     @if (state().status === 'error' && !state().data) {
-      <ui-empty title="Could not load the installation requests" text="The list did not load. Check the connection and try again.">
+      <ui-empty title="Could not load the installation requests" [text]="state().error.startsWith('You do not have permission') ? state().error : 'The list did not load. Check the connection and try again.'">
         <button type="button" class="btn btn-primary" (click)="retry()">Try again</button>
       </ui-empty>
     } @else if (state().status === 'loading' && !state().data) {
