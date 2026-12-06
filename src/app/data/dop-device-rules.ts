@@ -34,7 +34,7 @@ export const LATEST_FIRMWARE = 'V3.1.1';
 const MIN = 60_000;
 const HOUR = 3_600_000;
 
-export type HealthLevel = 'ok' | 'warning' | 'critical';
+export type HealthLevel = 'ok' | 'warning' | 'critical' | 'unassigned';
 
 export interface DeviceIssue {
   type: TicketType;

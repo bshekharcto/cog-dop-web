@@ -55,6 +55,7 @@ export class DevicesTabComponent {
     { id: 'critical', label: 'Critical' },
     { id: 'warning', label: 'Warning' },
     { id: 'ok', label: 'Healthy' },
+    { id: 'unassigned', label: 'Not installed' },
     { id: 'no-ticket', label: 'Needs ticket' },
   ];
 
@@ -81,7 +82,14 @@ export class DevicesTabComponent {
 
   // Offline is a status of the fleet feed, not a health level, so it comes from the fleet counts.
   private readonly fleet = toSignal(this.feed.fleet$.pipe(catchError(() => of(null))), { initialValue: null });
-  protected readonly offline = computed(() => this.fleet()?.counts.offline ?? null);
+  protected readonly offline = computed(() => {
+    const f = this.fleet();
+    return f ? f.vehicles.filter(v => v.status === 'offline' && !!v.deviceImei).length : null;
+  });
+
+  protected hasDevice(d: DopDevice): boolean {
+    return !!d.imei && d.imei.trim() !== '' && d.imei.trim() !== '—';
+  }
 
   // ---- drawer ----
   protected readonly selected = signal<DopDevice | null>(null);

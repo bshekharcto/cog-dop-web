@@ -651,7 +651,7 @@ export interface DeviceIssue {
   level: 'warning' | 'critical';
   detail: string;
 }
-export type HealthLevel = 'ok' | 'warning' | 'critical';
+export type HealthLevel = 'ok' | 'warning' | 'critical' | 'unassigned';
 
 /**
  * One row of Device Health. Only fields the ATL-440 really sends. Any of them can be missing

@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, LucideIconData, TriangleAlert } from 'lucide-angular';
+import { CircleAlert, CircleCheck, CircleMinus, LucideIconData, TriangleAlert } from 'lucide-angular';
 import { Tone } from '../../ui';
 import { HealthLevel, InstallStatus, TicketStatus } from '../../data/dop.models';
 import { CRITICAL_BATTERY_V, LOW_BATTERY_V, MAX_SIGNAL, WEAK_SIGNAL } from '../../data/dop-device-rules';
@@ -16,6 +16,7 @@ export const LEVEL: Record<HealthLevel, LevelMeta> = {
   ok: { label: 'Healthy', tone: 'good', icon: CircleCheck },
   warning: { label: 'Warning', tone: 'warn', icon: TriangleAlert },
   critical: { label: 'Critical', tone: 'bad', icon: CircleAlert },
+  unassigned: { label: 'Not installed', tone: 'neutral', icon: CircleMinus },
 };
 
 export const TICKET_STATUS: Record<TicketStatus, { label: string; tone: Tone }> = {

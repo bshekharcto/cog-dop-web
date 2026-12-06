@@ -268,7 +268,29 @@ export class HttpDopFeed extends DopFeed {
     if (q.q) params = params.set('q', q.q);
 
     return this.http.get<DeviceList>(`${this.api}/dop/health`, { params }).pipe(
-      map(list => ({ ...list, rows: list.rows.map(deviceRow) }))
+      map(list => {
+        let adjustedCritical = 0;
+        let adjustedNoTicket = 0;
+        const rows = list.rows.map(raw => {
+          const row = deviceRow(raw);
+          const hasImei = !!row.imei && row.imei.trim() !== '' && row.imei.trim() !== '—';
+          if (!hasImei) {
+            if (raw.level === 'critical') adjustedCritical++;
+            if (raw.canRaiseTicket) adjustedNoTicket++;
+            return { ...row, level: 'unassigned' as const, issues: [], canRaiseTicket: false };
+          }
+          return row;
+        });
+        return {
+          ...list,
+          rows,
+          counts: {
+            ...list.counts,
+            critical: Math.max(0, list.counts.critical - adjustedCritical),
+            noTicket: Math.max(0, list.counts.noTicket - adjustedNoTicket),
+          },
+        };
+      })
     );
   }
 

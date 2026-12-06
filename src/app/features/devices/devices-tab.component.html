@@ -59,6 +59,7 @@
             <thead>
               <tr class="border-b border-line text-left text-xs uppercase tracking-wide text-ink-muted">
                 <th scope="col" class="px-4 py-2.5 font-medium">Vehicle</th>
+                <th scope="col" class="px-3 py-2.5 font-medium">Device</th>
                 <th scope="col" class="px-3 py-2.5 font-medium">Health and reasons</th>
                 <th scope="col" class="px-3 py-2.5 font-medium">Internal battery</th>
                 <th scope="col" class="px-3 py-2.5 font-medium">Vehicle power</th>
@@ -76,9 +77,19 @@
                     <p class="text-xs text-ink-muted">{{ d.routeName }}</p>
                     <p class="text-xs text-ink-muted">{{ d.circle }}</p>
                   </td>
+                  <td class="px-3 py-3 text-xs">
+                    @if (hasDevice(d)) {
+                      <span class="inline-flex items-center rounded-full bg-good-wash px-2 py-0.5 font-semibold text-good">Installed</span>
+                      <p class="mt-0.5 font-mono text-[11px] text-ink-muted">{{ d.imei }}</p>
+                    } @else {
+                      <span class="inline-flex items-center rounded-full border border-line bg-canvas px-2 py-0.5 font-medium text-ink-muted">Not installed</span>
+                    }
+                  </td>
                   <td class="px-3 py-3">
                     <dop-level [level]="d.level" />
-                    @if (d.issues.length) {
+                    @if (d.level === 'unassigned') {
+                      <p class="mt-1 text-xs text-ink-muted">No GPS device installed yet</p>
+                    } @else if (d.issues.length) {
                       <ul class="mt-1.5 space-y-0.5 text-xs text-ink-2">
                         @for (i of d.issues; track i.type) {
                           <li><span class="font-medium" [class]="i.level === 'critical' ? 'text-bad' : 'text-warn'">{{ i.label }}</span>&ngsp;<span class="text-ink-muted">{{ i.detail }}</span></li>
@@ -106,6 +117,8 @@
                   <td class="sticky-end px-4 py-3 text-right">
                     @if (d.ticketCode) {
                       <button type="button" class="text-sm font-medium text-red hover:underline" (click)="showTicket.emit(d.ticketCode); $event.stopPropagation()">{{ d.ticketCode }}</button>
+                    } @else if (d.level === 'unassigned') {
+                      <span class="text-xs text-ink-muted">—</span>
                     } @else if (canWrite() && d.canRaiseTicket) {
                       <button type="button" class="btn btn-secondary !h-8 !px-3 !text-xs" (click)="startRaise(d); $event.stopPropagation()">Raise ticket</button>
                     } @else {
