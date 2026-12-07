@@ -242,14 +242,15 @@ export class FleetMapComponent {
         const isSelected = v.id === selectedId;
         const { lat, lng } = v.position;
         const color = STATUS_COLOR[v.status] || '#17744a';
-        const rotate = v.status === 'running' ? v.heading : 0;
+        const known = this.markers.get(v.id);
+        const rotate = v.status === 'running' || !known ? v.heading : known.heading; // stopped trucks keep their last heading
         const sig = `${v.regNo}|${v.status}|${rotate}|${alert ?? ''}|${isSelected}|${isFocused}${isFocused ? `|${v.speedKmph}` : ''}|${truckSizeForZoom(this.map.getZoom() ?? 5)}`;
-        const zIndex = isSelected ? 50 : alert ? 30 : 20;
+        const zIndex = isSelected ? 1000 : alert ? 30 : 20;
 
         const entry = this.markers.get(v.id);
         if (!entry) {
           const newPos = { lat, lng };
-          const marker = new google.maps.Marker({ map: this.map, position: newPos, icon: this.vehicleIcon(v, color, alert, isSelected, isFocused), label: this.vehicleLabel(v, isSelected), zIndex, title: `${v.regNo} (${v.status.toUpperCase()})` });
+          const marker = new google.maps.Marker({ map: this.map, position: newPos, icon: this.vehicleIcon(v, color, alert, isSelected, isFocused, rotate), label: this.vehicleLabel(v, isSelected), zIndex, title: `${v.regNo} (${v.status.toUpperCase()})` });
           marker.addListener('click', () => this.zone.run(() => this.vehicleSelect.emit(v.id)));
           this.markers.set(v.id, { marker, position: newPos, rendered: { lat, lng, sig }, heading: rotate, bucket: -1 });
           continue;
@@ -269,8 +270,8 @@ export class FleetMapComponent {
         } else {
           if (moved) { this.stopGlide(entry); entry.movedAt = undefined; entry.marker.setPosition(entry.position); }
           if (from.sig !== sig || moved) {
-            entry.marker.setOptions({ icon: this.vehicleIcon(v, color, alert, isSelected, isFocused), label: this.vehicleLabel(v, isSelected), zIndex });
-            entry.heading = rotate;
+            entry.marker.setOptions({ icon: this.vehicleIcon(v, color, alert, isSelected, isFocused, entry.raf !== undefined ? entry.heading : rotate), label: this.vehicleLabel(v, isSelected), zIndex });
+            if (entry.raf === undefined) entry.heading = rotate;
           }
         }
       }
@@ -329,10 +330,10 @@ export class FleetMapComponent {
   }
 
   private vehicleLabel(v: DopVehicle, isSelected: boolean): object | null {
-    return isSelected ? { text: v.regNo, color: '#1C1F26', fontSize: '11px', fontWeight: '700' } : null;
+    return isSelected ? { text: v.regNo, className: 'fleet-map-label', color: '#111827', fontSize: '11px', fontWeight: '700' } : null;
   }
 
-  private vehicleIcon(v: DopVehicle, color: string, alert: AlertLevel | undefined, isSelected: boolean, isFocused: boolean, heading = v.status === 'running' ? v.heading : 0): object {
+  private vehicleIcon(v: DopVehicle, color: string, alert: AlertLevel | undefined, isSelected: boolean, isFocused: boolean, heading: number): object {
     return truckIcon(
       { heading, status: color, alert: alert === 'critical' ? '#c4162a' : alert === 'warning' ? '#a35200' : undefined, selected: isSelected },
       truckSizeForZoom(this.map.getZoom() ?? 5) * (isFocused ? 1.25 : 1)

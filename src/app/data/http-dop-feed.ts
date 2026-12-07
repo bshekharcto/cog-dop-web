@@ -604,7 +604,13 @@ function mergeSnapshot(current: FleetState | null, snap: FleetState): FleetState
   let mergedAny = false;
   const vehicles = snap.vehicles.map((v) => {
     const prev = prevById.get(v.id);
-    if (!prev || prev.lastUpdate <= v.lastUpdate) return v;
+    if (!prev) return v;
+    if (prev.lastUpdate <= v.lastUpdate) {
+      // The REST snapshot has no heading (always 0): keep the live one so a poll never turns the truck north.
+      if (v.heading || !prev.heading) return v;
+      mergedAny = true;
+      return { ...v, heading: prev.heading };
+    }
     mergedAny = true;
     return {
       ...v,

@@ -12,15 +12,17 @@ export interface TruckOpts {
 
 /** Top-down India Post box truck, nose pointing up. The status dot and rings stay upright when the truck rotates. */
 export function truckSvg(o: TruckOpts = {}): string {
-  const ring = o.alert ?? (o.selected ? '#1C1F26' : '');
+  const ring = o.alert ?? '';
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="40" height="40">` +
     `<defs>` +
     `<linearGradient id="r" x1="0" x2="1"><stop offset="0" stop-color="#A51B1B"/><stop offset=".5" stop-color="#D93030"/><stop offset="1" stop-color="#A51B1B"/></linearGradient>` +
     `<linearGradient id="c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#C81E1E"/><stop offset="1" stop-color="#991B1B"/></linearGradient>` +
+    `<radialGradient id="g"><stop offset=".45" stop-color="#2563EB" stop-opacity=".32"/><stop offset="1" stop-color="#2563EB" stop-opacity="0"/></radialGradient>` +
     `<filter id="b" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.3"/></filter>` +
     `</defs>` +
-    (ring ? `<circle cx="20" cy="20" r="19" fill="${o.selected ? 'rgba(255,255,255,.5)' : 'none'}" stroke="${ring}" stroke-width="2.2"/>` : '') +
+    (o.selected ? `<circle cx="20" cy="20" r="19" fill="url(#g)"/>` : '') +
+    (ring ? `<circle cx="20" cy="20" r="19" fill="none" stroke="${ring}" stroke-width="2.2"/>` : '') +
     `<g transform="rotate(${Math.round(o.heading ?? 0)} 20 20)">` +
     `<ellipse cx="21.2" cy="21.8" rx="9.6" ry="17.6" fill="#000" opacity=".3" filter="url(#b)"/>` +
     `<rect x="12" y="8" width="1.5" height="2.8" rx=".7" fill="#2B2F38"/><rect x="26.5" y="8" width="1.5" height="2.8" rx=".7" fill="#2B2F38"/>` +
@@ -44,7 +46,7 @@ const cache = new Map<string, any>();
 /** A google.maps.Marker icon (rotated per 15° bucket and cached, so 300 trucks stay cheap). */
 export function truckIcon(o: TruckOpts = {}, size = 34): any {
   const heading = (Math.round((o.heading ?? 0) / 15) * 15 + 360) % 360;
-  const px = o.selected ? size + 8 : size;
+  const px = o.selected ? Math.round(size * 1.2) : size;
   const key = `${heading}|${o.status ?? ''}|${o.alert ?? ''}|${!!o.selected}|${px}`;
   let icon = cache.get(key);
   if (!icon) {
