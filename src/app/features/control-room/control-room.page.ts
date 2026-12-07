@@ -57,7 +57,6 @@ export class ControlRoomPage {
 
   protected readonly fleetMap = viewChild<FleetMapComponent>('fleetMap');
   protected readonly mapType = signal<'hybrid' | 'roadmap'>('roadmap');
-  protected readonly cleanMap = signal(true);
 
   protected readonly icons = { bell: Bell, layers: Layers, list: List, fit: Maximize, search: Search, warn: TriangleAlert, x: X, fullscreen: Maximize, exitFullscreen: Minimize, plus: Plus, minus: Minus };
   protected readonly statuses = STATUSES;

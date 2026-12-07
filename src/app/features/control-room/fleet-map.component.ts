@@ -66,7 +66,6 @@ export class FleetMapComponent {
   readonly focusRouteId = input<string | null>(null);
   readonly isFocusedView = input(false);
   readonly mapType = input<MapType>('roadmap');
-  readonly clean = input(true);
   readonly fitKey = input('');
   readonly pollSeconds = input(15);
   readonly padRight = input(0);
@@ -111,8 +110,8 @@ export class FleetMapComponent {
     effect(() => {
       const key = this.fitKey();
       if (!this.mapReady() || this.vehicles().length === 0 || key === this.lastFitKey) return;
-      this.lastFitKey = key;
-      this.fitBounds();
+      // Consume the key only once something was framed: with no plotted vehicle yet, try again when data arrives.
+      if (this.fitBounds()) this.lastFitKey = key;
     });
 
     // Pan to selected vehicle smoothly
@@ -133,9 +132,9 @@ export class FleetMapComponent {
       this.drawRoutes(this.routes(), this.showRoutes(), this.showStops(), this.focusRouteId());
     });
 
-    // Map / Satellite and Clean / Detailed, live (no mapId, so styles apply)
+    // Map / Satellite, live (no mapId, so styles apply)
     effect(() => {
-      const view = mapViewOptions(this.mapType(), this.clean());
+      const view = mapViewOptions(this.mapType());
       if (!this.mapReady() || !this.map) return;
       this.zone.runOutsideAngular(() => this.map.setOptions(view));
     });
@@ -166,7 +165,7 @@ export class FleetMapComponent {
     const mapOptions: any = {
       center: { lat: 20.5937, lng: 78.9629 }, // Center of India
       zoom: 5,
-      ...mapViewOptions(this.mapType(), this.clean()),
+      ...mapViewOptions(this.mapType()),
       disableDefaultUI: true, // Hide ALL Google default buttons completely!
       zoomControl: false,
       mapTypeControl: false,
@@ -356,8 +355,9 @@ export class FleetMapComponent {
     });
   }
 
-  private fitBounds(): void {
-    if (!this.map) return;
+  private fitBounds(): boolean {
+    if (!this.map) return false;
+    let fitted = false;
     this.zone.runOutsideAngular(() => {
       const bounds = new google.maps.LatLngBounds();
       let hasPoints = false;
@@ -381,6 +381,11 @@ export class FleetMapComponent {
       }
 
       if (hasPoints) {
+        fitted = true;
+        // A close pair (or one vehicle) would otherwise zoom to street level: cap the fit at zoom 12.
+        google.maps.event.addListenerOnce(this.map, 'idle', () => {
+          if (this.map.getZoom() > 12) this.map.setZoom(12);
+        });
         this.map.fitBounds(bounds, {
           top: 70,
           bottom: 50,
@@ -389,6 +394,7 @@ export class FleetMapComponent {
         });
       }
     });
+    return fitted;
   }
 
   private clearAllMarkers(): void {

@@ -23,8 +23,7 @@ export const CLEAN_MAP_STYLES: any[] = [
   { elementType: 'labels.text.stroke', stylers: [{ color: '#ffffff' }, { weight: 3 }] },
 ];
 
-/** Clean: styled roadmap / plain satellite. Detailed: stock Google roadmap / hybrid (satellite + labels). */
-export function mapViewOptions(type: MapType, clean: boolean): { mapTypeId: string; styles: any[] } {
-  if (type === 'roadmap') return { mapTypeId: 'roadmap', styles: clean ? CLEAN_MAP_STYLES : [] };
-  return { mapTypeId: clean ? 'satellite' : 'hybrid', styles: [] };
+/** Map: the clean roadmap. Satellite: hybrid (imagery with city, state and road names), with the same styles so shop/POI/transit icons stay hidden. */
+export function mapViewOptions(type: MapType): { mapTypeId: MapType; styles: any[] } {
+  return { mapTypeId: type, styles: CLEAN_MAP_STYLES };
 }

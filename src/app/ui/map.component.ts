@@ -8,7 +8,7 @@ import { MapType, mapViewOptions } from './map-styles';
 export type { MapType };
 
 /**
- * The map: Google Maps with Map / Satellite and Clean / Detailed switches (no cloud mapId, so `styles` apply live). Give the parent a height.
+ * The map: Google Maps with a Map / Satellite switch (no cloud mapId, so `styles` apply live). Give the parent a height.
  * When the map exists it emits the `google.maps.Map`: add your own markers, polylines and polygons.
  */
 @Component({
@@ -23,23 +23,13 @@ export type { MapType };
         Initializing Google Maps...
       </div>
     }
-    <div class="absolute left-3 top-3 z-10 flex flex-wrap items-center gap-2">
-    <div class="flex items-center rounded-lg border border-line bg-canvas p-1 shadow-card" role="group" aria-label="Map style">
+    <div class="absolute left-3 top-3 z-10 flex items-center rounded-lg border border-line bg-canvas p-1 shadow-card" role="group" aria-label="Map style">
       <button type="button" (click)="mapType.set('roadmap')" [attr.aria-pressed]="mapType() === 'roadmap'"
         class="rounded-md px-2.5 py-1.5 text-xs font-bold transition-all"
         [class]="mapType() === 'roadmap' ? 'bg-surface text-ink shadow-sm' : 'text-ink-2 hover:text-ink'">Map</button>
       <button type="button" (click)="mapType.set('hybrid')" [attr.aria-pressed]="mapType() === 'hybrid'"
         class="rounded-md px-2.5 py-1.5 text-xs font-bold transition-all"
         [class]="mapType() === 'hybrid' ? 'bg-surface text-ink shadow-sm' : 'text-ink-2 hover:text-ink'">Satellite</button>
-    </div>
-    <div class="flex items-center rounded-lg border border-line bg-canvas p-1 shadow-card" role="group" aria-label="Map detail">
-      <button type="button" (click)="clean.set(true)" [attr.aria-pressed]="clean()"
-        class="rounded-md px-2.5 py-1.5 text-xs font-bold transition-all"
-        [class]="clean() ? 'bg-surface text-ink shadow-sm' : 'text-ink-2 hover:text-ink'">Clean</button>
-      <button type="button" (click)="clean.set(false)" [attr.aria-pressed]="!clean()"
-        class="rounded-md px-2.5 py-1.5 text-xs font-bold transition-all"
-        [class]="!clean() ? 'bg-surface text-ink shadow-sm' : 'text-ink-2 hover:text-ink'">Detailed</button>
-    </div>
     </div>
   `,
 })
@@ -51,7 +41,6 @@ export class MapComponent {
   readonly map = signal<any>(null);
   protected readonly ready = signal(false);
   protected readonly mapType = signal<MapType>('roadmap');
-  protected readonly clean = signal(true);
 
   private readonly host = viewChild.required<ElementRef<HTMLDivElement>>('host');
   private readonly zone = inject(NgZone);
@@ -62,7 +51,7 @@ export class MapComponent {
     afterNextRender(() => this.init());
 
     effect(() => {
-      const view = mapViewOptions(this.mapType(), this.clean());
+      const view = mapViewOptions(this.mapType());
       const m = this.map();
       if (m) this.zone.runOutsideAngular(() => m.setOptions(view));
     });
@@ -80,7 +69,7 @@ export class MapComponent {
         new google.maps.Map(this.host().nativeElement, {
           center: this.center(),
           zoom: this.zoom(),
-          ...mapViewOptions(this.mapType(), this.clean()),
+          ...mapViewOptions(this.mapType()),
           disableDefaultUI: true,
           zoomControl: true,
         })
