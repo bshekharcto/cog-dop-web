@@ -67,7 +67,7 @@ export class HttpDopFeed extends DopFeed {
   private readonly api = environment.apiUrl;
 
   override readonly isSample = false;
-  override readonly pollSeconds = 5; // DoP tender: map refreshes every 5 s
+  override readonly pollSeconds = 15; // live positions arrive over the Boson WebSocket; this poll refreshes everything else
   private serverOffsetMs = 0;
 
   override now(): number {
