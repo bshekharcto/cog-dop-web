@@ -183,15 +183,15 @@ test.describe('Control Room Real Boson WS + 300-Asset 10s Simulator', () => {
     await page.locator('app-vehicle-list button').first().waitFor({ state: 'visible' });
     await expect(page.locator('aside[aria-label="Vehicles"] [role="status"]')).toContainText('300 of 300 vehicles');
 
-    // Wait for Google Maps to render all 300 markers without duplication (each AdvancedMarkerElement has [role="img"])
-    const markerLocator = page.locator('app-fleet-map [role="img"][title*="DL01MA"]');
-    await expect.poll(async () => markerLocator.count(), { timeout: 20_000 }).toBe(300);
+    // Wait for Google Maps to render all 300 markers without duplication (plain google.maps.Marker has no DOM node: read the component's marker map)
+    const markerCount = () => page.evaluate(() => (window as any).ng.getComponent(document.querySelector('app-fleet-map')).markers.size as number);
+    await expect.poll(markerCount, { timeout: 20_000 }).toBe(300);
 
     // Wait ~12s (one full 10s simulator cycle) for real Boson WS updates from ws://localhost:8092/ws/live
     await expect.poll(() => wsFrames.filter((f) => f.includes('"imei"')).length, { timeout: 20_000 }).toBeGreaterThanOrEqual(250);
 
     // Confirm marker count remains exactly 300 (no duplicate markers after live updates)
-    expect(await markerLocator.count()).toBe(300);
+    expect(await markerCount()).toBe(300);
 
     // Confirm live speed updated from initial 20 km/h to simulator speed (>= 35 km/h)
     await expect(page.locator('app-vehicle-list button').first()).not.toContainText('20 km/h');

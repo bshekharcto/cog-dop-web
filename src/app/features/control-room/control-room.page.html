@@ -109,7 +109,7 @@
     <div class="relative min-w-0 flex-1">
       <app-fleet-map #fleetMap [vehicles]="filtered()" [alerts]="levels()" [selectedId]="selectedId()" [routes]="routes()"
         [showVehicles]="showVehicles()" [showRoutes]="showRoutes()" [showStops]="showStops()" [focusRouteId]="focusRouteId()"
-        [isFocusedView]="isFocusedView()" [mapType]="mapType()" [fitKey]="fitKey()" [pollSeconds]="feed.pollSeconds" [padRight]="0" (vehicleSelect)="select($event)" />
+        [isFocusedView]="isFocusedView()" [mapType]="mapType()" [clean]="cleanMap()" [fitKey]="fitKey()" [pollSeconds]="feed.pollSeconds" [padRight]="0" (vehicleSelect)="select($event)" />
 
       <!-- Unified Top-Left Control Panel: Map Style & Overlays (Solid Background Light & Dark) -->
       <div class="absolute left-3 top-3 z-10 flex flex-col gap-2 rounded-xl border border-line bg-surface p-2 shadow-card text-ink" [class.w-52]="!isFullscreen()" [class.w-auto]="isFullscreen()">
@@ -124,6 +124,19 @@
             class="flex-1 rounded-md px-2.5 py-1.5 text-xs font-bold transition-all text-center"
             [class]="mapType() === 'hybrid' ? 'bg-surface text-ink shadow-sm' : 'text-ink-2 hover:text-ink'">
             Satellite
+          </button>
+        </div>
+        <!-- Clean (Ola/Rapido-style) / Detailed (stock Google) -->
+        <div class="flex items-center rounded-lg bg-canvas p-1 border border-line/60" role="group" aria-label="Map detail">
+          <button type="button" (click)="cleanMap.set(true)" [attr.aria-pressed]="cleanMap()"
+            class="flex-1 rounded-md px-2.5 py-1.5 text-xs font-bold transition-all text-center"
+            [class]="cleanMap() ? 'bg-surface text-ink shadow-sm' : 'text-ink-2 hover:text-ink'">
+            Clean
+          </button>
+          <button type="button" (click)="cleanMap.set(false)" [attr.aria-pressed]="!cleanMap()"
+            class="flex-1 rounded-md px-2.5 py-1.5 text-xs font-bold transition-all text-center"
+            [class]="!cleanMap() ? 'bg-surface text-ink shadow-sm' : 'text-ink-2 hover:text-ink'">
+            Detailed
           </button>
         </div>
 

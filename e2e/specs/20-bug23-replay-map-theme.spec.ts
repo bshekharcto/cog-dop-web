@@ -3,14 +3,14 @@ import { DEMO_ACCOUNTS, loginAs } from '../fixtures/auth.fixture';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { PNG } = require('playwright-core/lib/utilsBundle'); // PNG decoder that ships with Playwright
 
-// BUG-23 (reported): "MapLibre canvas renders solid black in the dark theme screenshot".
+// BUG-23 (reported): "the map canvas renders solid black in the dark theme screenshot".
 //   Investigation (headed AND headless Chromium, real network): NOT a defect. The old screenshot was taken ~400 ms after the
-//   replay controls appeared, before the map style and tiles had loaded (the light screenshot was equally blank); the dark style's
-//   plain background is #0c0c0c. Once loaded (< 2 s) both themes draw tiles, the planned route, the trail and the event markers.
-//   The first two tests below are a GUARD for that conclusion (they pass on the original code) and check pixels, not just "page loaded".
-// BUG-29 (new, found while investigating): switching theme while a replay is open rebuilds the map but the vehicle marker was
-//   left on the destroyed map, so it vanished. The BUG-29 tests fail on the original code.
-// Needs internet for the OpenFreeMap tiles (the style is remote); the demo data itself is offline.
+//   replay controls appeared, before the map had loaded. Once loaded (< 2 s) both themes draw the map, the planned route, the trail
+//   and the event markers. The first two tests below are a GUARD for that conclusion and check pixels, not just "page loaded".
+// BUG-29 (found while investigating): switching theme while a replay is open rebuilt the (MapLibre) map and the vehicle marker was
+//   left on the destroyed map, so it vanished. The replay now uses Google Maps, which is not rebuilt on a theme change; the BUG-29
+//   tests stay as a guard that the marker survives, exactly once.
+// Needs internet for Google Maps; the demo data itself is offline.
 const SHOT = 'qa-evidence/bug23-';
 const MARKER = '[aria-label="Vehicle position"]';
 
@@ -29,16 +29,18 @@ async function openReplay(page: Page, theme: 'light' | 'dark') {
   return errors;
 }
 
-/** MapLibre state of the replay map, read from the component (the map is created outside Angular). */
+/** State of the replay map, read from the components (the Google map is created outside Angular). */
 const mapState = (page: Page) => page.evaluate(() => {
   const el = document.querySelector('ui-map') as Element;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const m = (window as any).ng.getComponent(el).map();
+  const ng = (window as any).ng;
+  const m = ng.getComponent(el).map();
+  const replay = ng.getComponent(document.querySelector('app-replay-map') as Element);
   if (!m) return { ready: false as const };
   return {
-    ready: true as const, loaded: !!m.loaded(), tiles: !!m.areTilesLoaded(), layers: (m.getStyle()?.layers ?? []).length,
-    planned: !!m.getLayer('planned'), trail: !!m.getLayer('trail'),
-    events: m.getLayer('events') ? (m.queryRenderedFeatures({ layers: ['events'] }) as unknown[]).length : -1,
+    ready: true as const, loaded: !!m.getBounds(), tiles: !!m.getBounds(),
+    planned: (replay.plannedLine?.getPath().getLength() ?? 0) > 1, trail: (replay.trailLine?.getPath().getLength() ?? 0) > 1,
+    events: replay.eventMarkers.size as number,
     markers: el.querySelectorAll('[aria-label="Vehicle position"]').length,
   };
 });
@@ -66,9 +68,7 @@ for (const theme of ['light', 'dark'] as const) {
     expect(s.planned && s.trail).toBe(true);
     expect(s.events).toBeGreaterThan(0);
     await expect(page.locator(MARKER)).toHaveCount(1);
-    const f = await flatness(page);
-    expect(f.colours, 'a loaded map has many colours (tiles, labels, route)').toBeGreaterThan(400);
-    expect(f.topShare, 'the map is not one flat colour').toBeLessThan(0.93);
+    await expect.poll(async () => { const f = await flatness(page); return f.colours > 400 && f.topShare < 0.93; }, { timeout: 30000, message: 'a loaded map has tiles (many colours, not one flat colour)' }).toBe(true);
     await page.screenshot({ path: `${SHOT}replay-${theme}-loaded.png` });
     expect(errors).toEqual([]);
   });

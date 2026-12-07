@@ -1,18 +1,16 @@
-import { ChangeDetectionStrategy, Component, effect, input, output, signal } from '@angular/core';
-import type { FeatureCollection, Polygon } from 'geojson';
-import * as maplibregl from 'maplibre-gl';
+// Declare google namespace for typescript without strict npm types package
+declare const google: any;
+
+import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { ZoneInfo } from '../../../data/dashboard.models';
 import { DOP_STATUS_COLORS } from '../../../data/dop-palette';
 import { MapComponent } from '../../../ui';
-import { circleRing, ZONE_COLOR, ZONE_TYPE_LABEL } from './zone-format';
+import { circleRing, ZONE_COLOR } from './zone-format';
 
-const ZONES = 'dash-zones';
-const VEHICLES = 'dash-vehicles';
-const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] };
+type Pt = { lat: number; lng: number };
 
 /**
- * Map of the zones: circles and polygons, vehicle dots and a highlighted zone. The sources and layers
- * are added once; later changes only call setData. Zones are drawn here, not edited.
+ * Map of the zones: circles and polygons, vehicle dots and a highlighted zone. Zones are drawn here, not edited.
  */
 @Component({
   selector: 'dash-zones-map',
@@ -21,7 +19,7 @@ const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] };
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'relative block h-full' },
   template: `
-    <ui-map [center]="[78.9, 22.6]" [zoom]="4" (mapReady)="onReady($event)" />
+    <ui-map [zoom]="4" (mapReady)="map.set($event)" />
   `,
 })
 export class ZonesMapComponent {
@@ -31,26 +29,71 @@ export class ZonesMapComponent {
   readonly fitTrigger = input(0);
   readonly zoneClick = output<string>();
 
-  private readonly map = signal<maplibregl.Map | null>(null);
+  protected readonly map = signal<any>(null);
+  private zonePolygons = new Map<string, any>();
+  private vehicleMarkers: any[] = [];
+  private info: any = null;
   private fitted = false;
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => {
+      this.clearZones();
+      this.clearVehicles();
+      this.info?.close();
+    });
+
     effect(() => {
       const m = this.map();
       if (!m) return;
       const zones = this.zones();
+      this.clearZones();
+      for (const z of zones) {
+        const polygon = new google.maps.Polygon({
+          map: m,
+          paths: this.ring(z),
+          strokeColor: ZONE_COLOR[z.type],
+          strokeWeight: z.id === untracked(this.selectedId) ? 4 : 1.5,
+          fillColor: ZONE_COLOR[z.type],
+          fillOpacity: 0.2,
+        });
+        polygon.addListener('click', () => this.zoneClick.emit(z.id));
+        this.zonePolygons.set(z.id, polygon);
+      }
+      if (!this.fitted && (zones.length || this.vehicles().length)) {
+        this.fitBounds(m);
+        this.fitted = true;
+      }
+    });
+
+    effect(() => {
+      const m = this.map();
+      if (!m) return;
       const vehicles = this.vehicles();
-      (m.getSource(ZONES) as maplibregl.GeoJSONSource).setData(this.zoneCollection(zones));
-      (m.getSource(VEHICLES) as maplibregl.GeoJSONSource).setData({
-        type: 'FeatureCollection',
-        features: vehicles.map(v => ({
-          type: 'Feature',
-          properties: { regNo: v.regNo, status: v.status, color: v.status === 'offline' ? DOP_STATUS_COLORS.neutral.solid : DOP_STATUS_COLORS.info.solid },
-          geometry: { type: 'Point', coordinates: [v.position.lng, v.position.lat] },
-        })),
-      });
-      if (!this.fitted && (zones.length || vehicles.length)) {
-        this.fitBounds(m, zones, vehicles, 0);
+      this.clearVehicles();
+      this.info ??= new google.maps.InfoWindow();
+      for (const v of vehicles) {
+        const marker = new google.maps.Marker({
+          map: m,
+          position: v.position,
+          title: `${v.regNo} (${v.status})`,
+          icon: {
+            path: google.maps.SymbolPath.CIRCLE,
+            scale: 6,
+            fillColor: v.status === 'offline' ? DOP_STATUS_COLORS.neutral.solid : DOP_STATUS_COLORS.info.solid,
+            fillOpacity: 1,
+            strokeColor: '#fff',
+            strokeWeight: 2,
+          },
+          zIndex: 5,
+        });
+        marker.addListener('click', () => {
+          this.info.setContent(`${v.regNo} (${v.status})`);
+          this.info.open({ map: m, anchor: marker });
+        });
+        this.vehicleMarkers.push(marker);
+      }
+      if (!this.fitted && (this.zones().length || vehicles.length)) {
+        this.fitBounds(m);
         this.fitted = true;
       }
     });
@@ -59,82 +102,48 @@ export class ZonesMapComponent {
       const m = this.map();
       if (!m) return;
       const id = this.selectedId();
-      const filter: maplibregl.FilterSpecification = ['==', ['get', 'id'], id ?? ''];
-      m.setFilter(`${ZONES}-selected`, filter);
+      this.zonePolygons.forEach((polygon, zoneId) => polygon.setOptions({ strokeWeight: zoneId === id ? 4 : 1.5, zIndex: zoneId === id ? 2 : 1 }));
       const z = id ? this.zones().find(x => x.id === id) : undefined;
-      if (z) m.flyTo({ center: [z.centre.lng, z.centre.lat], zoom: Math.max(m.getZoom(), 11), duration: 600 });
+      if (z) {
+        m.panTo({ lat: z.centre.lat, lng: z.centre.lng });
+        m.setZoom(Math.max(m.getZoom(), 11));
+      }
     });
 
     effect(() => {
       const trig = this.fitTrigger();
       const m = this.map();
       if (!m || trig <= 0) return;
-      this.fitBounds(m, this.zones(), this.vehicles(), 450);
+      this.fitBounds(m);
     });
   }
 
-  private fitBounds(
-    m: maplibregl.Map,
-    zones: ZoneInfo[],
-    vehicles: { position: { lat: number; lng: number } }[],
-    duration: number
-  ): void {
-    if (!zones.length && !vehicles.length) return;
-    const b = new maplibregl.LngLatBounds();
-    for (const f of this.zoneCollection(zones).features) for (const p of (f.geometry as Polygon).coordinates[0]) b.extend(p as [number, number]);
-    for (const v of vehicles) b.extend([v.position.lng, v.position.lat]);
-    if (!b.isEmpty()) m.fitBounds(b, { padding: 48, maxZoom: 11, duration });
+  private fitBounds(m: any): void {
+    const vehicles = this.vehicles();
+    if (!this.zones().length && !vehicles.length) return;
+    const b = new google.maps.LatLngBounds();
+    this.zonePolygons.forEach(polygon => polygon.getPath().forEach((p: any) => b.extend(p)));
+    for (const v of vehicles) b.extend(v.position);
+    if (b.isEmpty()) return;
+    m.fitBounds(b, 48);
+    // a single zone would otherwise zoom in to street level
+    google.maps.event.addListenerOnce(m, 'idle', () => m.getZoom() > 11 && m.setZoom(11));
   }
 
-  private zoneCollection(zones: ZoneInfo[]): FeatureCollection {
-    return {
-      type: 'FeatureCollection',
-      features: zones.map(z => ({
-        type: 'Feature',
-        properties: { id: z.id, name: z.name, type: ZONE_TYPE_LABEL[z.type], color: ZONE_COLOR[z.type] },
-        geometry: {
-          type: 'Polygon',
-          coordinates: [z.polygon ? [...z.polygon, z.polygon[0]].map(p => [p.lng, p.lat]) : circleRing(z.centre.lat, z.centre.lng, Math.max(z.radiusM ?? 0, 600))],
-        },
-      })),
-    };
+  /** The zone outline: its polygon, or a circle drawn as a ring (at least 600 m wide so it stays visible). */
+  private ring(z: ZoneInfo): Pt[] {
+    return z.polygon
+      ? z.polygon.map(p => ({ lat: p.lat, lng: p.lng }))
+      : circleRing(z.centre.lat, z.centre.lng, Math.max(z.radiusM ?? 0, 600)).map(([lng, lat]) => ({ lat, lng }));
   }
 
-  protected onReady(m: maplibregl.Map): void {
-    m.addSource(ZONES, { type: 'geojson', data: EMPTY });
-    m.addSource(VEHICLES, { type: 'geojson', data: EMPTY });
-    m.addLayer({ id: `${ZONES}-fill`, type: 'fill', source: ZONES, paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 0.2 } });
-    m.addLayer({ id: `${ZONES}-line`, type: 'line', source: ZONES, paint: { 'line-color': ['get', 'color'], 'line-width': 1.5 } });
-    m.addLayer({
-      id: `${ZONES}-selected`,
-      type: 'line',
-      source: ZONES,
-      filter: ['==', ['get', 'id'], ''],
-      paint: { 'line-color': ['get', 'color'], 'line-width': 4 },
-    });
-    m.addLayer({
-      id: VEHICLES,
-      type: 'circle',
-      source: VEHICLES,
-      paint: { 'circle-radius': 6, 'circle-color': ['get', 'color'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 },
-    });
+  private clearZones(): void {
+    this.zonePolygons.forEach(polygon => polygon.setMap(null));
+    this.zonePolygons.clear();
+  }
 
-    m.on('click', `${ZONES}-fill`, e => {
-      const id = e.features?.[0]?.properties?.['id'];
-      if (typeof id === 'string') this.zoneClick.emit(id);
-    });
-    m.on('click', VEHICLES, e => {
-      const f = e.features?.[0];
-      if (!f || f.geometry.type !== 'Point') return;
-      new maplibregl.Popup({ closeButton: false, offset: 10 })
-        .setLngLat(f.geometry.coordinates as [number, number])
-        .setText(`${f.properties?.['regNo']} (${f.properties?.['status']})`)
-        .addTo(m);
-    });
-    for (const layer of [`${ZONES}-fill`, VEHICLES]) {
-      m.on('mouseenter', layer, () => (m.getCanvas().style.cursor = 'pointer'));
-      m.on('mouseleave', layer, () => (m.getCanvas().style.cursor = ''));
-    }
-    this.map.set(m);
+  private clearVehicles(): void {
+    this.vehicleMarkers.forEach(marker => marker.setMap(null));
+    this.vehicleMarkers = [];
   }
 }

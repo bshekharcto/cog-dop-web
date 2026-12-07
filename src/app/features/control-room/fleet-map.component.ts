@@ -16,7 +16,7 @@ import {
 } from '@angular/core';
 import { DOP_STATUS_COLORS } from '../../data/dop-palette';
 import { DopRoute, DopVehicle, VehicleStatus } from '../../data/dop.models';
-import { ThemeService } from '../../core/theme.service';
+import { MapType, mapViewOptions } from '../../ui/map-styles';
 
 export type AlertLevel = 'critical' | 'warning';
 
@@ -29,7 +29,6 @@ const STATUS_COLOR: Record<VehicleStatus, string> = {
 
 interface MarkerEntry {
   marker: any;
-  element: HTMLElement;
   /** Latest known position; always current, even while the marker itself is not repainted (fit-all and pan-to read it). */
   position: { lat: number; lng: number };
   /** What the marker last showed; compared with the vehicle so unchanged markers cost nothing. */
@@ -56,7 +55,6 @@ const VIEW_PAD = 0.25;
 export class FleetMapComponent {
   private readonly mapContainer = viewChild.required<ElementRef<HTMLDivElement>>('mapContainer');
   private readonly zone = inject(NgZone);
-  private readonly theme = inject(ThemeService);
 
   readonly vehicles = input.required<DopVehicle[]>();
   readonly alerts = input<ReadonlyMap<string, AlertLevel>>(new Map());
@@ -67,7 +65,8 @@ export class FleetMapComponent {
   readonly showStops = input(false);
   readonly focusRouteId = input<string | null>(null);
   readonly isFocusedView = input(false);
-  readonly mapType = input<'hybrid' | 'roadmap'>('hybrid');
+  readonly mapType = input<MapType>('roadmap');
+  readonly clean = input(true);
   readonly fitKey = input('');
   readonly pollSeconds = input(15);
   readonly padRight = input(0);
@@ -134,24 +133,11 @@ export class FleetMapComponent {
       this.drawRoutes(this.routes(), this.showRoutes(), this.showStops(), this.focusRouteId());
     });
 
-    // Switch map type dynamically (hybrid <-> roadmap)
+    // Map / Satellite and Clean / Detailed, live (no mapId, so styles apply)
     effect(() => {
-      const type = this.mapType();
+      const view = mapViewOptions(this.mapType(), this.clean());
       if (!this.mapReady() || !this.map) return;
-      this.zone.runOutsideAngular(() => {
-        this.map.setMapTypeId(type);
-      });
-    });
-
-    // Adapt map styling dynamically when dark/light theme changes
-    effect(() => {
-      const isDark = this.theme.isDark();
-      if (!this.mapReady() || !this.map) return;
-      this.zone.runOutsideAngular(() => {
-        this.map.setOptions({
-          styles: isDark ? this.getDarkMapStyles() : this.getLightMapStyles(),
-        });
-      });
+      this.zone.runOutsideAngular(() => this.map.setOptions(view));
     });
   }
 
@@ -177,18 +163,15 @@ export class FleetMapComponent {
       return;
     }
 
-    const isDark = this.theme.isDark();
     const mapOptions: any = {
       center: { lat: 20.5937, lng: 78.9629 }, // Center of India
       zoom: 5,
-      mapId: '62304de93ee45a67',
-      mapTypeId: this.mapType(),
+      ...mapViewOptions(this.mapType(), this.clean()),
       disableDefaultUI: true, // Hide ALL Google default buttons completely!
       zoomControl: false,
       mapTypeControl: false,
       streetViewControl: false,
       fullscreenControl: false,
-      styles: isDark ? this.getDarkMapStyles() : this.getLightMapStyles(),
     };
 
     this.zone.runOutsideAngular(() => {
@@ -226,9 +209,9 @@ export class FleetMapComponent {
   }
 
   /**
-   * Advanced Markers: only what changed is touched. A marker is moved when its position changed and
-   * restyled when what it shows changed; markers outside the padded view keep their data position
-   * current but are repainted on the next map idle.
+   * Plain Google markers (symbol icons; AdvancedMarkerElement needs a cloud mapId, which would disable the Clean styles).
+   * Only what changed is touched: a marker is moved when its position changed and restyled when what it shows changed;
+   * markers outside the padded view keep their data position current but are repainted on the next map idle.
    */
   private updateVehicles(list: DopVehicle[], levels: ReadonlyMap<string, AlertLevel>, selectedId: string | null, isFocused: boolean): void {
     this.lastUpdate = [list, levels, selectedId, isFocused];
@@ -244,36 +227,14 @@ export class FleetMapComponent {
         const color = STATUS_COLOR[v.status] || '#17744a';
         const rotate = v.status === 'running' ? v.heading : 0;
         const sig = `${v.regNo}|${v.status}|${rotate}|${alert ?? ''}|${isSelected}|${isFocused}${isFocused ? `|${v.speedKmph}` : ''}`;
+        const zIndex = isSelected ? 50 : alert ? 30 : 20;
 
-        let entry = this.markers.get(v.id);
+        const entry = this.markers.get(v.id);
         if (!entry) {
           const newPos = { lat, lng };
-          // Create marker DOM pin
-          const el = this.createVehicleElement(v, color, alert, isSelected, isFocused);
-          let marker: any;
-          if (google.maps.marker && google.maps.marker.AdvancedMarkerElement) {
-            marker = new google.maps.marker.AdvancedMarkerElement({
-              map: this.map,
-              position: newPos,
-              content: el,
-              title: `${v.regNo} (${v.status.toUpperCase()})`,
-            });
-          } else {
-            // Fallback standard Google Maps Marker
-            marker = new google.maps.Marker({
-              map: this.map,
-              position: newPos,
-              title: `${v.regNo} (${v.status.toUpperCase()})`,
-            });
-          }
-
-          el.addEventListener('click', (e) => {
-            e.stopPropagation();
-            this.zone.run(() => this.vehicleSelect.emit(v.id));
-          });
-
-          entry = { marker, element: el, position: newPos, rendered: { lat, lng, sig } };
-          this.markers.set(v.id, entry);
+          const marker = new google.maps.Marker({ map: this.map, position: newPos, icon: this.vehicleIcon(v, color, alert, isSelected, isFocused), label: this.vehicleLabel(v, isSelected), zIndex, title: `${v.regNo} (${v.status.toUpperCase()})` });
+          marker.addListener('click', () => this.zone.run(() => this.vehicleSelect.emit(v.id)));
+          this.markers.set(v.id, { marker, position: newPos, rendered: { lat, lng, sig } });
           continue;
         }
 
@@ -281,12 +242,12 @@ export class FleetMapComponent {
         if (!isSelected && !this.inView(lat, lng)) continue;
 
         if (entry.rendered.lat !== lat || entry.rendered.lng !== lng) {
-          entry.marker.position = entry.position;
+          entry.marker.setPosition(entry.position);
           entry.rendered.lat = lat;
           entry.rendered.lng = lng;
         }
         if (entry.rendered.sig !== sig) {
-          this.updateVehicleElement(entry.element, v, color, alert, isSelected, isFocused);
+          entry.marker.setOptions({ icon: this.vehicleIcon(v, color, alert, isSelected, isFocused), label: this.vehicleLabel(v, isSelected), zIndex });
           entry.rendered.sig = sig;
         }
       }
@@ -294,53 +255,29 @@ export class FleetMapComponent {
       // Cleanup removed vehicles
       for (const [id, entry] of this.markers.entries()) {
         if (!activeIds.has(id)) {
-          entry.marker.map = null;
+          entry.marker.setMap(null);
           this.markers.delete(id);
         }
       }
     });
   }
 
-  private createVehicleElement(v: DopVehicle, color: string, alert: AlertLevel | undefined, isSelected: boolean, isFocused: boolean): HTMLElement {
-    const div = document.createElement('div');
-    div.className = 'group relative flex cursor-pointer items-center justify-center transition-transform duration-300';
-    div.style.willChange = 'transform';
-    this.updateVehicleElement(div, v, color, alert, isSelected, isFocused);
-    return div;
+  private vehicleLabel(v: DopVehicle, isSelected: boolean): object | null {
+    return isSelected ? { text: v.regNo, color: '#1C1F26', fontSize: '11px', fontWeight: '700' } : null;
   }
 
-  private updateVehicleElement(el: HTMLElement, v: DopVehicle, color: string, alert: AlertLevel | undefined, isSelected: boolean, isFocused: boolean): void {
-    const rotate = v.status === 'running' ? v.heading : 0;
-    const isAlert = !!alert;
-    const alertPulseClass = alert === 'critical' ? 'animate-ping border-bad bg-bad/40' : alert === 'warning' ? 'animate-ping border-warn bg-warn/40' : '';
-    const selRing = isSelected ? 'ring-2 ring-offset-2 ring-red-deep scale-[2.2] z-50' : 'z-20 hover:scale-130';
-
-    if (isFocused) {
-      // Highlighted, enlarged 16px marker for focused circle or route view
-      el.innerHTML = `
-        <div class="relative flex flex-col items-center justify-center ${selRing} transition-all duration-200" title="${v.regNo} · ${v.status.toUpperCase()} · ${v.speedKmph} km/h">
-          ${isAlert ? `<div class="absolute -inset-1 rounded-full border ${alertPulseClass}"></div>` : ''}
-          <div style="background-color:${color};width:16px;height:16px;border-radius:50%;border:2px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;">
-            <svg style="transform:rotate(${rotate}deg);width:9px;height:9px;" viewBox="0 0 24 24" fill="white">
-              <path d="M12 2L4 20l8-4 8 4z"/>
-            </svg>
-          </div>
-          ${isSelected ? `<span class="mt-0.5 whitespace-nowrap rounded bg-surface/95 px-1 py-0.2 text-[9px] font-bold text-ink shadow-sm border border-line">${v.regNo}</span>` : ''}
-        </div>
-      `;
-    } else {
-      // Compact 10px dot marker for 300+ national asset fleet view — roads & stops underneath stay crystal clear!
-      el.innerHTML = `
-        <div class="relative flex items-center justify-center ${selRing} rounded-full transition-all duration-200" title="${v.regNo} · ${v.status}">
-          ${isAlert ? `<div class="absolute -inset-[3px] rounded-full border ${alertPulseClass}"></div>` : ''}
-          <div style="background-color:${color};width:10px;height:10px;border-radius:50%;border:1.5px solid rgba(255,255,255,0.9);box-shadow:0 1px 3px rgba(0,0,0,0.4);">
-            <svg style="transform:rotate(${rotate}deg);display:block;width:6px;height:6px;margin:auto;margin-top:1px;" viewBox="0 0 24 24" fill="white">
-              <path d="M12 2L4 20l8-4 8 4z"/>
-            </svg>
-          </div>
-        </div>
-      `;
-    }
+  private vehicleIcon(v: DopVehicle, color: string, alert: AlertLevel | undefined, isSelected: boolean, isFocused: boolean): object {
+    const running = v.status === 'running';
+    return {
+      path: running ? google.maps.SymbolPath.FORWARD_CLOSED_ARROW : google.maps.SymbolPath.CIRCLE,
+      rotation: running ? v.heading : 0,
+      scale: (running ? 4 : 5) * (isFocused ? 1.5 : 1) * (isSelected ? 1.6 : 1),
+      fillColor: color,
+      fillOpacity: 1,
+      strokeColor: alert === 'critical' ? '#c4162a' : alert === 'warning' ? '#a35200' : isSelected ? '#1C1F26' : '#ffffff',
+      strokeWeight: alert || isSelected ? 3 : 1.5,
+      labelOrigin: new google.maps.Point(0, 3.5),
+    };
   }
 
   private drawRoutes(routes: DopRoute[], showRoutes: boolean, showStops: boolean, focusId: string | null): void {
@@ -456,7 +393,7 @@ export class FleetMapComponent {
 
   private clearAllMarkers(): void {
     for (const entry of this.markers.values()) {
-      if (entry.marker) entry.marker.map = null;
+      entry.marker?.setMap(null);
     }
     this.markers.clear();
   }
@@ -468,25 +405,5 @@ export class FleetMapComponent {
     this.polylines = [];
     this.stopMarkers = [];
     this.geofenceCircles = [];
-  }
-
-  private getLightMapStyles(): any[] {
-    return [
-      { featureType: 'poi', stylers: [{ visibility: 'off' }] },
-      { featureType: 'transit', stylers: [{ visibility: 'simplified' }] },
-      { featureType: 'road', elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
-      { featureType: 'administrative', elementType: 'geometry.stroke', stylers: [{ color: '#c4c8d0' }] },
-    ];
-  }
-
-  private getDarkMapStyles(): any[] {
-    return [
-      { elementType: 'geometry', stylers: [{ color: '#181b22' }] },
-      { elementType: 'labels.text.stroke', stylers: [{ color: '#181b22' }] },
-      { elementType: 'labels.text.fill', stylers: [{ color: '#8d96a5' }] },
-      { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#252a35' }] },
-      { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#0f1218' }] },
-      { featureType: 'poi', stylers: [{ visibility: 'off' }] },
-    ];
   }
 }
