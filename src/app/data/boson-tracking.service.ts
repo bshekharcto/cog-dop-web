@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Injectable, inject } from '@angular/core';
+import { Injectable, NgZone, inject } from '@angular/core';
 import { EMPTY, Observable, Subscription } from 'rxjs';
 import { environment } from '../../environments/environment';
 
@@ -21,20 +21,83 @@ interface HandshakeResponse {
 /** Close codes emitted by Boson's `/ws/live` that require minting a fresh ticket. */
 const REAUTH_IMMEDIATE_CODE = 4010;
 const MAX_BACKOFF_MS = 30_000;
+/** Packets are held this long and emitted as one batch holding only the newest packet per IMEI. */
+const LIVE_FLUSH_MS = 250;
+
+function parseUpdate(msg: unknown): LiveTrackingUpdate | null {
+  const m = msg as Record<string, unknown> | null;
+  if (
+    typeof m?.['imei'] !== 'string' ||
+    typeof m['lat'] !== 'number' ||
+    !Number.isFinite(m['lat']) ||
+    typeof m['lon'] !== 'number' ||
+    !Number.isFinite(m['lon'])
+  ) {
+    return null;
+  }
+  return {
+    imei: m['imei'],
+    lat: m['lat'],
+    lon: m['lon'],
+    speed: typeof m['speed'] === 'number' && Number.isFinite(m['speed']) ? m['speed'] : null,
+    heading: typeof m['heading'] === 'number' && Number.isFinite(m['heading']) ? m['heading'] : null,
+    ts: typeof m['ts'] === 'string' ? m['ts'] : null,
+    ignition: Boolean(m['ignition']),
+  };
+}
+
+/** A frame is one update object, or an array of them. Pings and malformed entries yield nothing. */
+function parseFrame(data: string): LiveTrackingUpdate[] {
+  const msg = JSON.parse(data);
+  if (Array.isArray(msg)) {
+    return msg.map(parseUpdate).filter((u): u is LiveTrackingUpdate => u !== null);
+  }
+  if (msg?.type === 'ping') return [];
+  const u = parseUpdate(msg);
+  return u ? [u] : [];
+}
 
 @Injectable({ providedIn: 'root' })
 export class BosonTrackingService {
   private readonly http = inject(HttpClient);
+  private readonly zone = inject(NgZone);
 
-  /** Opens one fleet-wide Boson WebSocket using short-lived Beta handshake tickets. */
-  connectFleetTracking(): Observable<LiveTrackingUpdate> {
+  /**
+   * Opens one fleet-wide Boson WebSocket using short-lived Beta handshake tickets.
+   * Emits batches: every LIVE_FLUSH_MS, the newest packet of each IMEI received since the last batch.
+   */
+  connectFleetTracking(): Observable<LiveTrackingUpdate[]> {
     if (!environment.bosonWsUrl) return EMPTY;
-    return new Observable<LiveTrackingUpdate>((observer) => {
+    return new Observable<LiveTrackingUpdate[]>((observer) => {
       let stopped = false;
       let ws: WebSocket | null = null;
       let handshakeSub: Subscription | null = null;
       let retryTimer: ReturnType<typeof setTimeout> | null = null;
       let backoffMs = 1_000;
+
+      const pending = new Map<string, LiveTrackingUpdate>();
+      let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+      const flush = () => {
+        flushTimer = null;
+        if (stopped || pending.size === 0) return;
+        if (document.hidden) return; // the REST poll is paused too; onVisible flushes
+        const batch = [...pending.values()];
+        pending.clear();
+        this.zone.run(() => observer.next(batch));
+      };
+
+      const enqueue = (u: LiveTrackingUpdate) => {
+        const prev = pending.get(u.imei);
+        if (prev && prev.ts && u.ts && Date.parse(u.ts) < Date.parse(prev.ts)) return;
+        pending.set(u.imei, u);
+        if (flushTimer === null) flushTimer = setTimeout(flush, LIVE_FLUSH_MS);
+      };
+
+      const onVisible = () => {
+        if (!document.hidden && flushTimer === null) flush();
+      };
+      document.addEventListener('visibilitychange', onVisible);
 
       const clearRetry = () => {
         if (retryTimer !== null) {
@@ -60,8 +123,14 @@ export class BosonTrackingService {
           .subscribe({
             next: (res) => {
               if (stopped || !res?.ticket) return;
-              const socket = new WebSocket(
-                `${environment.bosonWsUrl}?ticket=${encodeURIComponent(res.ticket)}`
+              // Ticket is a small, constant-size JWT ({sub, jti, exp}) — the IMEI
+              // list is registered with Boson out-of-band by Beta, keyed by jti,
+              // so it never has to ride along in this URL. See boson's
+              // routers/live_tracking.py module docstring ("Ticket size").
+              // Created outside the Angular zone so per-packet handlers trigger no change detection;
+              // flush() re-enters the zone once per batch.
+              const socket = this.zone.runOutsideAngular(
+                () => new WebSocket(`${environment.bosonWsUrl}?ticket=${encodeURIComponent(res.ticket)}`)
               );
               ws = socket;
 
@@ -72,26 +141,7 @@ export class BosonTrackingService {
               socket.onmessage = (event) => {
                 if (stopped || typeof event.data !== 'string') return;
                 try {
-                  const msg = JSON.parse(event.data);
-                  if (msg?.type === 'ping') return;
-                  if (
-                    typeof msg?.imei !== 'string' ||
-                    typeof msg?.lat !== 'number' ||
-                    !Number.isFinite(msg.lat) ||
-                    typeof msg?.lon !== 'number' ||
-                    !Number.isFinite(msg.lon)
-                  ) {
-                    return;
-                  }
-                  observer.next({
-                    imei: msg.imei,
-                    lat: msg.lat,
-                    lon: msg.lon,
-                    speed: typeof msg.speed === 'number' && Number.isFinite(msg.speed) ? msg.speed : null,
-                    heading: typeof msg.heading === 'number' && Number.isFinite(msg.heading) ? msg.heading : null,
-                    ts: typeof msg.ts === 'string' ? msg.ts : null,
-                    ignition: Boolean(msg.ignition),
-                  });
+                  for (const u of parseFrame(event.data)) enqueue(u);
                 } catch {
                   // Ignore malformed frames so one bad packet never kills the stream.
                 }
@@ -160,6 +210,10 @@ export class BosonTrackingService {
           window.removeEventListener('offline', onOffline);
           window.removeEventListener('online', onOnline);
         }
+        document.removeEventListener('visibilitychange', onVisible);
+        if (flushTimer !== null) clearTimeout(flushTimer);
+        flushTimer = null;
+        pending.clear();
         clearRetry();
         handshakeSub?.unsubscribe();
         handshakeSub = null;

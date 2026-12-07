@@ -1,6 +1,6 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { BehaviorSubject, EMPTY, Observable, Subject, catchError, filter, map, merge, of, scan, shareReplay, skip, switchMap, tap, timer } from 'rxjs';
+import { BehaviorSubject, EMPTY, Observable, Subject, catchError, distinctUntilChanged, filter, map, merge, of, scan, shareReplay, skip, switchMap, tap, timer } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { AvailableList, AvailableQuery, NewShareRequest, ShareActionKind, ShareRequest } from './available.models';
 import { BosonTrackingService, LiveTrackingUpdate } from './boson-tracking.service';
@@ -138,18 +138,19 @@ export class HttpDopFeed extends DopFeed {
     this.poll$.pipe(map((state) => ({ kind: 'snapshot' as const, state }))),
     this.boson.connectFleetTracking().pipe(
       catchError(() => EMPTY),
-      map((update) => ({ kind: 'live' as const, update }))
+      map((updates) => ({ kind: 'live' as const, updates }))
     )
   ).pipe(
     scan<
-      { kind: 'snapshot'; state: FleetState } | { kind: 'live'; update: LiveTrackingUpdate },
+      { kind: 'snapshot'; state: FleetState } | { kind: 'live'; updates: LiveTrackingUpdate[] },
       FleetState | null
     >((current, ev) => {
       if (ev.kind === 'snapshot') return mergeSnapshot(current, ev.state);
       if (!current) return null;
-      return applyLiveUpdate(current, ev.update);
+      return applyLiveBatch(current, ev.updates);
     }, null),
     filter((s): s is FleetState => s !== null),
+    distinctUntilChanged(),
     shareReplay({ bufferSize: 1, refCount: true })
   );
 
@@ -605,41 +606,62 @@ function mergeSnapshot(current: FleetState | null, snap: FleetState): FleetState
   };
 }
 
-function applyLiveUpdate(current: FleetState, u: LiveTrackingUpdate): FleetState {
-  const idx = current.vehicles.findIndex((v) => v.deviceImei === u.imei);
-  if (idx < 0) return current;
+/** imei -> index in a vehicles array. Built once per array; carried over to the copy a batch makes (indices do not move). */
+const imeiIndexCache = new WeakMap<DopVehicle[], Map<string, number>>();
 
-  const prev = current.vehicles[idx];
-  const now = Date.now();
-  const parsedTs = u.ts ? Date.parse(u.ts) : NaN;
-  if (Number.isFinite(parsedTs) && parsedTs < prev.lastUpdate) {
-    return current;
+function imeiIndexOf(vehicles: DopVehicle[]): Map<string, number> {
+  let index = imeiIndexCache.get(vehicles);
+  if (!index) {
+    index = new Map();
+    vehicles.forEach((v, i) => {
+      if (v.deviceImei && !index!.has(v.deviceImei)) index!.set(v.deviceImei, i);
+    });
+    imeiIndexCache.set(vehicles, index);
   }
-  const lastUpdate = Number.isFinite(parsedTs) ? parsedTs : now;
-  const speedKmph = u.speed ?? prev.speedKmph;
-  const heading = u.heading ?? prev.heading;
-  const status: VehicleStatus = (u.speed ?? 0) > 2 ? 'running' : u.ignition ? 'idle' : 'halted';
+  return index;
+}
 
-  const updated: DopVehicle = {
-    ...prev,
-    position: { lat: u.lat, lng: u.lon },
-    speedKmph,
-    heading,
-    ignition: u.ignition,
-    status,
-    lastUpdate,
-    offlineReason: null,
-  };
+/** Applies one batch (newest packet per IMEI) in a single pass: one array copy, one recount, one new state. */
+function applyLiveBatch(current: FleetState, batch: LiveTrackingUpdate[]): FleetState {
+  const index = imeiIndexOf(current.vehicles);
+  const now = Date.now();
+  let vehicles: DopVehicle[] | null = null;
+  let newestUpdate = 0;
 
-  const vehicles = current.vehicles.slice();
-  vehicles[idx] = updated;
+  for (const u of batch) {
+    const idx = index.get(u.imei);
+    if (idx === undefined) continue;
+
+    const prev = (vehicles ?? current.vehicles)[idx];
+    const parsedTs = u.ts ? Date.parse(u.ts) : NaN;
+    if (Number.isFinite(parsedTs) && parsedTs < prev.lastUpdate) continue;
+
+    const lastUpdate = Number.isFinite(parsedTs) ? parsedTs : now;
+    const status: VehicleStatus = (u.speed ?? 0) > 2 ? 'running' : u.ignition ? 'idle' : 'halted';
+
+    vehicles ??= current.vehicles.slice();
+    vehicles[idx] = {
+      ...prev,
+      position: { lat: u.lat, lng: u.lon },
+      speedKmph: u.speed ?? prev.speedKmph,
+      heading: u.heading ?? prev.heading,
+      ignition: u.ignition,
+      status,
+      lastUpdate,
+      offlineReason: null,
+    };
+    newestUpdate = Math.max(newestUpdate, lastUpdate);
+  }
+
+  if (!vehicles) return current;
+  imeiIndexCache.set(vehicles, index);
 
   const counts: Record<VehicleStatus, number> = { running: 0, idle: 0, halted: 0, offline: 0 };
   for (const v of vehicles) counts[v.status]++;
 
   return {
     ...current,
-    serverTime: Math.max(current.serverTime, Math.min(lastUpdate, now)),
+    serverTime: Math.max(current.serverTime, Math.min(newestUpdate, now)),
     vehicles,
     counts,
     receivedAt: now,
