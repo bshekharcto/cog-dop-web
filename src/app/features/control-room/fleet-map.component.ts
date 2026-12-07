@@ -34,7 +34,16 @@ interface MarkerEntry {
   position: { lat: number; lng: number };
   /** What the marker last showed; compared with the vehicle so unchanged markers cost nothing. */
   rendered: { lat: number; lng: number; sig: string };
+  /** Heading currently drawn, its 15° icon bucket, and the running glide animation (if any). */
+  heading: number;
+  bucket: number;
+  raf?: number;
 }
+
+/** A move between GLIDE_MIN_M and GLIDE_MAX_M glides over GLIDE_MS; anything else snaps (first fix, GPS jump). */
+const GLIDE_MS = 1800;
+const GLIDE_MIN_M = 2;
+const GLIDE_MAX_M = 5000;
 
 /** Share of the visible span added on each side when deciding whether a marker is worth repainting. */
 const VIEW_PAD = 0.25;
@@ -90,7 +99,7 @@ export class FleetMapComponent {
       if (this.map && typeof google !== 'undefined' && google.maps?.event) {
         google.maps.event.clearInstanceListeners(this.map);
       }
-      this.clearAllMarkers();
+      this.clearAllMarkers(); // also cancels every running glide
       this.clearRoutes();
     });
 
@@ -234,27 +243,34 @@ export class FleetMapComponent {
           const newPos = { lat, lng };
           const marker = new google.maps.Marker({ map: this.map, position: newPos, icon: this.vehicleIcon(v, color, alert, isSelected, isFocused), label: this.vehicleLabel(v, isSelected), zIndex, title: `${v.regNo} (${v.status.toUpperCase()})` });
           marker.addListener('click', () => this.zone.run(() => this.vehicleSelect.emit(v.id)));
-          this.markers.set(v.id, { marker, position: newPos, rendered: { lat, lng, sig } });
+          this.markers.set(v.id, { marker, position: newPos, rendered: { lat, lng, sig }, heading: rotate, bucket: -1 });
           continue;
         }
 
         if (entry.position.lat !== lat || entry.position.lng !== lng) entry.position = { lat, lng };
         if (!isSelected && !this.inView(lat, lng)) continue;
 
-        if (entry.rendered.lat !== lat || entry.rendered.lng !== lng) {
-          entry.marker.setPosition(entry.position);
-          entry.rendered.lat = lat;
-          entry.rendered.lng = lng;
-        }
-        if (entry.rendered.sig !== sig) {
-          entry.marker.setOptions({ icon: this.vehicleIcon(v, color, alert, isSelected, isFocused), label: this.vehicleLabel(v, isSelected), zIndex });
-          entry.rendered.sig = sig;
+        const moved = entry.rendered.lat !== lat || entry.rendered.lng !== lng;
+        const meters = moved ? this.metersBetween(entry.rendered, { lat, lng }) : 0;
+        const gliding = moved && meters >= GLIDE_MIN_M && meters <= GLIDE_MAX_M && !this.reduceMotion();
+        const from = entry.rendered;
+        entry.rendered = { lat, lng, sig };
+        if (gliding) {
+          entry.marker.setOptions({ label: this.vehicleLabel(v, isSelected), zIndex });
+          this.glide(entry, from, { lat, lng }, rotate, h => this.vehicleIcon(v, color, alert, isSelected, isFocused, h));
+        } else {
+          if (moved) { this.stopGlide(entry); entry.marker.setPosition(entry.position); }
+          if (from.sig !== sig || moved) {
+            entry.marker.setOptions({ icon: this.vehicleIcon(v, color, alert, isSelected, isFocused), label: this.vehicleLabel(v, isSelected), zIndex });
+            entry.heading = rotate;
+          }
         }
       }
 
       // Cleanup removed vehicles
       for (const [id, entry] of this.markers.entries()) {
         if (!activeIds.has(id)) {
+          this.stopGlide(entry);
           entry.marker.setMap(null);
           this.markers.delete(id);
         }
@@ -262,13 +278,52 @@ export class FleetMapComponent {
     });
   }
 
+  private reduceMotion(): boolean {
+    return typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  private metersBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+    const dLat = (b.lat - a.lat) * 111_320;
+    const dLng = (b.lng - a.lng) * 111_320 * Math.cos((a.lat * Math.PI) / 180);
+    return Math.hypot(dLat, dLng);
+  }
+
+  private stopGlide(entry: MarkerEntry): void {
+    if (entry.raf !== undefined) cancelAnimationFrame(entry.raf);
+    entry.raf = undefined;
+  }
+
+  /** Ease-out move from the marker's current spot (or the last target) to the new ping, turning along the shortest angle. */
+  private glide(entry: MarkerEntry, lastTarget: { lat: number; lng: number }, to: { lat: number; lng: number }, toHeading: number, iconAt: (heading: number) => object): void {
+    const cur = entry.raf !== undefined ? entry.marker.getPosition() : null; // mid-glide: continue from where it is drawn
+    this.stopGlide(entry);
+    const from = cur ? { lat: cur.lat(), lng: cur.lng() } : lastTarget;
+    const fromHeading = entry.heading;
+    const turn = ((toHeading - fromHeading + 540) % 360) - 180;
+    entry.bucket = -1; // the first frame always refreshes the icon (status, alert, selection may have changed)
+    const t0 = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - t0) / GLIDE_MS);
+      const e = 1 - (1 - t) ** 3;
+      entry.marker.setPosition({ lat: from.lat + (to.lat - from.lat) * e, lng: from.lng + (to.lng - from.lng) * e });
+      entry.heading = (fromHeading + turn * e + 360) % 360;
+      const bucket = Math.round(entry.heading / 15) % 24;
+      if (bucket !== entry.bucket) {
+        entry.bucket = bucket;
+        entry.marker.setIcon(iconAt(entry.heading));
+      }
+      entry.raf = t < 1 ? requestAnimationFrame(step) : undefined;
+    };
+    entry.raf = requestAnimationFrame(step);
+  }
+
   private vehicleLabel(v: DopVehicle, isSelected: boolean): object | null {
     return isSelected ? { text: v.regNo, color: '#1C1F26', fontSize: '11px', fontWeight: '700' } : null;
   }
 
-  private vehicleIcon(v: DopVehicle, color: string, alert: AlertLevel | undefined, isSelected: boolean, isFocused: boolean): object {
+  private vehicleIcon(v: DopVehicle, color: string, alert: AlertLevel | undefined, isSelected: boolean, isFocused: boolean, heading = v.status === 'running' ? v.heading : 0): object {
     return truckIcon(
-      { heading: v.status === 'running' ? v.heading : 0, status: color, alert: alert === 'critical' ? '#c4162a' : alert === 'warning' ? '#a35200' : undefined, selected: isSelected },
+      { heading, status: color, alert: alert === 'critical' ? '#c4162a' : alert === 'warning' ? '#a35200' : undefined, selected: isSelected },
       truckSizeForZoom(this.map.getZoom() ?? 5) * (isFocused ? 1.25 : 1)
     );
   }
@@ -393,6 +448,7 @@ export class FleetMapComponent {
 
   private clearAllMarkers(): void {
     for (const entry of this.markers.values()) {
+      this.stopGlide(entry);
       entry.marker?.setMap(null);
     }
     this.markers.clear();
