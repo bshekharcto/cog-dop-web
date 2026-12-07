@@ -150,7 +150,7 @@ export class ReplayMapComponent {
       const el = document.createElement('div');
       el.setAttribute('role', 'img');
       el.setAttribute('aria-label', 'Vehicle position');
-      el.style.cssText = 'position:absolute;transform:translate(-50%,-50%);width:44px;height:44px;filter:drop-shadow(0 2px 3px rgba(28,31,38,.45))';
+      el.style.cssText = 'position:absolute;transform:translate(-50%,-50%);width:44px;height:44px';
       el.innerHTML = truckSvg();
       this.arrow = el.firstElementChild as HTMLElement;
       // A DOM overlay, not AdvancedMarkerElement: that needs a cloud mapId, which would disable the Clean styles.
