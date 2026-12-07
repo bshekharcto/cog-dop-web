@@ -947,7 +947,7 @@ function buildZoneMonitor(d: ReportData, now: number): ZoneMonitor {
   return {
     now,
     zones: withInside,
-    vehicles: d.vehicles.flatMap(v => (v.position ? [{ regNo: v.regNo, position: v.position, status: v.status }] : [])),
+    vehicles: d.vehicles.flatMap(v => (v.position ? [{ regNo: v.regNo, position: v.position, status: v.status, heading: v.heading }] : [])),
     events: events.slice(0, 150),
     skipped: skipped.sort((a, b) => b.plannedAt - a.plannedAt).slice(0, 15),
     touchpoints,

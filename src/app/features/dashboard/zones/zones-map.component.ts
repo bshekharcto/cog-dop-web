@@ -1,6 +1,7 @@
 // Declare google namespace for typescript without strict npm types package
 declare const google: any;
 
+import { truckIcon, truckSizeForZoom } from '../../../ui/truck-icon';
 import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { ZoneInfo } from '../../../data/dashboard.models';
 import { DOP_STATUS_COLORS } from '../../../data/dop-palette';
@@ -24,7 +25,7 @@ type Pt = { lat: number; lng: number };
 })
 export class ZonesMapComponent {
   readonly zones = input.required<ZoneInfo[]>();
-  readonly vehicles = input.required<{ regNo: string; position: { lat: number; lng: number }; status: string }[]>();
+  readonly vehicles = input.required<{ regNo: string; position: { lat: number; lng: number }; status: string; heading?: number }[]>();
   readonly selectedId = input<string | null>(null);
   readonly fitTrigger = input(0);
   readonly zoneClick = output<string>();
@@ -72,26 +73,24 @@ export class ZonesMapComponent {
       this.clearVehicles();
       this.info ??= new google.maps.InfoWindow();
       for (const v of vehicles) {
+        const truck = { heading: v.heading ?? 0, status: v.status === 'offline' ? DOP_STATUS_COLORS.neutral.solid : DOP_STATUS_COLORS.info.solid };
         const marker = new google.maps.Marker({
           map: m,
           position: v.position,
           title: `${v.regNo} (${v.status})`,
-          icon: {
-            path: google.maps.SymbolPath.CIRCLE,
-            scale: 6,
-            fillColor: v.status === 'offline' ? DOP_STATUS_COLORS.neutral.solid : DOP_STATUS_COLORS.info.solid,
-            fillOpacity: 1,
-            strokeColor: '#fff',
-            strokeWeight: 2,
-          },
+          icon: truckIcon(truck, truckSizeForZoom(m.getZoom() ?? 4)),
           zIndex: 5,
         });
         marker.addListener('click', () => {
           this.info.setContent(`${v.regNo} (${v.status})`);
           this.info.open({ map: m, anchor: marker });
         });
+        marker.set('truck', truck);
         this.vehicleMarkers.push(marker);
       }
+      // Trucks shrink at national zoom and grow as you zoom in.
+      google.maps.event.clearListeners(m, 'zoom_changed');
+      m.addListener('zoom_changed', () => this.vehicleMarkers.forEach(mk => mk.setIcon(truckIcon(mk.get('truck'), truckSizeForZoom(m.getZoom())))));
       if (!this.fitted && (this.zones().length || vehicles.length)) {
         this.fitBounds(m);
         this.fitted = true;

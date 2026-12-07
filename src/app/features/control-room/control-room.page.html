@@ -132,24 +132,24 @@
           <div class="h-px bg-line/80 my-0.5"></div>
           <div class="flex flex-col gap-1" role="group" aria-label="Map layers">
             <!-- Mail Vans -->
-            <button type="button" (click)="showVehicles.set(!showVehicles())"
-              class="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all text-left"
+            <button type="button" role="checkbox" [attr.aria-checked]="showVehicles()" (click)="showVehicles.set(!showVehicles())"
+              class="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all text-left hover:bg-canvas"
               [class]="showVehicles() ? 'bg-canvas text-ink border border-line/70 shadow-xs' : 'text-ink-2 hover:bg-canvas hover:text-ink'">
-              <span class="h-2.5 w-2.5 rounded-full shrink-0" [class]="showVehicles() ? 'bg-[#17744a]' : 'bg-gray-400'"></span>
+              <span class="flex h-4 w-4 shrink-0 items-center justify-center rounded border-2 transition-colors" [class]="showVehicles() ? 'border-[#2563EB] bg-[#2563EB]' : 'border-gray-400 bg-surface'"><svg viewBox="0 0 12 12" class="h-3 w-3 text-white" [class.invisible]="!showVehicles()" aria-hidden="true"><path d="M2.5 6.5l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
               <span>Mail Vans ({{ filtered().length }})</span>
             </button>
             <!-- MMS Routes -->
-            <button type="button" (click)="toggleRoutes()"
-              class="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all text-left"
+            <button type="button" role="checkbox" [attr.aria-checked]="showRoutes()" (click)="toggleRoutes()"
+              class="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all text-left hover:bg-canvas"
               [class]="showRoutes() ? 'bg-canvas text-ink border border-line/70 shadow-xs' : 'text-ink-2 hover:bg-canvas hover:text-ink'">
-              <span class="h-2.5 w-2.5 rounded-full border-2 shrink-0" [class]="showRoutes() ? 'border-[#FFE600] bg-[#FFE600]' : 'border-gray-400'"></span>
+              <span class="flex h-4 w-4 shrink-0 items-center justify-center rounded border-2 transition-colors" [class]="showRoutes() ? 'border-[#2563EB] bg-[#2563EB]' : 'border-gray-400 bg-surface'"><svg viewBox="0 0 12 12" class="h-3 w-3 text-white" [class.invisible]="!showRoutes()" aria-hidden="true"><path d="M2.5 6.5l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
               <span>MMS Routes</span>
             </button>
             <!-- Post Offices & Geofences -->
-            <button type="button" (click)="toggleStops()"
-              class="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all text-left"
+            <button type="button" role="checkbox" [attr.aria-checked]="showStops()" (click)="toggleStops()"
+              class="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all text-left hover:bg-canvas"
               [class]="showStops() ? 'bg-canvas text-ink border border-line/70 shadow-xs' : 'text-ink-2 hover:bg-canvas hover:text-ink'">
-              <span class="h-2.5 w-2.5 rounded-full shrink-0" [class]="showStops() ? 'bg-[#F2B705]' : 'bg-gray-400'"></span>
+              <span class="flex h-4 w-4 shrink-0 items-center justify-center rounded border-2 transition-colors" [class]="showStops() ? 'border-[#2563EB] bg-[#2563EB]' : 'border-gray-400 bg-surface'"><svg viewBox="0 0 12 12" class="h-3 w-3 text-white" [class.invisible]="!showStops()" aria-hidden="true"><path d="M2.5 6.5l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
               <span>Post Offices &amp; Geofences</span>
             </button>
           </div>

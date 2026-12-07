@@ -17,6 +17,7 @@ import {
 import { DOP_STATUS_COLORS } from '../../data/dop-palette';
 import { DopRoute, DopVehicle, VehicleStatus } from '../../data/dop.models';
 import { MapType, mapViewOptions } from '../../ui/map-styles';
+import { truckIcon, truckSizeForZoom } from '../../ui/truck-icon';
 
 export type AlertLevel = 'critical' | 'warning';
 
@@ -225,7 +226,7 @@ export class FleetMapComponent {
         const { lat, lng } = v.position;
         const color = STATUS_COLOR[v.status] || '#17744a';
         const rotate = v.status === 'running' ? v.heading : 0;
-        const sig = `${v.regNo}|${v.status}|${rotate}|${alert ?? ''}|${isSelected}|${isFocused}${isFocused ? `|${v.speedKmph}` : ''}`;
+        const sig = `${v.regNo}|${v.status}|${rotate}|${alert ?? ''}|${isSelected}|${isFocused}${isFocused ? `|${v.speedKmph}` : ''}|${truckSizeForZoom(this.map.getZoom() ?? 5)}`;
         const zIndex = isSelected ? 50 : alert ? 30 : 20;
 
         const entry = this.markers.get(v.id);
@@ -266,17 +267,10 @@ export class FleetMapComponent {
   }
 
   private vehicleIcon(v: DopVehicle, color: string, alert: AlertLevel | undefined, isSelected: boolean, isFocused: boolean): object {
-    const running = v.status === 'running';
-    return {
-      path: running ? google.maps.SymbolPath.FORWARD_CLOSED_ARROW : google.maps.SymbolPath.CIRCLE,
-      rotation: running ? v.heading : 0,
-      scale: (running ? 4 : 5) * (isFocused ? 1.5 : 1) * (isSelected ? 1.6 : 1),
-      fillColor: color,
-      fillOpacity: 1,
-      strokeColor: alert === 'critical' ? '#c4162a' : alert === 'warning' ? '#a35200' : isSelected ? '#1C1F26' : '#ffffff',
-      strokeWeight: alert || isSelected ? 3 : 1.5,
-      labelOrigin: new google.maps.Point(0, 3.5),
-    };
+    return truckIcon(
+      { heading: v.status === 'running' ? v.heading : 0, status: color, alert: alert === 'critical' ? '#c4162a' : alert === 'warning' ? '#a35200' : undefined, selected: isSelected },
+      truckSizeForZoom(this.map.getZoom() ?? 5) * (isFocused ? 1.25 : 1)
+    );
   }
 
   private drawRoutes(routes: DopRoute[], showRoutes: boolean, showStops: boolean, focusId: string | null): void {

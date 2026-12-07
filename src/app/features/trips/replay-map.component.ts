@@ -1,6 +1,7 @@
 // Declare google namespace for typescript without strict npm types package
 declare const google: any;
 
+import { truckSvg } from '../../ui/truck-icon';
 import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { DOP_STATUS_COLORS } from '../../data/dop-palette';
 import { LatLng, TrackEvent, TrackEventType, TrackPoint } from '../../data/dop.models';
@@ -149,8 +150,8 @@ export class ReplayMapComponent {
       const el = document.createElement('div');
       el.setAttribute('role', 'img');
       el.setAttribute('aria-label', 'Vehicle position');
-      el.style.cssText = 'position:absolute;transform:translate(-50%,-50%);width:30px;height:30px;border-radius:50%;background:#A91D22;border:3px solid #fff;box-shadow:0 2px 6px rgba(28,31,38,.45);display:grid;place-items:center';
-      el.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" style="fill:#fff;transition:none"><path d="M12 2 L19 21 L12 17 L5 21 Z"/></svg>';
+      el.style.cssText = 'position:absolute;transform:translate(-50%,-50%);width:44px;height:44px;filter:drop-shadow(0 2px 3px rgba(28,31,38,.45))';
+      el.innerHTML = truckSvg();
       this.arrow = el.firstElementChild as HTMLElement;
       // A DOM overlay, not AdvancedMarkerElement: that needs a cloud mapId, which would disable the Clean styles.
       const o = new google.maps.OverlayView();

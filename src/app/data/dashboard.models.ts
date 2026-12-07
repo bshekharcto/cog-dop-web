@@ -151,7 +151,7 @@ export interface TouchpointRow {
 export interface ZoneMonitor {
   now: number;
   zones: ZoneInfo[];
-  vehicles: { regNo: string; position: LatLng; status: string }[];
+  vehicles: { regNo: string; position: LatLng; status: string; heading?: number }[];
   events: ZoneEvent[];
   skipped: SkippedCheckpoint[];
   touchpoints: TouchpointRow[];

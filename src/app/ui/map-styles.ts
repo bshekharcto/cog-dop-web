@@ -23,7 +23,19 @@ export const CLEAN_MAP_STYLES: any[] = [
   { elementType: 'labels.text.stroke', stylers: [{ color: '#ffffff' }, { weight: 3 }] },
 ];
 
-/** Map: the clean roadmap. Satellite: hybrid (imagery with city, state and road names), with the same styles so shop/POI/transit icons stay hidden. */
+/** Hybrid: real imagery with no road overlay, no POI/transit, and dark place names with a crisp white halo. */
+export const SATELLITE_MAP_STYLES: any[] = [
+  { featureType: 'poi', stylers: [{ visibility: 'off' }] },
+  { featureType: 'transit', stylers: [{ visibility: 'off' }] },
+  { featureType: 'road', elementType: 'geometry', stylers: [{ visibility: 'off' }] },
+  { featureType: 'road.local', elementType: 'labels', stylers: [{ visibility: 'off' }] },
+  { featureType: 'road', elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
+  { featureType: 'administrative.land_parcel', stylers: [{ visibility: 'off' }] },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#111827' }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: '#ffffff' }, { weight: 2.5 }] },
+];
+
+/** Map: the clean roadmap. Satellite: hybrid with its own, lighter styles. */
 export function mapViewOptions(type: MapType): { mapTypeId: MapType; styles: any[] } {
-  return { mapTypeId: type, styles: CLEAN_MAP_STYLES };
+  return { mapTypeId: type, styles: type === 'roadmap' ? CLEAN_MAP_STYLES : SATELLITE_MAP_STYLES };
 }
