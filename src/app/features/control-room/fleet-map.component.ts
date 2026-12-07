@@ -46,9 +46,10 @@ interface MarkerEntry {
  * A move between GLIDE_MIN_M and GLIDE_MAX_M glides linearly for as long as the pings were apart (clamped), so a truck
  * keeps cruising until the next ping; anything else snaps (first fix, GPS jump). Turns are quick and separate.
  */
-const GLIDE_FIRST_MS = 9500;
-const GLIDE_MIN_MS = 2000;
-const GLIDE_MAX_MS = 10500;
+const GLIDE_FIRST_MS = 16_000;
+const GLIDE_STRETCH = 1.15; // glide a little longer than the gap so the next ping lands before the truck stops
+const GLIDE_MIN_MS = 4_000;
+const GLIDE_MAX_MS = 24_000;
 const TURN_MS = 600;
 const GLIDE_MIN_M = 2;
 const GLIDE_MAX_M = 5000;
@@ -312,7 +313,7 @@ export class FleetMapComponent {
     entry.bucket = -1; // the first frame always refreshes the icon (status, alert, selection may have changed)
     const t0 = performance.now();
     const wall = Date.now();
-    const duration = entry.movedAt === undefined ? GLIDE_FIRST_MS : Math.min(GLIDE_MAX_MS, Math.max(GLIDE_MIN_MS, wall - entry.movedAt));
+    const duration = entry.movedAt === undefined ? GLIDE_FIRST_MS : Math.min(GLIDE_MAX_MS, Math.max(GLIDE_MIN_MS, (wall - entry.movedAt) * GLIDE_STRETCH));
     entry.movedAt = wall;
     const step = (now: number) => {
       const t = Math.min(1, (now - t0) / duration);
