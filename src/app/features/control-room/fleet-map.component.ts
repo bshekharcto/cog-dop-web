@@ -30,8 +30,14 @@ const STATUS_COLOR: Record<VehicleStatus, string> = {
 interface MarkerEntry {
   marker: any;
   element: HTMLElement;
+  /** Latest known position; always current, even while the marker itself is not repainted (fit-all and pan-to read it). */
   position: { lat: number; lng: number };
+  /** What the marker last showed; compared with the vehicle so unchanged markers cost nothing. */
+  rendered: { lat: number; lng: number; sig: string };
 }
+
+/** Share of the visible span added on each side when deciding whether a marker is worth repainting. */
+const VIEW_PAD = 0.25;
 
 @Component({
   selector: 'app-fleet-map',
@@ -76,9 +82,15 @@ export class FleetMapComponent {
   private geofenceCircles: any[] = [];
   private lastFitKey = '';
   private lastFocusedId: string | null = null;
+  /** Padded visible area; null until the map first settles, which means "everything is in view". */
+  private viewBounds: any = null;
+  private lastUpdate: [DopVehicle[], ReadonlyMap<string, AlertLevel>, string | null, boolean] | null = null;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
+      if (this.map && typeof google !== 'undefined' && google.maps?.event) {
+        google.maps.event.clearInstanceListeners(this.map);
+      }
       this.clearAllMarkers();
       this.clearRoutes();
     });
@@ -181,6 +193,11 @@ export class FleetMapComponent {
 
     this.zone.runOutsideAngular(() => {
       this.map = new google.maps.Map(this.mapContainer().nativeElement, mapOptions);
+      // After every pan/zoom: remember what is visible and repaint markers that moved while off-screen.
+      this.map.addListener('idle', () => {
+        this.viewBounds = this.paddedBounds();
+        if (this.lastUpdate) this.updateVehicles(...this.lastUpdate);
+      });
       setTimeout(() => {
         if (this.map && typeof google !== 'undefined' && google.maps && google.maps.event) {
           google.maps.event.trigger(this.map, 'resize');
@@ -190,11 +207,31 @@ export class FleetMapComponent {
     });
   }
 
+  /** The visible map area widened by VIEW_PAD on every side; null while the map has no bounds yet. */
+  private paddedBounds(): any {
+    const b = this.map?.getBounds?.();
+    if (!b) return null;
+    const ne = b.getNorthEast();
+    const sw = b.getSouthWest();
+    const dLat = (ne.lat() - sw.lat()) * VIEW_PAD;
+    const dLng = (ne.lng() - sw.lng()) * VIEW_PAD;
+    return new google.maps.LatLngBounds(
+      { lat: sw.lat() - dLat, lng: sw.lng() - dLng },
+      { lat: ne.lat() + dLat, lng: ne.lng() + dLng }
+    );
+  }
+
+  private inView(lat: number, lng: number): boolean {
+    return !this.viewBounds || this.viewBounds.contains({ lat, lng });
+  }
+
   /**
-   * High performance DOM elements for Google Maps Advanced Markers
-   * Optimized for 300+ streaming assets updating every 5-15s
+   * Advanced Markers: only what changed is touched. A marker is moved when its position changed and
+   * restyled when what it shows changed; markers outside the padded view keep their data position
+   * current but are repainted on the next map idle.
    */
   private updateVehicles(list: DopVehicle[], levels: ReadonlyMap<string, AlertLevel>, selectedId: string | null, isFocused: boolean): void {
+    this.lastUpdate = [list, levels, selectedId, isFocused];
     const activeIds = new Set<string>();
 
     this.zone.runOutsideAngular(() => {
@@ -203,11 +240,14 @@ export class FleetMapComponent {
         activeIds.add(v.id);
         const alert = levels.get(v.id);
         const isSelected = v.id === selectedId;
+        const { lat, lng } = v.position;
         const color = STATUS_COLOR[v.status] || '#17744a';
-        const newPos = { lat: v.position.lat, lng: v.position.lng };
+        const rotate = v.status === 'running' ? v.heading : 0;
+        const sig = `${v.regNo}|${v.status}|${rotate}|${alert ?? ''}|${isSelected}|${isFocused}${isFocused ? `|${v.speedKmph}` : ''}`;
 
         let entry = this.markers.get(v.id);
         if (!entry) {
+          const newPos = { lat, lng };
           // Create marker DOM pin
           const el = this.createVehicleElement(v, color, alert, isSelected, isFocused);
           let marker: any;
@@ -232,13 +272,22 @@ export class FleetMapComponent {
             this.zone.run(() => this.vehicleSelect.emit(v.id));
           });
 
-          entry = { marker, element: el, position: newPos };
+          entry = { marker, element: el, position: newPos, rendered: { lat, lng, sig } };
           this.markers.set(v.id, entry);
-        } else {
-          // Smooth glide/update position
-          entry.position = newPos;
-          entry.marker.position = newPos;
+          continue;
+        }
+
+        if (entry.position.lat !== lat || entry.position.lng !== lng) entry.position = { lat, lng };
+        if (!isSelected && !this.inView(lat, lng)) continue;
+
+        if (entry.rendered.lat !== lat || entry.rendered.lng !== lng) {
+          entry.marker.position = entry.position;
+          entry.rendered.lat = lat;
+          entry.rendered.lng = lng;
+        }
+        if (entry.rendered.sig !== sig) {
           this.updateVehicleElement(entry.element, v, color, alert, isSelected, isFocused);
+          entry.rendered.sig = sig;
         }
       }
 
