@@ -38,10 +38,18 @@ interface MarkerEntry {
   heading: number;
   bucket: number;
   raf?: number;
+  /** When the marker last started moving; the gap to the next move sets the glide length. */
+  movedAt?: number;
 }
 
-/** A move between GLIDE_MIN_M and GLIDE_MAX_M glides over GLIDE_MS; anything else snaps (first fix, GPS jump). */
-const GLIDE_MS = 1800;
+/**
+ * A move between GLIDE_MIN_M and GLIDE_MAX_M glides linearly for as long as the pings were apart (clamped), so a truck
+ * keeps cruising until the next ping; anything else snaps (first fix, GPS jump). Turns are quick and separate.
+ */
+const GLIDE_FIRST_MS = 9500;
+const GLIDE_MIN_MS = 2000;
+const GLIDE_MAX_MS = 10500;
+const TURN_MS = 600;
 const GLIDE_MIN_M = 2;
 const GLIDE_MAX_M = 5000;
 
@@ -259,7 +267,7 @@ export class FleetMapComponent {
           entry.marker.setOptions({ label: this.vehicleLabel(v, isSelected), zIndex });
           this.glide(entry, from, { lat, lng }, rotate, h => this.vehicleIcon(v, color, alert, isSelected, isFocused, h));
         } else {
-          if (moved) { this.stopGlide(entry); entry.marker.setPosition(entry.position); }
+          if (moved) { this.stopGlide(entry); entry.movedAt = undefined; entry.marker.setPosition(entry.position); }
           if (from.sig !== sig || moved) {
             entry.marker.setOptions({ icon: this.vehicleIcon(v, color, alert, isSelected, isFocused), label: this.vehicleLabel(v, isSelected), zIndex });
             entry.heading = rotate;
@@ -293,7 +301,7 @@ export class FleetMapComponent {
     entry.raf = undefined;
   }
 
-  /** Ease-out move from the marker's current spot (or the last target) to the new ping, turning along the shortest angle. */
+  /** Linear move from the marker's current spot (or the last target) to the new ping, turning along the shortest angle. */
   private glide(entry: MarkerEntry, lastTarget: { lat: number; lng: number }, to: { lat: number; lng: number }, toHeading: number, iconAt: (heading: number) => object): void {
     const cur = entry.raf !== undefined ? entry.marker.getPosition() : null; // mid-glide: continue from where it is drawn
     this.stopGlide(entry);
@@ -302,11 +310,14 @@ export class FleetMapComponent {
     const turn = ((toHeading - fromHeading + 540) % 360) - 180;
     entry.bucket = -1; // the first frame always refreshes the icon (status, alert, selection may have changed)
     const t0 = performance.now();
+    const wall = Date.now();
+    const duration = entry.movedAt === undefined ? GLIDE_FIRST_MS : Math.min(GLIDE_MAX_MS, Math.max(GLIDE_MIN_MS, wall - entry.movedAt));
+    entry.movedAt = wall;
     const step = (now: number) => {
-      const t = Math.min(1, (now - t0) / GLIDE_MS);
-      const e = 1 - (1 - t) ** 3;
-      entry.marker.setPosition({ lat: from.lat + (to.lat - from.lat) * e, lng: from.lng + (to.lng - from.lng) * e });
-      entry.heading = (fromHeading + turn * e + 360) % 360;
+      const t = Math.min(1, (now - t0) / duration);
+      entry.marker.setPosition({ lat: from.lat + (to.lat - from.lat) * t, lng: from.lng + (to.lng - from.lng) * t });
+      const turned = Math.min(1, (now - t0) / TURN_MS);
+      entry.heading = (fromHeading + turn * (1 - (1 - turned) ** 2) + 360) % 360;
       const bucket = Math.round(entry.heading / 15) % 24;
       if (bucket !== entry.bucket) {
         entry.bucket = bucket;
