@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { LucideAngularModule, MapPin, Pencil, Plus, Route, X } from 'lucide-angular';
@@ -6,8 +6,20 @@ import { catchError, of, switchMap } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
 import { DopFeed } from '../../data/dop-feed';
 import { DopScopeService } from '../../data/dop-scope.service';
-import { DopRoute, NewRouteStopInput, RouteKind } from '../../data/dop.models';
+import { DopRoute, LatLng, NewRouteStopInput, RouteKind } from '../../data/dop.models';
 import { BadgeComponent, CardComponent, DrawerComponent, EmptyStateComponent, Opt, SelectComponent, ToastService } from '../../ui';
+
+declare const google: any;
+
+/** Google Directions allows 25 waypoints per request (origin + destination + 23). */
+const MAX_DIRECTIONS_STOPS = 25;
+
+interface GoogleRoute {
+  state: 'idle' | 'loading' | 'ready' | 'failed';
+  km?: number;
+  path?: LatLng[];
+  key?: string;
+}
 
 interface DraftStop {
   geofenceId: string;
@@ -146,6 +158,17 @@ interface DraftStop {
           }
         </div>
 
+        @if (!editingRoute() && gRoute().state !== 'idle') {
+          <p class="rounded-lg border px-3 py-2 text-xs" role="status"
+            [class]="gRoute().state === 'failed' ? 'border-warn/40 bg-warn-wash/30 text-ink-2' : 'border-line-soft bg-canvas/30 text-ink-2'">
+            @switch (gRoute().state) {
+              @case ('loading') { Fetching the driving route from Google Maps... }
+              @case ('ready') { <strong class="text-ink">Google Maps driving route: {{ gRoute().km }} km</strong> &middot; {{ gRoute().path!.length }} road points will be saved as the route line. }
+              @default { Google Maps could not draw a driving route for these stops; the route will be saved without a road line. }
+            }
+          </p>
+        }
+
         <div class="flex justify-end gap-2 pt-2">
           <button type="button" class="btn btn-secondary" (click)="drawerOpen.set(false)" [disabled]="busy()">Cancel</button>
           <button type="submit" class="btn btn-primary" [disabled]="busy()">{{ busy() ? 'Saving...' : 'Save' }}</button>
@@ -198,6 +221,48 @@ export class RoutesSetupPage {
   protected readonly rCircle = signal('Delhi');
   protected readonly rDist = signal('250');
   protected readonly stops = signal<DraftStop[]>([]);
+  protected readonly gRoute = signal<GoogleRoute>({ state: 'idle' });
+  private dirTimer: ReturnType<typeof setTimeout> | undefined;
+  private dirKey = '';
+
+  constructor() {
+    // Re-draw the Google route a moment after the stops settle (new routes only).
+    effect(() => {
+      const stops = this.stops();
+      const centres = new Map((this.zoneData()?.zones ?? []).map(z => [z.id, z.centre]));
+      const open = this.drawerOpen() && !this.editingRoute();
+      clearTimeout(this.dirTimer);
+      const pts = stops.map(s => centres.get(s.geofenceId)).filter((c): c is LatLng => !!c);
+      if (!open || pts.length < 2 || pts.length !== stops.length || pts.length > MAX_DIRECTIONS_STOPS) {
+        this.gRoute.set({ state: 'idle' });
+        return;
+      }
+      this.gRoute.set({ state: 'loading' });
+      this.dirTimer = setTimeout(() => this.fetchGoogleRoute(pts), 600);
+    });
+  }
+
+  private fetchGoogleRoute(pts: LatLng[]): void {
+    const key = (this.dirKey = JSON.stringify(pts));
+    if (typeof google === 'undefined' || !google.maps?.DirectionsService) return void this.gRoute.set({ state: 'failed' });
+    new google.maps.DirectionsService()
+      .route({
+        origin: pts[0],
+        destination: pts[pts.length - 1],
+        waypoints: pts.slice(1, -1).map(location => ({ location, stopover: true })),
+        travelMode: google.maps.TravelMode.DRIVING,
+      })
+      .then((res: any) => {
+        if (key !== this.dirKey) return; // the stops changed while Google was answering
+        const route = res.routes?.[0];
+        const path: LatLng[] = (route?.overview_path ?? []).map((p: any) => ({ lat: p.lat(), lng: p.lng() }));
+        const metres = (route?.legs ?? []).reduce((sum: number, l: any) => sum + (l.distance?.value ?? 0), 0);
+        if (path.length < 2) throw new Error('empty route');
+        this.gRoute.set({ state: 'ready', km: Math.round(metres / 100) / 10, path, key });
+        if (metres > 0) this.rDist.set(String(Math.round(metres / 1000)));
+      })
+      .catch(() => key === this.dirKey && this.gRoute.set({ state: 'failed' }));
+  }
 
   protected setKind(v: string): void {
     this.rKind.set(v === 'MMS' ? 'MMS' : 'AIRTN');
@@ -278,7 +343,7 @@ export class RoutesSetupPage {
       this.busy.set(false);
       return this.toast.show('Enter a route name.', 'error');
     }
-    this.feed.createRoute({ name, kind: this.rKind(), circle: this.rCircle(), distanceKm: Number(this.rDist()) || 120, stops: stopInputs }).subscribe({
+    this.feed.createRoute({ name, kind: this.rKind(), circle: this.rCircle(), distanceKm: Number(this.rDist()) || 120, stops: stopInputs, ...(this.gRoute().state === 'ready' ? { path: this.gRoute().path } : {}) }).subscribe({
       next: created => {
         this.busy.set(false);
         this.drawerOpen.set(false);

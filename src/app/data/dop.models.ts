@@ -830,6 +830,8 @@ export interface NewRouteInput {
   kind: RouteKind;
   distanceKm?: number;
   stops?: NewRouteStopInput[];
+  /** Driving polyline from Google Directions; the backend stores it as the route geometry. */
+  path?: LatLng[];
 }
 
 export interface NewTripInput {
