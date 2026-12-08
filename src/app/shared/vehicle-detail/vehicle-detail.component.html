@@ -7,6 +7,7 @@
     </div>
     <p class="mt-0.5 truncate text-sm text-ink-muted">{{ v.routeName }} · {{ v.vehicleType }}@if (v.ownership) { · {{ v.ownership === 'hired' ? 'Hired' : 'Departmental' }} }</p>
   </div>
+  <ng-content />
   <button type="button" class="rounded-lg p-1.5 text-ink-muted hover:bg-line-soft hover:text-ink" (click)="closed.emit()" aria-label="Close vehicle details">
     <lucide-icon [img]="icons.x" class="h-5 w-5"></lucide-icon>
   </button>

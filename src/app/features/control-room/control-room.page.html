@@ -92,7 +92,15 @@
     @if (selectedId()) {
       <aside class="absolute inset-y-0 left-0 z-30 w-full max-w-[420px] border-r border-line bg-surface shadow-pop lg:static lg:w-[400px] lg:max-w-none lg:shrink-0 lg:shadow-none" aria-label="Vehicle">
         @if (selected(); as v) {
-          <app-vehicle-detail [vehicle]="v" [alerts]="selectedAlerts()" (closed)="select(null)" (acknowledged)="onAcknowledged($event)" />
+          <app-vehicle-detail [vehicle]="v" [alerts]="selectedAlerts()" (closed)="select(null)" (acknowledged)="onAcknowledged($event)">
+            <button type="button" (click)="following.set(!following())" [attr.aria-pressed]="following()"
+              class="flex h-7 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors"
+              [class]="following() ? 'bg-good/15 text-good' : 'text-ink hover:bg-canvas'"
+              [title]="following() ? 'Stop following this vehicle' : 'Follow this vehicle'">
+              <lucide-icon [img]="icons.follow" class="h-3.5 w-3.5"></lucide-icon>
+              <span>{{ following() ? 'Following' : 'Follow' }}</span>
+            </button>
+          </app-vehicle-detail>
         } @else if (fleet()) {
           <div class="flex h-full flex-col items-start gap-2 bg-surface p-4">
             <strong class="text-xs font-bold text-ink">Vehicle not found</strong>
@@ -171,15 +179,6 @@
           <lucide-icon [img]="icons.fit" class="h-3.5 w-3.5 text-ink-2"></lucide-icon>
           <span>Fit all</span>
         </button>
-        @if (selectedId()) {
-          <button type="button" (click)="following.set(!following())" [attr.aria-pressed]="following()"
-            class="flex h-7 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors"
-            [class]="following() ? 'bg-good/15 text-good' : 'text-ink hover:bg-canvas'"
-            [title]="following() ? 'Stop following this vehicle' : 'Follow this vehicle'">
-            <lucide-icon [img]="icons.follow" class="h-3.5 w-3.5"></lucide-icon>
-            <span>{{ following() ? 'Following' : 'Follow' }}</span>
-          </button>
-        }
         <div class="h-4 w-px bg-line"></div>
         <span class="inline-flex items-center gap-1.5 px-2 text-[11px] font-bold"
           [class]="stale() || failed() ? 'text-warn' : 'text-good'">
