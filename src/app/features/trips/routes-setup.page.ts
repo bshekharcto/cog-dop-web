@@ -238,6 +238,7 @@ export class RoutesSetupPage {
   protected readonly gRoute = signal<GoogleRoute>({ state: 'idle' });
   private dirTimer: ReturnType<typeof setTimeout> | undefined;
   private dirKey = '';
+  private editBaseline = ''; // stops as loaded, so Save only calls the API when something changed
 
   constructor() {
     // Re-draw the Google route a moment after the stops settle (new routes and Edit stops).
@@ -316,6 +317,7 @@ export class RoutesSetupPage {
         day: s.day ?? 1,
       }))
     );
+    this.editBaseline = JSON.stringify(this.stops());
     this.drawerOpen.set(true);
   }
 
@@ -347,6 +349,10 @@ export class RoutesSetupPage {
     }
 
     const editing = this.editingRoute();
+    if (editing && JSON.stringify(this.stops()) === this.editBaseline) {
+      this.drawerOpen.set(false);
+      return this.toast.show('No changes to save.', 'info');
+    }
     this.busy.set(true);
     if (editing) {
       this.feed.saveRouteStops(editing.id, stopInputs).subscribe({
