@@ -22,6 +22,7 @@ import {
   IncidentList,
   IncidentQuery,
   InstallRequest,
+  LatLng,
   LogEntry,
   NewBreakdownDispatch,
   NewContact,
@@ -218,6 +219,8 @@ export abstract class DopFeed {
   abstract deleteZone(zoneId: string): Observable<void>;
   abstract createRoute(input: NewRouteInput): Observable<DopRoute>;
   abstract saveRouteStops(routeId: string, stops: NewRouteStopInput[]): Observable<DopRoute>;
+  /** Replaces the stored road line of an existing route with a Google driving path. */
+  abstract saveRoutePath(routeId: string, path: LatLng[], distanceKm: number): Observable<void>;
   abstract createTrip(input: NewTripInput): Observable<DopTrip>;
   abstract startTrip(tripId: string): Observable<DopTrip>;
   abstract endTrip(tripId: string): Observable<DopTrip>;

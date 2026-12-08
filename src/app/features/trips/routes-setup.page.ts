@@ -28,15 +28,17 @@ interface DraftStop {
   day: number;
 }
 
-/** Full turn-by-turn road geometry (overview_path is simplified and cuts corners); drops repeated joins between steps. */
+const MAX_PATH_POINTS = 10_000;
+/** Full turn-by-turn road geometry (overview_path is simplified and cuts corners); drops repeated joins between steps, rounds to ~0.1 m and thins very long routes to keep the request small (backend cap is 20,000). */
 function fullPath(route: any): LatLng[] {
   const out: LatLng[] = [];
   for (const leg of route?.legs ?? []) for (const step of leg.steps ?? []) for (const p of step.path ?? []) {
-    const pt = { lat: p.lat(), lng: p.lng() };
+    const pt = { lat: +p.lat().toFixed(6), lng: +p.lng().toFixed(6) };
     const last = out[out.length - 1];
     if (!last || last.lat !== pt.lat || last.lng !== pt.lng) out.push(pt);
   }
-  return out;
+  const stride = Math.ceil(out.length / MAX_PATH_POINTS);
+  return stride > 1 ? out.filter((_, i) => i % stride === 0 || i === out.length - 1) : out;
 }
 
 @Component({
@@ -170,7 +172,7 @@ function fullPath(route: any): LatLng[] {
           }
         </div>
 
-        @if (!editingRoute() && gRoute().state !== 'idle') {
+        @if (gRoute().state !== 'idle') {
           <p class="rounded-lg border px-3 py-2 text-xs" role="status"
             [class]="gRoute().state === 'failed' ? 'border-warn/40 bg-warn-wash/30 text-ink-2' : 'border-line-soft bg-canvas/30 text-ink-2'">
             @switch (gRoute().state) {
@@ -238,11 +240,11 @@ export class RoutesSetupPage {
   private dirKey = '';
 
   constructor() {
-    // Re-draw the Google route a moment after the stops settle (new routes only).
+    // Re-draw the Google route a moment after the stops settle (new routes and Edit stops).
     effect(() => {
       const stops = this.stops();
       const centres = new Map((this.zoneData()?.zones ?? []).map(z => [z.id, z.centre]));
-      const open = this.drawerOpen() && !this.editingRoute();
+      const open = this.drawerOpen();
       clearTimeout(this.dirTimer);
       const pts = stops.map(s => centres.get(s.geofenceId)).filter((c): c is LatLng => !!c);
       if (!open || pts.length < 2 || pts.length !== stops.length || pts.length > MAX_DIRECTIONS_STOPS) {
@@ -349,10 +351,18 @@ export class RoutesSetupPage {
     if (editing) {
       this.feed.saveRouteStops(editing.id, stopInputs).subscribe({
         next: () => {
-          this.busy.set(false);
-          this.drawerOpen.set(false);
-          this.bump.update(n => n + 1);
-          this.toast.show(`Stops saved for "${editing.name}".`, 'success');
+          const g = this.gRoute();
+          // Stops are saved; also refresh the stored road line when Google's route is ready.
+          const path$ = g.state === 'ready' ? this.feed.saveRoutePath(editing.id, g.path!, g.km!) : of(undefined);
+          path$.subscribe({
+            next: () => this.toast.show(`Stops saved for "${editing.name}".`, 'success'),
+            error: () => this.toast.show(`Stops saved for "${editing.name}", but the road line could not be updated.`, 'error'),
+            complete: () => {
+              this.busy.set(false);
+              this.drawerOpen.set(false);
+              this.bump.update(n => n + 1);
+            },
+          });
         },
         error: () => {
           this.busy.set(false);

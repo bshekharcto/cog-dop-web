@@ -32,6 +32,7 @@ import {
   IncidentList,
   IncidentQuery,
   InstallRequest,
+  LatLng,
   LogEntry,
   NewBreakdownDispatch,
   NewContact,
@@ -578,6 +579,10 @@ export class HttpDopFeed extends DopFeed {
 
   override saveRouteStops(routeId: string, stops: NewRouteStopInput[]): Observable<DopRoute> {
     return this.http.put<DopRoute>(`${this.api}/dop/routes/${encodeURIComponent(routeId)}/stops`, stops);
+  }
+
+  override saveRoutePath(routeId: string, path: LatLng[], distanceKm: number): Observable<void> {
+    return this.http.put<void>(`${this.api}/dop/routes/${encodeURIComponent(routeId)}/path`, { path, distanceKm });
   }
 
   override createTrip(input: NewTripInput): Observable<DopTrip> {

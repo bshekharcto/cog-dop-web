@@ -4771,6 +4771,10 @@ private buildContacts(snap: DopSnapshot): DopContact[] {
     }, 200);
   }
 
+  saveRoutePath(_routeId: string, _path: LatLng[], _distanceKm: number): Observable<void> {
+    return this.reply(() => undefined, 200);
+  }
+
   createTrip(input: NewTripInput): Observable<DopTrip> {
     return this.reply(() => {
       const snap = this.world();

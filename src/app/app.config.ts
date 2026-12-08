@@ -132,6 +132,7 @@ class RoutingDopFeed extends DopFeed {
   override deleteZone = (zoneId: string) => this.active().deleteZone(zoneId);
   override createRoute = (input: Parameters<DopFeed['createRoute']>[0]) => this.active().createRoute(input);
   override saveRouteStops = (routeId: string, stops: Parameters<DopFeed['saveRouteStops']>[1]) => this.active().saveRouteStops(routeId, stops);
+  override saveRoutePath = (routeId: string, path: Parameters<DopFeed['saveRoutePath']>[1], distanceKm: number) => this.active().saveRoutePath(routeId, path, distanceKm);
   override createTrip = (input: Parameters<DopFeed['createTrip']>[0]) => this.active().createTrip(input);
   override startTrip = (tripId: string) => this.active().startTrip(tripId);
   override endTrip = (tripId: string) => this.active().endTrip(tripId);
