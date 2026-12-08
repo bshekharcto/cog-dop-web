@@ -24,7 +24,7 @@ import { loadQuery } from './load-query';
           <section>
             <div class="flex flex-wrap items-center gap-2">
               <dop-level [level]="d.level" />
-              <span class="text-sm text-ink-muted">{{ d.routeName }} · {{ d.circle }}</span>
+              <span class="text-sm text-ink-muted">{{ d.routeName || 'No route assigned' }} · {{ d.circle }}</span>
             </div>
             @if (d.issues.length) {
               <ul class="mt-3 divide-y divide-line-soft rounded-lg border border-line">
