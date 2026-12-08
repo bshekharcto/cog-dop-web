@@ -1,7 +1,7 @@
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, HostListener, inject, NgZone, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, linkedSignal, HostListener, inject, NgZone, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { Bell, Layers, List, LucideAngularModule, Maximize, Minimize, Minus, Plus, Search, TriangleAlert, X } from 'lucide-angular';
+import { Bell, Crosshair, Layers, List, LucideAngularModule, Maximize, Minimize, Minus, Plus, Search, TriangleAlert, X } from 'lucide-angular';
 import { BehaviorSubject, catchError, EMPTY, map, of, switchMap, tap } from 'rxjs';
 import { DopFeed } from '../../data/dop-feed';
 import { agoText } from '../../data/dop-format';
@@ -58,7 +58,7 @@ export class ControlRoomPage {
   protected readonly fleetMap = viewChild<FleetMapComponent>('fleetMap');
   protected readonly mapType = signal<'hybrid' | 'roadmap'>('roadmap');
 
-  protected readonly icons = { bell: Bell, layers: Layers, list: List, fit: Maximize, search: Search, warn: TriangleAlert, x: X, fullscreen: Maximize, exitFullscreen: Minimize, plus: Plus, minus: Minus };
+  protected readonly icons = { follow: Crosshair, bell: Bell, layers: Layers, list: List, fit: Maximize, search: Search, warn: TriangleAlert, x: X, fullscreen: Maximize, exitFullscreen: Minimize, plus: Plus, minus: Minus };
   protected readonly statuses = STATUSES;
   protected readonly statusLabel = STATUS_LABEL;
   protected readonly dot = STATUS_DOT;
@@ -107,6 +107,8 @@ export class ControlRoomPage {
   protected readonly listOpen = signal(window.innerWidth < 1024 ? false : readFlag('dop.cr.list', true));
 
   protected readonly selectedId = toSignal(this.route.queryParamMap.pipe(map(p => p.get('vehicle'))), { initialValue: null });
+  /** Auto-follow the selected vehicle; on whenever a vehicle gets selected, off when deselected or the user drags the map. */
+  protected readonly following = linkedSignal(() => !!this.selectedId());
 
   /** Open alerts of the picture, minus the ones acknowledged here (the next poll catches up). */
   private readonly openAlerts = computed<DopAlert[]>(() => (this.fleet()?.alerts.unacknowledged ?? []).filter(a => !this.acked().has(a.id)));

@@ -12,6 +12,7 @@ import {
   input,
   output,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { DOP_STATUS_COLORS } from '../../data/dop-palette';
@@ -88,7 +89,11 @@ export class FleetMapComponent {
   readonly fitKey = input('');
   readonly pollSeconds = input(15);
   readonly padRight = input(0);
+  /** Keep the selected truck centred while it moves. */
+  readonly following = input(false);
   readonly vehicleSelect = output<string>();
+  /** The user dragged the map, so follow should pause. */
+  readonly followPause = output<void>();
 
   protected readonly mapReady = signal(false);
 
@@ -136,13 +141,22 @@ export class FleetMapComponent {
     // Pan to selected vehicle smoothly
     effect(() => {
       const id = this.selectedId();
+      this.vehicles(); // re-run when vehicles arrive after a deep-linked selection
       if (!this.mapReady() || !id || id === this.lastFocusedId) return;
-      this.lastFocusedId = id;
       const entry = this.markers.get(id);
       if (entry && this.map) {
+        this.lastFocusedId = id;
         this.map.panTo(entry.position);
         if (this.map.getZoom() < 13) this.map.setZoom(13);
       }
+    });
+
+    // Turning follow on re-centres on the selected truck straight away
+    effect(() => {
+      const on = this.following();
+      const id = untracked(() => this.selectedId());
+      const entry = on && id && this.mapReady() ? this.markers.get(id) : undefined;
+      if (entry) this.map.panTo(entry.marker.getPosition() ?? entry.position);
     });
 
     // Draw route paths & stops/geofences
@@ -195,6 +209,7 @@ export class FleetMapComponent {
     this.zone.runOutsideAngular(() => {
       this.map = new google.maps.Map(this.mapContainer().nativeElement, mapOptions);
       // After every pan/zoom: remember what is visible and repaint markers that moved while off-screen.
+      this.map.addListener('dragstart', () => this.zone.run(() => this.followPause.emit()));
       this.map.addListener('idle', () => {
         this.viewBounds = this.paddedBounds();
         if (this.lastUpdate) this.updateVehicles(...this.lastUpdate);
@@ -269,7 +284,7 @@ export class FleetMapComponent {
           entry.marker.setOptions({ label: this.vehicleLabel(v, isSelected), zIndex });
           this.glide(entry, from, { lat, lng }, rotate, h => this.vehicleIcon(v, color, alert, isSelected, isFocused, h));
         } else {
-          if (moved) { this.stopGlide(entry); entry.movedAt = undefined; entry.marker.setPosition(entry.position); }
+          if (moved) { this.stopGlide(entry); entry.movedAt = undefined; entry.marker.setPosition(entry.position); if (this.followTarget(entry)) this.map.setCenter(entry.position); }
           if (from.sig !== sig || moved) {
             entry.marker.setOptions({ icon: this.vehicleIcon(v, color, alert, isSelected, isFocused, entry.raf !== undefined ? entry.heading : rotate), label: this.vehicleLabel(v, isSelected), zIndex });
             if (entry.raf === undefined) entry.heading = rotate;
@@ -298,6 +313,11 @@ export class FleetMapComponent {
     return Math.hypot(dLat, dLng);
   }
 
+  private followTarget(entry: MarkerEntry): boolean {
+    const id = this.selectedId();
+    return this.following() && !!id && this.markers.get(id) === entry;
+  }
+
   private stopGlide(entry: MarkerEntry): void {
     if (entry.raf !== undefined) cancelAnimationFrame(entry.raf);
     entry.raf = undefined;
@@ -317,7 +337,9 @@ export class FleetMapComponent {
     entry.movedAt = wall;
     const step = (now: number) => {
       const t = Math.min(1, (now - t0) / duration);
-      entry.marker.setPosition({ lat: from.lat + (to.lat - from.lat) * t, lng: from.lng + (to.lng - from.lng) * t });
+      const pos = { lat: from.lat + (to.lat - from.lat) * t, lng: from.lng + (to.lng - from.lng) * t };
+      entry.marker.setPosition(pos);
+      if (this.followTarget(entry)) this.map.setCenter(pos);
       const turned = Math.min(1, (now - t0) / TURN_MS);
       entry.heading = (fromHeading + turn * (1 - (1 - turned) ** 2) + 360) % 360;
       const bucket = Math.round(entry.heading / 15) % 24;

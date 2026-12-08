@@ -109,7 +109,7 @@
     <div class="relative min-w-0 flex-1">
       <app-fleet-map #fleetMap [vehicles]="filtered()" [alerts]="levels()" [selectedId]="selectedId()" [routes]="routes()"
         [showVehicles]="showVehicles()" [showRoutes]="showRoutes()" [showStops]="showStops()" [focusRouteId]="focusRouteId()"
-        [isFocusedView]="isFocusedView()" [mapType]="mapType()" [fitKey]="fitKey()" [pollSeconds]="feed.pollSeconds" [padRight]="0" (vehicleSelect)="select($event)" />
+        [isFocusedView]="isFocusedView()" [mapType]="mapType()" [fitKey]="fitKey()" [pollSeconds]="feed.pollSeconds" [padRight]="0" [following]="following()" (followPause)="following.set(false)" (vehicleSelect)="select($event)" />
 
       <!-- Unified Top-Left Control Panel: Map Style & Overlays (Solid Background Light & Dark) -->
       <div class="absolute left-3 top-3 z-10 flex flex-col gap-2 rounded-xl border border-line bg-surface p-2 shadow-card text-ink" [class.w-52]="!isFullscreen()" [class.w-auto]="isFullscreen()">
@@ -171,6 +171,15 @@
           <lucide-icon [img]="icons.fit" class="h-3.5 w-3.5 text-ink-2"></lucide-icon>
           <span>Fit all</span>
         </button>
+        @if (selectedId()) {
+          <button type="button" (click)="following.set(!following())" [attr.aria-pressed]="following()"
+            class="flex h-7 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors"
+            [class]="following() ? 'bg-good/15 text-good' : 'text-ink hover:bg-canvas'"
+            [title]="following() ? 'Stop following this vehicle' : 'Follow this vehicle'">
+            <lucide-icon [img]="icons.follow" class="h-3.5 w-3.5"></lucide-icon>
+            <span>{{ following() ? 'Following' : 'Follow' }}</span>
+          </button>
+        }
         <div class="h-4 w-px bg-line"></div>
         <span class="inline-flex items-center gap-1.5 px-2 text-[11px] font-bold"
           [class]="stale() || failed() ? 'text-warn' : 'text-good'">
