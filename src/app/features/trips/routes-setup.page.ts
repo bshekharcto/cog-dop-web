@@ -186,7 +186,11 @@ function fullPath(route: any): LatLng[] {
           </p>
         }
 
-        <div class="flex justify-end gap-2 pt-2">
+        <div class="flex items-center justify-end gap-2 pt-2">
+          @if (editingRoute()) {
+            <button type="button" class="btn btn-secondary mr-auto" (click)="regenerateRoad()" [disabled]="busy() || !stopsUnchanged() || gRoute().state !== 'ready'"
+              [title]="stopsUnchanged() ? 'Redraw the stored road line from Google Maps without changing stops' : 'Stops changed: Save already refreshes the road line'">Regenerate road</button>
+          }
           <button type="button" class="btn btn-secondary" (click)="drawerOpen.set(false)" [disabled]="busy()">Cancel</button>
           <button type="submit" class="btn btn-primary" [disabled]="busy()">{{ busy() ? 'Saving...' : 'Save' }}</button>
         </div>
@@ -334,6 +338,30 @@ export class RoutesSetupPage {
 
   protected removeStop(idx: number): void {
     this.stops.update(list => list.filter((_, i) => i !== idx));
+  }
+
+  protected stopsUnchanged(): boolean {
+    return JSON.stringify(this.stops()) === this.editBaseline;
+  }
+
+  /** Redraws only the stored road line for the saved stops (no stop changes). */
+  protected regenerateRoad(): void {
+    const editing = this.editingRoute();
+    const g = this.gRoute();
+    if (!editing || this.busy() || g.state !== 'ready' || !this.stopsUnchanged()) return;
+    this.busy.set(true);
+    this.feed.saveRoutePath(editing.id, g.path!, g.km!).subscribe({
+      next: () => this.toast.show(`Road line regenerated for "${editing.name}".`, 'success'),
+      error: () => {
+        this.busy.set(false);
+        this.toast.show('Could not regenerate the road line.', 'error');
+      },
+      complete: () => {
+        this.busy.set(false);
+        this.drawerOpen.set(false);
+        this.bump.update(n => n + 1);
+      },
+    });
   }
 
   protected save(): void {
