@@ -15,11 +15,12 @@ interface Group {
 /** One side of the hub board (arrivals or departures): rows grouped by what the control room asks first. */
 @Component({
   selector: 'app-hub-side',
+  host: { class: 'block' },
   standalone: true,
   imports: [DatePipe, BadgeComponent, CardComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <ui-card [title]="title()" [subtitle]="rows().length + ' in this time window'" [flush]="true">
+    <ui-card class="h-full" [title]="title()" [subtitle]="rows().length + ' in this time window'" [flush]="true">
       @if (groups().length === 0) {
         <p class="px-5 py-8 text-center text-sm text-ink-muted">No {{ title().toLowerCase() }} in this time window.</p>
       } @else {

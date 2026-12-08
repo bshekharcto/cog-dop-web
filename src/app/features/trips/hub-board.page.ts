@@ -153,7 +153,7 @@ const START: Load = { status: 'loading', data: null, error: '' };
               />
             </div>
           } @else {
-            <div class="grid items-start gap-4 min-[1400px]:grid-cols-2">
+            <div class="grid gap-4 min-[1400px]:grid-cols-2">
               <app-hub-side
                 title="Arrivals"
                 kind="arrival"
