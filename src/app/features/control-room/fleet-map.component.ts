@@ -54,6 +54,46 @@ const GLIDE_MAX_MS = 24_000;
 const TURN_MS = 600;
 const GLIDE_MIN_M = 2;
 const GLIDE_MAX_M = 5000;
+const ROUTE_SNAP_M = 80; // both ends of a glide must be this close to a route line to follow its bends
+const ROUTE_ARC_RATIO = 2; // ...and the route arc between them at most this many times the straight chord
+const ZOOM_QUIET_MS = 450; // follow stays out of the way while the user zooms
+
+type Pt = { lat: number; lng: number };
+
+/** The route vertices a truck passes between two pings, or null when it is off-route or the arc is not a plausible bend. */
+function routeLeg(routes: DopRoute[], a: Pt, b: Pt): Pt[] | null {
+  const k = 111_320 * Math.cos((a.lat * Math.PI) / 180);
+  const xy = (p: Pt) => [p.lng * k, p.lat * 111_320];
+  // Nearest point of a polyline to p: segment index, fraction along it, distance in metres.
+  const snap = (path: Pt[], p: Pt) => {
+    const [px, py] = xy(p);
+    let best = { i: 0, u: 0, d: Infinity };
+    for (let i = 0; i < path.length - 1; i++) {
+      const [x1, y1] = xy(path[i]);
+      const [x2, y2] = xy(path[i + 1]);
+      const dx = x2 - x1, dy = y2 - y1, len2 = dx * dx + dy * dy;
+      const u = len2 ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2)) : 0;
+      const d = Math.hypot(px - (x1 + u * dx), py - (y1 + u * dy));
+      if (d < best.d) best = { i, u, d };
+    }
+    return best;
+  };
+  const chord = Math.hypot(xy(b)[0] - xy(a)[0], xy(b)[1] - xy(a)[1]);
+  for (const r of routes) {
+    const path = r.path?.length ? r.path : r.stops; // the same line drawRoutes draws
+    if (!path || path.length < 3) continue;
+    const sa = snap(path, a), sb = snap(path, b);
+    if (sa.d > ROUTE_SNAP_M || sb.d > ROUTE_SNAP_M) continue;
+    const fwd = sa.i + sa.u <= sb.i + sb.u;
+    const [lo, hi] = fwd ? [sa, sb] : [sb, sa];
+    const mid = path.slice(lo.i + 1, hi.i + 1);
+    const leg = fwd ? [a, ...mid, b] : [a, ...mid.reverse(), b];
+    let arc = 0;
+    for (let i = 1; i < leg.length; i++) arc += Math.hypot(xy(leg[i])[0] - xy(leg[i - 1])[0], xy(leg[i])[1] - xy(leg[i - 1])[1]);
+    if (mid.length && arc <= GLIDE_MAX_M && arc <= ROUTE_ARC_RATIO * chord) return leg;
+  }
+  return null;
+}
 
 /** Share of the visible span added on each side when deciding whether a marker is worth repainting. */
 const VIEW_PAD = 0.25;
@@ -104,6 +144,7 @@ export class FleetMapComponent {
   private geofenceCircles: any[] = [];
   private lastFitKey = '';
   private lastFocusedId: string | null = null;
+  private lastZoomAt = 0;
   /** Padded visible area; null until the map first settles, which means "everything is in view". */
   private viewBounds: any = null;
   private lastUpdate: [DopVehicle[], ReadonlyMap<string, AlertLevel>, string | null, boolean] | null = null;
@@ -176,6 +217,7 @@ export class FleetMapComponent {
   zoomIn(): void {
     if (this.map) {
       this.zone.runOutsideAngular(() => {
+        this.lastZoomAt = Date.now();
         this.map.setZoom(this.map.getZoom() + 1);
       });
     }
@@ -184,6 +226,7 @@ export class FleetMapComponent {
   zoomOut(): void {
     if (this.map) {
       this.zone.runOutsideAngular(() => {
+        this.lastZoomAt = Date.now();
         this.map.setZoom(this.map.getZoom() - 1);
       });
     }
@@ -209,6 +252,8 @@ export class FleetMapComponent {
     this.zone.runOutsideAngular(() => {
       this.map = new google.maps.Map(this.mapContainer().nativeElement, mapOptions);
       // After every pan/zoom: remember what is visible and repaint markers that moved while off-screen.
+      this.map.addListener('zoom_changed', () => (this.lastZoomAt = Date.now()));
+      this.mapContainer().nativeElement.addEventListener('wheel', () => (this.lastZoomAt = Date.now()), { passive: true });
       this.map.addListener('dragstart', () => this.zone.run(() => this.followPause.emit()));
       this.map.addListener('idle', () => {
         this.viewBounds = this.paddedBounds();
@@ -284,7 +329,7 @@ export class FleetMapComponent {
           entry.marker.setOptions({ label: this.vehicleLabel(v, isSelected), zIndex });
           this.glide(entry, from, { lat, lng }, rotate, h => this.vehicleIcon(v, color, alert, isSelected, isFocused, h));
         } else {
-          if (moved) { this.stopGlide(entry); entry.movedAt = undefined; entry.marker.setPosition(entry.position); if (this.followTarget(entry)) this.map.setCenter(entry.position); }
+          if (moved) { this.stopGlide(entry); entry.movedAt = undefined; entry.marker.setPosition(entry.position); if (this.followTarget(entry) && Date.now() - this.lastZoomAt > ZOOM_QUIET_MS) this.map.setCenter(entry.position); }
           if (from.sig !== sig || moved) {
             entry.marker.setOptions({ icon: this.vehicleIcon(v, color, alert, isSelected, isFocused, entry.raf !== undefined ? entry.heading : rotate), label: this.vehicleLabel(v, isSelected), zIndex });
             if (entry.raf === undefined) entry.heading = rotate;
@@ -318,6 +363,11 @@ export class FleetMapComponent {
     return this.following() && !!id && this.markers.get(id) === entry;
   }
 
+  private bearing(a: Pt, b: Pt): number {
+    const dy = b.lat - a.lat, dx = (b.lng - a.lng) * Math.cos((a.lat * Math.PI) / 180);
+    return (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360;
+  }
+
   private stopGlide(entry: MarkerEntry): void {
     if (entry.raf !== undefined) cancelAnimationFrame(entry.raf);
     entry.raf = undefined;
@@ -335,13 +385,30 @@ export class FleetMapComponent {
     const wall = Date.now();
     const duration = entry.movedAt === undefined ? GLIDE_FIRST_MS : Math.min(GLIDE_MAX_MS, Math.max(GLIDE_MIN_MS, (wall - entry.movedAt) * GLIDE_STRETCH));
     entry.movedAt = wall;
+    // On a route bend the truck follows the polyline vertices at constant speed and turns with each segment.
+    const leg = routeLeg(this.routes(), from, to);
+    const cum = [0];
+    leg?.forEach((p, i) => i && cum.push(cum[i - 1] + this.metersBetween(leg[i - 1], p)));
+    let prev = t0;
     const step = (now: number) => {
       const t = Math.min(1, (now - t0) / duration);
-      const pos = { lat: from.lat + (to.lat - from.lat) * t, lng: from.lng + (to.lng - from.lng) * t };
+      let pos: Pt;
+      if (leg) {
+        const d = t * cum[cum.length - 1];
+        let i = 1;
+        while (i < cum.length - 1 && cum[i] < d) i++;
+        const u = cum[i] > cum[i - 1] ? (d - cum[i - 1]) / (cum[i] - cum[i - 1]) : 1;
+        pos = { lat: leg[i - 1].lat + (leg[i].lat - leg[i - 1].lat) * u, lng: leg[i - 1].lng + (leg[i].lng - leg[i - 1].lng) * u };
+        const want = this.bearing(leg[i - 1], leg[i]);
+        entry.heading = (entry.heading + (((want - entry.heading + 540) % 360) - 180) * Math.min(1, (now - prev) / 250) + 360) % 360;
+        prev = now;
+      } else {
+        pos = { lat: from.lat + (to.lat - from.lat) * t, lng: from.lng + (to.lng - from.lng) * t };
+        const turned = Math.min(1, (now - t0) / TURN_MS);
+        entry.heading = (fromHeading + turn * (1 - (1 - turned) ** 2) + 360) % 360;
+      }
       entry.marker.setPosition(pos);
-      if (this.followTarget(entry)) this.map.setCenter(pos);
-      const turned = Math.min(1, (now - t0) / TURN_MS);
-      entry.heading = (fromHeading + turn * (1 - (1 - turned) ** 2) + 360) % 360;
+      if (this.followTarget(entry) && Date.now() - this.lastZoomAt > ZOOM_QUIET_MS) this.map.setCenter(pos);
       const bucket = Math.round(entry.heading / 15) % 24;
       if (bucket !== entry.bucket) {
         entry.bucket = bucket;
