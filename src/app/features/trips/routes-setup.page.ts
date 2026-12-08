@@ -170,6 +170,9 @@ function fullPath(route: any): LatLng[] {
               </div>
             </div>
           }
+          @if (zoneOpts().length > 0) {
+            <p class="text-xs text-ink-muted">Hub not in the list? <a routerLink="/dashboard/zones" class="font-semibold text-red underline">Add it in Zones &rarr;</a></p>
+          }
         </div>
 
         @if (gRoute().state !== 'idle') {
