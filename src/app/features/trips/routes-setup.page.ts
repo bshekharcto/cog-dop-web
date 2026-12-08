@@ -28,6 +28,17 @@ interface DraftStop {
   day: number;
 }
 
+/** Full turn-by-turn road geometry (overview_path is simplified and cuts corners); drops repeated joins between steps. */
+function fullPath(route: any): LatLng[] {
+  const out: LatLng[] = [];
+  for (const leg of route?.legs ?? []) for (const step of leg.steps ?? []) for (const p of step.path ?? []) {
+    const pt = { lat: p.lat(), lng: p.lng() };
+    const last = out[out.length - 1];
+    if (!last || last.lat !== pt.lat || last.lng !== pt.lng) out.push(pt);
+  }
+  return out;
+}
+
 @Component({
   selector: 'app-routes-setup-page',
   standalone: true,
@@ -119,7 +130,7 @@ interface DraftStop {
 
         <div class="space-y-2 border-t border-line-soft pt-3">
           <div class="flex items-center justify-between">
-            <span class="text-sm font-medium text-ink">Ordered stops &amp; timetable</span>
+            <span class="text-sm font-medium text-ink">Ordered stops &amp; timetable (24-hour HH:MM)</span>
             <button type="button" class="btn btn-secondary !h-8 px-2.5 text-xs" (click)="addStop()">
               <lucide-icon [img]="icons.plus" class="h-3.5 w-3.5" aria-hidden="true" /> Add stop
             </button>
@@ -131,6 +142,7 @@ interface DraftStop {
             </p>
           }
 
+          <datalist id="time24">@for (t of timeSlots; track t) {<option [value]="t"></option>}</datalist>
           @for (s of stops(); track $index) {
             <div class="grid grid-cols-12 items-end gap-2 rounded-lg border border-line-soft bg-canvas/30 p-2.5">
               <div class="col-span-5">
@@ -139,11 +151,11 @@ interface DraftStop {
               </div>
               <div class="col-span-2">
                 <label class="label">Arrival</label>
-                <input type="time" class="input !px-2 text-xs" [value]="s.plannedArrival" (input)="patchStop($index, { plannedArrival: $any($event.target).value })" />
+                <input type="text" list="time24" inputmode="numeric" maxlength="5" placeholder="HH:MM" class="input !px-2 text-xs" [value]="s.plannedArrival" (change)="setTime($index, 'plannedArrival', $event)" />
               </div>
               <div class="col-span-2">
                 <label class="label">Depart</label>
-                <input type="time" class="input !px-2 text-xs" [value]="s.plannedDeparture" (input)="patchStop($index, { plannedDeparture: $any($event.target).value })" />
+                <input type="text" list="time24" inputmode="numeric" maxlength="5" placeholder="HH:MM" class="input !px-2 text-xs" [value]="s.plannedDeparture" (change)="setTime($index, 'plannedDeparture', $event)" />
               </div>
               <div class="col-span-2">
                 <label class="label">Day</label>
@@ -255,13 +267,25 @@ export class RoutesSetupPage {
       .then((res: any) => {
         if (key !== this.dirKey) return; // the stops changed while Google was answering
         const route = res.routes?.[0];
-        const path: LatLng[] = (route?.overview_path ?? []).map((p: any) => ({ lat: p.lat(), lng: p.lng() }));
+        const path = fullPath(route);
         const metres = (route?.legs ?? []).reduce((sum: number, l: any) => sum + (l.distance?.value ?? 0), 0);
         if (path.length < 2) throw new Error('empty route');
         this.gRoute.set({ state: 'ready', km: Math.round(metres / 100) / 10, path, key });
         if (metres > 0) this.rDist.set(String(Math.round(metres / 1000)));
       })
       .catch(() => key === this.dirKey && this.gRoute.set({ state: 'failed' }));
+  }
+
+  protected readonly timeSlots = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`);
+
+  /** Accepts 13:00, 1300, 9:5 -> "HH:mm"; anything invalid clears the field. */
+  protected setTime(i: number, field: 'plannedArrival' | 'plannedDeparture', e: Event): void {
+    const el = e.target as HTMLInputElement;
+    const m = /^(\d{1,2}):?(\d{2})$|^(\d{1,2}):(\d)$/.exec(el.value.trim());
+    const h = m ? +(m[1] ?? m[3]) : -1, min = m ? +(m[2] ?? m[4]) : -1;
+    const v = h >= 0 && h < 24 && min >= 0 && min < 60 ? `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}` : '';
+    el.value = v;
+    this.patchStop(i, { [field]: v });
   }
 
   protected setKind(v: string): void {
