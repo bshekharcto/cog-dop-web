@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { LucideAngularModule, MapPin, Pencil, Plus, Route, X } from 'lucide-angular';
@@ -8,6 +8,7 @@ import { DopFeed } from '../../data/dop-feed';
 import { DopScopeService } from '../../data/dop-scope.service';
 import { DopRoute, LatLng, NewRouteStopInput, RouteKind } from '../../data/dop.models';
 import { BadgeComponent, CardComponent, DrawerComponent, EmptyStateComponent, Opt, SelectComponent, ToastService } from '../../ui';
+import { simplifyPath } from './simplify-path';
 
 declare const google: any;
 
@@ -18,6 +19,8 @@ interface GoogleRoute {
   state: 'idle' | 'loading' | 'ready' | 'failed';
   km?: number;
   path?: LatLng[];
+  /** Road points Google returned, before simplifying. */
+  fullPoints?: number;
   key?: string;
 }
 
@@ -175,7 +178,7 @@ function fullPath(route: any): LatLng[] {
             [class]="gRoute().state === 'failed' ? 'border-warn/40 bg-warn-wash/30 text-ink-2' : 'border-line-soft bg-canvas/30 text-ink-2'">
             @switch (gRoute().state) {
               @case ('loading') { Fetching the driving route from Google Maps... }
-              @case ('ready') { <strong class="text-ink">Google Maps driving route: {{ gRoute().km }} km</strong> &middot; {{ gRoute().path!.length }} road points will be saved as the route line. }
+              @case ('ready') { <strong class="text-ink">Google Maps driving route: {{ gRoute().km }} km</strong> &middot; {{ gRoute().path!.length }} road points will be saved as the route line@if (gRoute().fullPoints! > gRoute().path!.length) { (simplified from {{ gRoute().fullPoints }})}. }
               @default { Google Maps could not draw a driving route for these stops; the route will be saved without a road line. }
             }
           </p>
@@ -249,6 +252,9 @@ export class RoutesSetupPage {
         this.gRoute.set({ state: 'idle' });
         return;
       }
+      // Only the stop locations shape the road: editing a time or day must not throw away a route Google already drew.
+      const g = untracked(this.gRoute);
+      if (g.state === 'ready' && g.key === JSON.stringify(pts)) return;
       this.gRoute.set({ state: 'loading' });
       this.dirTimer = setTimeout(() => this.fetchGoogleRoute(pts), 600);
     });
@@ -267,10 +273,12 @@ export class RoutesSetupPage {
       .then((res: any) => {
         if (key !== this.dirKey) return; // the stops changed while Google was answering
         const route = res.routes?.[0];
-        const path = fullPath(route);
+        const full = fullPath(route);
         const metres = (route?.legs ?? []).reduce((sum: number, l: any) => sum + (l.distance?.value ?? 0), 0);
-        if (path.length < 2) throw new Error('empty route');
-        this.gRoute.set({ state: 'ready', km: Math.round(metres / 100) / 10, path, key });
+        if (full.length < 2) throw new Error('empty route');
+        // Long routes return tens of thousands of points; keep the shape, drop the redundant ones (and stay under the backend limit).
+        const path = simplifyPath(full);
+        this.gRoute.set({ state: 'ready', km: Math.round(metres / 100) / 10, path, fullPoints: full.length, key });
         if (metres > 0) this.rDist.set(String(Math.round(metres / 1000)));
       })
       .catch(() => key === this.dirKey && this.gRoute.set({ state: 'failed' }));
@@ -278,12 +286,17 @@ export class RoutesSetupPage {
 
   protected readonly timeSlots = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`);
 
-  /** Accepts 13:00, 1300, 9:5 -> "HH:mm"; anything invalid clears the field. */
+  /**
+   * Accepts 13:00, 9:50, 0950, 950 -> "HH:mm". Minutes must be two digits: "9:5" is ambiguous (09:05 or 09:50?), so it is
+   * rejected rather than guessed. An invalid entry clears the field and says why; an empty field stays empty.
+   */
   protected setTime(i: number, field: 'plannedArrival' | 'plannedDeparture', e: Event): void {
     const el = e.target as HTMLInputElement;
-    const m = /^(\d{1,2}):?(\d{2})$|^(\d{1,2}):(\d)$/.exec(el.value.trim());
-    const h = m ? +(m[1] ?? m[3]) : -1, min = m ? +(m[2] ?? m[4]) : -1;
+    const raw = el.value.trim();
+    const m = /^(\d{1,2}):?(\d{2})$/.exec(raw);
+    const h = m ? +m[1] : -1, min = m ? +m[2] : -1;
     const v = h >= 0 && h < 24 && min >= 0 && min < 60 ? `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}` : '';
+    if (raw && !v) this.toast.show(`"${raw}" is not a valid time. Use 24-hour HH:MM, e.g. 09:50.`, 'error');
     el.value = v;
     this.patchStop(i, { [field]: v });
   }
@@ -367,6 +380,11 @@ export class RoutesSetupPage {
       this.busy.set(false);
       return this.toast.show('Enter a route name.', 'error');
     }
+    if (this.gRoute().state === 'loading') {
+      // Saving now would create the route without its road line.
+      this.busy.set(false);
+      return this.toast.show('Still fetching the driving route from Google Maps. Save again in a moment.', 'error');
+    }
     this.feed.createRoute({ name, kind: this.rKind(), circle: this.rCircle(), distanceKm: Number(this.rDist()) || 120, stops: stopInputs, ...(this.gRoute().state === 'ready' ? { path: this.gRoute().path } : {}) }).subscribe({
       next: created => {
         this.busy.set(false);
@@ -374,9 +392,9 @@ export class RoutesSetupPage {
         this.bump.update(n => n + 1);
         this.toast.show(`Route "${created.name}" created.`, 'success');
       },
-      error: () => {
+      error: (e: { error?: { message?: string } }) => {
         this.busy.set(false);
-        this.toast.show('Could not create route.', 'error');
+        this.toast.show(e?.error?.message ? `Could not create route: ${e.error.message}` : 'Could not create route.', 'error');
       },
     });
   }
