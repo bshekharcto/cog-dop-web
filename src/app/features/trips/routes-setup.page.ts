@@ -6,6 +6,7 @@ import { catchError, of, switchMap } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
 import { DopFeed } from '../../data/dop-feed';
 import { DopScopeService } from '../../data/dop-scope.service';
+import { simplifyToCap } from './path-simplify';
 import { DopRoute, LatLng, NewRouteStopInput, RouteKind } from '../../data/dop.models';
 import { BadgeComponent, CardComponent, DrawerComponent, EmptyStateComponent, Opt, SelectComponent, ToastService } from '../../ui';
 
@@ -28,8 +29,9 @@ interface DraftStop {
   day: number;
 }
 
-const MAX_PATH_POINTS = 10_000;
-/** Full turn-by-turn road geometry (overview_path is simplified and cuts corners); drops repeated joins between steps, rounds to ~0.1 m and thins very long routes to keep the request small (backend cap is 20,000). */
+const PATH_TOLERANCE_M = 8;
+const MAX_PATH_POINTS = 2500;
+/** Full turn-by-turn road geometry (overview_path is simplified and cuts corners); drops repeated joins between steps, then Ramer-Douglas-Peucker thins it to ~8 m so curves stay exact and straight highways shrink (capped at 2,500 points). */
 function fullPath(route: any): LatLng[] {
   const out: LatLng[] = [];
   for (const leg of route?.legs ?? []) for (const step of leg.steps ?? []) for (const p of step.path ?? []) {
@@ -37,8 +39,7 @@ function fullPath(route: any): LatLng[] {
     const last = out[out.length - 1];
     if (!last || last.lat !== pt.lat || last.lng !== pt.lng) out.push(pt);
   }
-  const stride = Math.ceil(out.length / MAX_PATH_POINTS);
-  return stride > 1 ? out.filter((_, i) => i % stride === 0 || i === out.length - 1) : out;
+  return simplifyToCap(out, PATH_TOLERANCE_M, MAX_PATH_POINTS);
 }
 
 @Component({
@@ -132,7 +133,7 @@ function fullPath(route: any): LatLng[] {
 
         <div class="space-y-2 border-t border-line-soft pt-3">
           <div class="flex items-center justify-between">
-            <span class="text-sm font-medium text-ink">Ordered stops &amp; timetable (24-hour HH:MM)</span>
+            <span class="text-sm font-medium text-ink">Ordered stops &amp; timetable (24-hour HH:MM, UTC)</span>
             <button type="button" class="btn btn-secondary !h-8 px-2.5 text-xs" (click)="addStop()">
               <lucide-icon [img]="icons.plus" class="h-3.5 w-3.5" aria-hidden="true" /> Add stop
             </button>
@@ -152,11 +153,11 @@ function fullPath(route: any): LatLng[] {
                 <ui-select [label]="'Stop ' + ($index + 1)" [options]="zoneOpts()" [value]="s.geofenceId" (valueChange)="patchStop($index, { geofenceId: $event })" placeholder="Select geofence" />
               </div>
               <div class="col-span-2">
-                <label class="label">Arrival</label>
+                <label class="label">Arrival (UTC)</label>
                 <input type="text" list="time24" inputmode="numeric" maxlength="5" placeholder="HH:MM" class="input !px-2 text-xs" [value]="s.plannedArrival" (change)="setTime($index, 'plannedArrival', $event)" />
               </div>
               <div class="col-span-2">
-                <label class="label">Depart</label>
+                <label class="label">Depart (UTC)</label>
                 <input type="text" list="time24" inputmode="numeric" maxlength="5" placeholder="HH:MM" class="input !px-2 text-xs" [value]="s.plannedDeparture" (change)="setTime($index, 'plannedDeparture', $event)" />
               </div>
               <div class="col-span-2">
