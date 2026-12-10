@@ -3,7 +3,7 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { TextDialogComponent } from '../../devices/text-dialog.component';
 import { Download, LucideAngularModule, RefreshCw } from 'lucide-angular';
-import { combineLatest, map, switchMap } from 'rxjs';
+import { combineLatest, map, switchMap, take } from 'rxjs';
 import { downloadCsv, toCsv } from '../../../data/csv';
 import { DopFeed } from '../../../data/dop-feed';
 import { AuthService } from '../../../core/auth.service';
@@ -284,7 +284,7 @@ export class IncidentShiftLogPage {
   private readonly draftTexts = signal<Record<string, string>>({});
   protected readonly canAdd = computed(() => this.entryText().trim().length >= 3);
 
-  private readonly fleet = toSignal(this.feed.fleet$, { initialValue: null });
+  private readonly fleet = toSignal(this.feed.fleetSnapshots$.pipe(take(1)), { initialValue: null });
   protected readonly vehicles = computed(() => (this.fleet()?.vehicles ?? []).map(v => v.regNo).sort());
 
   private last: ShiftView | null = null;

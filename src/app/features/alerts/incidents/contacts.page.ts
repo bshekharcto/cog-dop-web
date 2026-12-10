@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { catchError, combineLatest, debounceTime, distinctUntilChanged, map, of, startWith, switchMap } from 'rxjs';
+import { catchError, combineLatest, debounceTime, distinctUntilChanged, map, of, startWith, switchMap, take } from 'rxjs';
 import { Copy, LucideAngularModule, Pencil, Phone, Plus, Search, Trash2, Truck } from 'lucide-angular';
 import { AuthService } from '../../../core/auth.service';
 import { DopFeed } from '../../../data/dop-feed';
@@ -360,7 +360,7 @@ export class IncidentContactsPage {
     ),
     { initialValue: [] as DopContact[] }
   );
-  private readonly fleet = toSignal(this.feed.fleet$.pipe(catchError(() => of(null))), { initialValue: null });
+  private readonly fleet = toSignal(this.feed.fleetSnapshots$.pipe(take(1), catchError(() => of(null))), { initialValue: null });
 
   protected readonly sectionItems = computed<SegItem[]>(() => [
     { id: 'directory', label: 'Directory', count: this.state().data?.counts?.all },

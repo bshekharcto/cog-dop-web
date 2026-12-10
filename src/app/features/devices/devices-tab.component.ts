@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, output, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { catchError, of } from 'rxjs';
+import { catchError, of, take } from 'rxjs';
 import { CircleAlert, CircleCheck, LucideAngularModule, Search, Ticket, TriangleAlert, WifiOff } from 'lucide-angular';
 import { CardComponent, EmptyStateComponent, KpiComponent, Opt, PagerComponent, SelectComponent, ToastService } from '../../ui';
 import { DopFeed } from '../../data/dop-feed';
@@ -81,7 +81,7 @@ export class DevicesTabComponent {
   protected readonly size = SIZE;
 
   // Offline is a status of the fleet feed, not a health level, so it comes from the fleet counts.
-  private readonly fleet = toSignal(this.feed.fleet$.pipe(catchError(() => of(null))), { initialValue: null });
+  private readonly fleet = toSignal(this.feed.fleetSnapshots$.pipe(take(1), catchError(() => of(null))), { initialValue: null });
   protected readonly offline = computed(() => {
     const f = this.fleet();
     return f ? f.vehicles.filter(v => v.status === 'offline' && !!v.deviceImei).length : null;

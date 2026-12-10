@@ -1,7 +1,7 @@
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { Observable, catchError, of } from 'rxjs';
+import { Observable, catchError, of, take } from 'rxjs';
 import { Clock, Download, LucideAngularModule, Search, TicketCheck, TicketPlus, TriangleAlert } from 'lucide-angular';
 import {
   BadgeComponent, CardComponent, DrawerComponent, EmptyStateComponent, KpiComponent, Opt, PagerComponent, SelectComponent, TONE_SOLID, Tone, ToastService,
@@ -101,7 +101,7 @@ export class TicketsTabComponent {
   protected readonly newVehicle = signal('');
   protected readonly newType = signal<TicketType>('OTHER');
 
-  private readonly fleet = toSignal(this.feed.fleet$.pipe(catchError(() => of(null))), { initialValue: null });
+  private readonly fleet = toSignal(this.feed.fleetSnapshots$.pipe(take(1), catchError(() => of(null))), { initialValue: null });
   protected readonly vehicleOptions = computed<Opt[]>(() =>
     (this.fleet()?.vehicles ?? []).map(v => ({ value: v.id, label: v.regNo, hint: v.routeName }))
   );

@@ -1,6 +1,6 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { BehaviorSubject, EMPTY, Observable, Subject, catchError, distinctUntilChanged, filter, map, merge, of, scan, shareReplay, skip, switchMap, tap, timer } from 'rxjs';
+import { BehaviorSubject, EMPTY, Observable, Subject, catchError, distinctUntilChanged, filter, fromEvent, map, merge, of, scan, shareReplay, skip, switchMap, tap, timer } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { AvailableList, AvailableQuery, NewShareRequest, ShareActionKind, ShareRequest } from './available.models';
 import { BosonTrackingService, LiveTrackingUpdate } from './boson-tracking.service';
@@ -56,6 +56,22 @@ import {
 } from './dop.models';
 import { AuditList, AuditQuery, ConsentList, ConsentQuery, ConsentRecord, DataRequest, DeliveryRules, PrivacySettings } from './settings.models';
 
+/** Fleet poll interval without a live connection (every screen but the Control Room, or when Boson is down). */
+const BASE_POLL_S = 15;
+/**
+ * Fleet poll interval while the live WebSocket is open. Positions come live; the poll is the safety net and the truth for
+ * online/offline, ETA, trips and alert counts, so it corrects anything the stream missed (Redis does not replay).
+ */
+const LIVE_POLL_S = 120;
+/** A vehicle with no packet for this long is offline (same rule as Beta). The browser applies it between polls. */
+const OFFLINE_AFTER_MS = 15 * 60_000;
+/** How often the browser checks for vehicles that went quiet. */
+const OFFLINE_CHECK_MS = 30_000;
+/** Live packet time and REST last-update further apart than this suggests a clock or timezone mismatch (logged once). */
+const CLOCK_SKEW_WARN_MS = 10 * 60_000;
+/** How long the socket may be closed before the poll speeds up again (Boson's 15-minute reconnect takes about a second). */
+const LIVE_GRACE_MS = 5_000;
+
 /**
  * Live HTTP adapter over cog-core-api (/api/dop/*).
  * Extends DopFeed directly so real API failures surface to the UI instead of masking errors with sample data.
@@ -68,7 +84,11 @@ export class HttpDopFeed extends DopFeed {
   private readonly api = environment.apiUrl;
 
   override readonly isSample = false;
-  override readonly pollSeconds = 15; // live positions arrive over the Boson WebSocket; this poll refreshes everything else
+  /** Seconds between fleet polls right now: BASE_POLL_S, or LIVE_POLL_S while the live WebSocket is open. */
+  private pollS = BASE_POLL_S;
+  override get pollSeconds(): number {
+    return this.pollS;
+  }
   private serverOffsetMs = 0;
 
   override now(): number {
@@ -102,18 +122,37 @@ export class HttpDopFeed extends DopFeed {
   // ---- 1. Live Fleet (REST snapshot + Boson WebSocket deltas) --------------
 
   private readonly refresh$ = new Subject<void>();
+  private readonly latest = new BehaviorSubject<FleetState | null>(null);
+  override readonly fleetLatest$ = this.latest.asObservable();
+  override readonly liveConnected$ = this.boson.liveOpen$;
   private readonly pollFailed = new BehaviorSubject(false);
   override readonly feedError$ = this.pollFailed.asObservable();
 
+  /**
+   * Poll cadence. Positions arrive over the live WebSocket while it is open (only the Control Room holds one), so the
+   * poll that refreshes alerts, statuses and trips then slows to LIVE_POLL_S. When the socket closes it returns to
+   * BASE_POLL_S, after LIVE_GRACE_MS so Boson's quick 15-minute reconnect does not change anything.
+   */
+  private readonly cadence$ = this.boson.liveOpen$.pipe(
+    // closed from the start (no live connection on this screen): normal pace at once; closed after being open: wait the grace first
+    switchMap((open, i) => (open ? of(LIVE_POLL_S) : i === 0 ? of(BASE_POLL_S) : timer(LIVE_GRACE_MS).pipe(map(() => BASE_POLL_S)))),
+    distinctUntilChanged(),
+    tap(s => (this.pollS = s))
+  );
+
   private readonly poll$ = merge(
-    timer(0, this.pollSeconds * 1000),
+    timer(0), // at once on the first subscriber
+    this.cadence$.pipe(switchMap(s => timer(s * 1000, s * 1000))),
     this.dopScope.circle$.pipe(skip(1)),
-    this.refresh$
+    this.refresh$,
+    // back on the tab: catch up at once instead of waiting up to a full interval
+    fromEvent(document, 'visibilitychange').pipe(filter(() => !document.hidden))
   ).pipe(
     filter(() => !document.hidden),
     switchMap(() =>
       this.http.get<FleetState>(`${this.api}/dop/fleet`, { params: this.withCircle() }).pipe(
         tap(state => {
+          this.latest.next(state);
           this.pollFailed.next(false);
           this.syncServerClock(state.serverTime);
           if (this.dopScope.circles.length === 0) {
@@ -131,23 +170,31 @@ export class HttpDopFeed extends DopFeed {
     )
   );
 
+  /** One server poll for the whole app, shared by fleet$ and fleetSnapshots$; replays the latest answer. */
+  private readonly snapshots$ = this.poll$.pipe(shareReplay({ bufferSize: 1, refCount: true }));
+
+  override readonly fleetSnapshots$: Observable<FleetState> = this.snapshots$;
+
   override refreshFleet(): void {
     this.refresh$.next();
   }
 
   override readonly fleet$: Observable<FleetState> = merge(
-    this.poll$.pipe(map((state) => ({ kind: 'snapshot' as const, state }))),
+    this.snapshots$.pipe(map((state) => ({ kind: 'snapshot' as const, state }))),
+    // Between polls the browser marks vehicles that went quiet as offline; the next poll confirms or corrects it.
+    timer(OFFLINE_CHECK_MS, OFFLINE_CHECK_MS).pipe(map(() => ({ kind: 'tick' as const }))),
     this.boson.connectFleetTracking().pipe(
       catchError(() => EMPTY),
       map((updates) => ({ kind: 'live' as const, updates }))
     )
   ).pipe(
     scan<
-      { kind: 'snapshot'; state: FleetState } | { kind: 'live'; updates: LiveTrackingUpdate[] },
+      { kind: 'snapshot'; state: FleetState } | { kind: 'tick' } | { kind: 'live'; updates: LiveTrackingUpdate[] },
       FleetState | null
     >((current, ev) => {
       if (ev.kind === 'snapshot') return mergeSnapshot(current, ev.state);
       if (!current) return null;
+      if (ev.kind === 'tick') return markQuietOffline(current, this.now());
       return applyLiveBatch(current, ev.updates);
     }, null),
     filter((s): s is FleetState => s !== null),
@@ -654,6 +701,26 @@ function imeiIndexOf(vehicles: DopVehicle[]): Map<string, number> {
   return index;
 }
 
+/** imei -> time of the last live packet applied, for the out-of-order guard. */
+const lastLiveTs = new Map<string, number>();
+let skewWarned = false;
+
+/** Marks vehicles with no packet for OFFLINE_AFTER_MS as offline. Returns the same object when nothing changed. */
+function markQuietOffline(current: FleetState, now: number): FleetState {
+  let vehicles: DopVehicle[] | null = null;
+  for (let i = 0; i < current.vehicles.length; i++) {
+    const v = current.vehicles[i];
+    if (v.status === 'offline' || v.lastUpdate <= 0 || now - v.lastUpdate <= OFFLINE_AFTER_MS) continue;
+    vehicles ??= current.vehicles.slice();
+    vehicles[i] = { ...v, status: 'offline', speedKmph: 0 };
+  }
+  if (!vehicles) return current;
+  imeiIndexCache.set(vehicles, imeiIndexOf(current.vehicles));
+  const counts: Record<VehicleStatus, number> = { running: 0, idle: 0, halted: 0, offline: 0 };
+  for (const v of vehicles) counts[v.status]++;
+  return { ...current, vehicles, counts, receivedAt: now };
+}
+
 /** Applies one batch (newest packet per IMEI) in a single pass: one array copy, one recount, one new state. */
 function applyLiveBatch(current: FleetState, batch: LiveTrackingUpdate[]): FleetState {
   const index = imeiIndexOf(current.vehicles);
@@ -667,16 +734,26 @@ function applyLiveBatch(current: FleetState, batch: LiveTrackingUpdate[]): Fleet
 
     const prev = (vehicles ?? current.vehicles)[idx];
     const parsedTs = u.ts ? Date.parse(u.ts) : NaN;
-    if (Number.isFinite(parsedTs) && parsedTs < prev.lastUpdate) continue;
+    // Out-of-order guard: compare with the last LIVE packet of this vehicle only. The REST last-update comes from another
+    // pipeline (DynamoDB) and can be ahead of the device's own clock, which would silently drop every live packet.
+    const lastLive = lastLiveTs.get(u.imei) ?? 0;
+    if (Number.isFinite(parsedTs) && parsedTs < lastLive) continue;
+    if (Number.isFinite(parsedTs) && Math.abs(parsedTs - prev.lastUpdate) > CLOCK_SKEW_WARN_MS && prev.lastUpdate > 0 && !skewWarned) {
+      skewWarned = true;
+      console.warn(`Live packet time ${u.ts} is far from the fleet last-update for ${u.imei}: check clocks/timezones between Boson and Beta.`);
+    }
 
-    const lastUpdate = Number.isFinite(parsedTs) ? parsedTs : now;
-    const status: VehicleStatus = (u.speed ?? 0) > 2 ? 'running' : u.ignition ? 'idle' : 'halted';
+    // A device clock running ahead must not pin the vehicle "online" in the future: never later than now.
+    const lastUpdate = Number.isFinite(parsedTs) ? Math.min(parsedTs, now) : now;
+    if (Number.isFinite(parsedTs)) lastLiveTs.set(u.imei, parsedTs);
+    const speed = u.speed ?? prev.speedKmph;
+    const status: VehicleStatus = speed > 2 ? 'running' : u.ignition ? 'idle' : 'halted';
 
     vehicles ??= current.vehicles.slice();
     vehicles[idx] = {
       ...prev,
-      position: { lat: u.lat, lng: u.lon },
-      speedKmph: u.speed ?? prev.speedKmph,
+      position: u.lat !== null && u.lon !== null ? { lat: u.lat, lng: u.lon } : prev.position,
+      speedKmph: speed,
       heading: u.heading ?? prev.heading,
       ignition: u.ignition,
       status,

@@ -185,6 +185,9 @@
           <span class="h-2 w-2 rounded-full bg-current animate-pulse" aria-hidden="true"></span>
           {{ failed() ? 'Offline' : stale() ? 'Latency ' + ageText() : 'Live · ' + ageText() }}
         </span>
+        <button type="button" (click)="refreshNow()" class="flex h-7 w-7 items-center justify-center rounded-lg text-ink-2 transition-colors hover:bg-canvas" title="Refresh from server" aria-label="Refresh from server">
+          <lucide-icon [img]="icons.refresh" class="h-3.5 w-3.5"></lucide-icon>
+        </button>
       </div>
 
       <!-- Custom Zoom Controls with Solid Background -->
@@ -201,6 +204,13 @@
           <lucide-icon [img]="icons.minus" class="h-4 w-4"></lucide-icon>
         </button>
       </div>
+
+      @if (liveDown() && !failed() && fleet()) {
+        <div class="absolute inset-x-3 bottom-3 z-10 flex flex-wrap items-center gap-2.5 rounded-xl border border-warn bg-warn-wash px-3 py-2 text-xs font-medium text-warn shadow-pop sm:inset-x-auto sm:left-4" role="status">
+          <lucide-icon [img]="icons.warn" class="h-3.5 w-3.5 shrink-0"></lucide-icon>
+          Live connection lost. Positions refresh every {{ feed.pollSeconds }} s until it returns.
+        </div>
+      }
 
       @if (failed() && fleet()) {
         <div class="absolute inset-x-3 bottom-3 z-10 flex flex-wrap items-center gap-2.5 rounded-xl border border-warn bg-warn-wash px-3 py-2 text-xs font-medium text-warn shadow-pop sm:inset-x-auto sm:left-4" role="alert">

@@ -3814,6 +3814,15 @@ private cached<T>(key: string, ttlMs: number, work: () => T): T {
     shareReplay({ bufferSize: 1, refCount: true })
   );
 
+  /** The demo has no live connection: its poll is the whole picture. */
+  get fleetSnapshots$(): Observable<FleetState> {
+    return this.fleet$;
+  }
+
+  get fleetLatest$(): Observable<FleetState | null> {
+    return this.fleet$;
+  }
+
   override refreshFleet(): void {
     this.stale();
     this.refresh$.next();

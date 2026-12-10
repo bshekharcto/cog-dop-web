@@ -147,7 +147,7 @@ export class ReportViewPage {
   protected readonly vehicleOptions = toSignal(
     this.scope.circle$.pipe(
       switchMap(() =>
-        this.feed.fleet$.pipe(
+        this.feed.fleetSnapshots$.pipe(
           take(1),
           map(f => f.vehicles.map(v => v.regNo).sort((a, b) => a.localeCompare(b)).map(r => ({ value: r, label: r }) as Opt)),
           catchError(() => of([] as Opt[]))
