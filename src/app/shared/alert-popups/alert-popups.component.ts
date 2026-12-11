@@ -96,7 +96,8 @@ export class AlertPopupsComponent {
   protected readonly more = computed(() => Math.max(0, this.items().length - MAX_VISIBLE));
 
   constructor() {
-    this.feed.fleet$.pipe(takeUntilDestroyed()).subscribe(f => this.onFleet(f));
+    // Passive: reacts to fleet pictures other screens already fetched (the Control Room), never makes a request of its own.
+    this.feed.fleetLatest$.pipe(takeUntilDestroyed()).subscribe(f => f && this.onFleet(f));
     // a change of mode removes the cards that are no longer allowed
     this.popups.mode$.pipe(takeUntilDestroyed()).subscribe(() => this.items.update(a => a.filter(p => this.popups.allows(p.alert.severity))));
     const clock = setInterval(() => this.tick(), TICK_MS);

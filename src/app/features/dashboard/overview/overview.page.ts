@@ -123,7 +123,7 @@ export class OverviewPage {
         combineLatest([
           this.feed.trips({ state: 'all', routeId: 'all', q: '', page: 0, size: 1 }),
           this.feed.incidents({ tab: 'active', type: 'all', escalatedOnly: false, q: '', page: 0, size: 1 }),
-          this.feed.fleet$.pipe(take(1)),
+          this.feed.fleetSnapshots$.pipe(take(1)),
         ]).pipe(
           map(([t, i, f]): AttentionItem[] => [
             { label: 'Alerts not acknowledged', n: f.alerts.open, link: '/alerts', tone: f.alerts.critical > 0 ? 'bad' : f.alerts.open > 0 ? 'warn' : 'good' },

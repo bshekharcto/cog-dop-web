@@ -66,6 +66,17 @@ class RoutingDopFeed extends DopFeed {
     shareReplay({ bufferSize: 1, refCount: true })
   );
 
+  override readonly fleetSnapshots$ = this.mode$.pipe(
+    switchMap(mode => (mode === 'off' ? EMPTY : mode === 'demo' ? this.demo.fleetSnapshots$ : this.http.fleetSnapshots$)),
+    shareReplay({ bufferSize: 1, refCount: true })
+  );
+
+  override readonly fleetLatest$ = this.mode$.pipe(
+    switchMap(mode => (mode === 'off' ? of(null) : mode === 'demo' ? this.demo.fleetLatest$ : this.http.fleetLatest$))
+  );
+
+  override readonly liveConnected$ = this.mode$.pipe(switchMap(mode => (mode === 'live' ? this.http.liveConnected$ : of(false))));
+
   override readonly feedError$ = this.mode$.pipe(switchMap(mode => (mode === 'live' ? this.http.feedError$ : of(false))));
   override refreshFleet = () => this.active().refreshFleet?.();
   override now = () => this.active().now();

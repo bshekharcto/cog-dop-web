@@ -230,7 +230,7 @@ export class MisWizardComponent implements OnInit {
   protected readonly routeOptions = computed<Opt[]>(() => this.routes().map(r => ({ value: r.id, label: r.name })));
   protected readonly zoneOptions = computed<Opt[]>(() => zoneNames(this.routes()).map(z => ({ value: z, label: z })));
   protected readonly vehicleOptions = toSignal(
-    this.feed.fleet$.pipe(
+    this.feed.fleetSnapshots$.pipe(
       take(1),
       map(f => f.vehicles.map(v => v.regNo).sort((a, b) => a.localeCompare(b)).map(r => ({ value: r, label: r }) as Opt)),
       catchError(() => of([] as Opt[]))

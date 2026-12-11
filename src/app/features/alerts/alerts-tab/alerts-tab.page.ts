@@ -4,7 +4,7 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, injec
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { CircleCheck, ClipboardPlus, LucideAngularModule, MapPin, OctagonAlert, Search, TriangleAlert, Volume2, VolumeX } from 'lucide-angular';
-import { combineLatest, debounceTime, distinctUntilChanged, forkJoin, map, skip, startWith, Subject, switchMap } from 'rxjs';
+import { combineLatest, debounceTime, distinctUntilChanged, forkJoin, map, startWith, Subject, switchMap } from 'rxjs';
 import { DopAlertPopups, PopupMode } from '../../../data/dop-alert-popups.service';
 import { DopAlertSound } from '../../../data/dop-alert-sound.service';
 import { DopFeed } from '../../../data/dop-feed';
@@ -137,15 +137,8 @@ export class AlertsTabPage {
       }))
     );
 
-    // The live picture says the alerts changed: reload (no timer of our own).
-    const changed$ = this.feed.fleet$.pipe(
-      map(f => `${f.alerts.open}|${f.alerts.critical}|${f.alerts.unacknowledged[0]?.id ?? ''}`),
-      distinctUntilChanged(),
-      skip(1),
-      startWith('')
-    );
-
-    combineLatest([query$, this.reload$.pipe(startWith(undefined)), changed$])
+    // Alerts load when this page opens, when a filter changes and on Refresh; nothing polls them in the background.
+    combineLatest([query$, this.reload$.pipe(startWith(undefined))])
       .pipe(
         switchMap(([q]) => loadable(this.feed.alerts(q), this.state().data)),
         takeUntilDestroyed()

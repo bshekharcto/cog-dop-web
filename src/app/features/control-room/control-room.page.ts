@@ -1,8 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, linkedSignal, HostListener, inject, NgZone, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { Bell, Crosshair, Layers, List, LucideAngularModule, Maximize, Minimize, Minus, Plus, Search, TriangleAlert, X } from 'lucide-angular';
-import { BehaviorSubject, catchError, EMPTY, map, of, switchMap, tap } from 'rxjs';
+import { Bell, Crosshair, Layers, List, LucideAngularModule, Maximize, Minimize, Minus, Plus, RefreshCw, Search, TriangleAlert, X } from 'lucide-angular';
+import { BehaviorSubject, catchError, EMPTY, map, of, switchMap, tap, timer } from 'rxjs';
+import { environment } from '../../../environments/environment';
 import { DopFeed } from '../../data/dop-feed';
 import { agoText } from '../../data/dop-format';
 import { DopScopeService } from '../../data/dop-scope.service';
@@ -58,7 +59,7 @@ export class ControlRoomPage {
   protected readonly fleetMap = viewChild<FleetMapComponent>('fleetMap');
   protected readonly mapType = signal<'hybrid' | 'roadmap'>('roadmap');
 
-  protected readonly icons = { follow: Crosshair, bell: Bell, layers: Layers, list: List, fit: Maximize, search: Search, warn: TriangleAlert, x: X, fullscreen: Maximize, exitFullscreen: Minimize, plus: Plus, minus: Minus };
+  protected readonly icons = { follow: Crosshair, bell: Bell, layers: Layers, list: List, fit: Maximize, search: Search, warn: TriangleAlert, x: X, fullscreen: Maximize, exitFullscreen: Minimize, plus: Plus, minus: Minus, refresh: RefreshCw };
   protected readonly statuses = STATUSES;
   protected readonly statusLabel = STATUS_LABEL;
   protected readonly dot = STATUS_DOT;
@@ -67,6 +68,11 @@ export class ControlRoomPage {
   private readonly retry$ = new BehaviorSubject<void>(undefined);
   protected readonly fleet = signal<FleetState | null>(null);
   protected readonly failed = signal(false);
+  /** True once the live position stream has been down for 5 s (a quick reconnect does not count). Positions then come from the 15 s poll. */
+  protected readonly liveDown = toSignal(
+    (this.feed.liveConnected$ ?? of(true)).pipe(switchMap(up => (up || !environment.bosonWsUrl ? of(false) : timer(5000).pipe(map(() => true))))),
+    { initialValue: false }
+  );
 
   protected readonly circle = toSignal(this.scope.circle$, { initialValue: this.scope.circle });
   protected readonly circleOptions = computed<Opt[]>(() => [...(this.scope.canSeeAll ? [{ value: 'all', label: 'All circles' }] : []), ...this.scope.circles.map(c => ({ value: c, label: c }))]);
@@ -191,6 +197,11 @@ export class ControlRoomPage {
   protected onEscape(): void {
     if (this.isFullscreen()) this.isFullscreen.set(false);
     if (this.selectedId()) this.select(null);
+  }
+
+  /** Asks the server for the full picture now (statuses, ETA, trips, alerts): the stream only carries positions. */
+  protected refreshNow(): void {
+    this.feed.refreshFleet?.();
   }
 
   protected reload(): void {

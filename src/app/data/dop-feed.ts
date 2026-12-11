@@ -88,11 +88,24 @@ export abstract class DopFeed {
    * poll, the last one stops it. Replays the latest value to a new subscriber.
    */
   abstract readonly fleet$: Observable<FleetState>;
+  /**
+   * The same fleet picture from the server poll only, without the live WebSocket. For everything that needs the
+   * vehicle list, statuses or alert counts but not moving positions (every screen except the Control Room map),
+   * so opening those screens does not hold a live connection. Shares the one poll with fleet$.
+   */
+  abstract readonly fleetSnapshots$: Observable<FleetState>;
+  /**
+   * The newest fleet picture any screen has already fetched, or null. Never starts a request: for the header
+   * count and the alert pop-ups, which must not cost Beta a call of their own.
+   */
+  abstract readonly fleetLatest$: Observable<FleetState | null>;
+  /** True while the live position stream is connected (false on every screen without one). */
+  readonly liveConnected$?: Observable<boolean>;
   /** True when the underlying fleet poll failed on the latest attempt. */
   readonly feedError$?: Observable<boolean>;
   /** Triggers an immediate fleet snapshot refresh when supported. */
   refreshFleet?(): void;
-  /** Seconds between two polls of fleet$ (for the "updated ... ago" and "delayed" states). */
+  /** Seconds between two polls right now (for the "updated ... ago" and "delayed" states); longer while positions arrive live. */
   abstract readonly pollSeconds: number;
   /** Server time now, epoch ms: the browser clock corrected by the last known offset. */
   abstract now(): number;

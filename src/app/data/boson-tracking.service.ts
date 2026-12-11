@@ -1,12 +1,13 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, NgZone, inject } from '@angular/core';
-import { EMPTY, Observable, Subscription } from 'rxjs';
+import { BehaviorSubject, EMPTY, Observable, Subscription, distinctUntilChanged } from 'rxjs';
 import { environment } from '../../environments/environment';
 
 export interface LiveTrackingUpdate {
   imei: string;
-  lat: number;
-  lon: number;
+  /** null when the packet carried no GPS fix: the device is alive, but its position is unchanged. */
+  lat: number | null;
+  lon: number | null;
   speed: number | null;
   heading: number | null;
   ts: string | null;
@@ -26,19 +27,14 @@ const LIVE_FLUSH_MS = 250;
 
 function parseUpdate(msg: unknown): LiveTrackingUpdate | null {
   const m = msg as Record<string, unknown> | null;
-  if (
-    typeof m?.['imei'] !== 'string' ||
-    typeof m['lat'] !== 'number' ||
-    !Number.isFinite(m['lat']) ||
-    typeof m['lon'] !== 'number' ||
-    !Number.isFinite(m['lon'])
-  ) {
-    return null;
-  }
+  if (typeof m?.['imei'] !== 'string') return null;
+  // A packet without a usable fix still proves the device is online: keep it, with no position.
+  const hasFix =
+    typeof m['lat'] === 'number' && Number.isFinite(m['lat']) && typeof m['lon'] === 'number' && Number.isFinite(m['lon']);
   return {
     imei: m['imei'],
-    lat: m['lat'],
-    lon: m['lon'],
+    lat: hasFix ? (m['lat'] as number) : null,
+    lon: hasFix ? (m['lon'] as number) : null,
     speed: typeof m['speed'] === 'number' && Number.isFinite(m['speed']) ? m['speed'] : null,
     heading: typeof m['heading'] === 'number' && Number.isFinite(m['heading']) ? m['heading'] : null,
     ts: typeof m['ts'] === 'string' ? m['ts'] : null,
@@ -61,6 +57,10 @@ function parseFrame(data: string): LiveTrackingUpdate[] {
 export class BosonTrackingService {
   private readonly http = inject(HttpClient);
   private readonly zone = inject(NgZone);
+  private readonly open$ = new BehaviorSubject(false);
+
+  /** True while the fleet WebSocket is open. The fleet poll slows down while it is, since positions arrive live. */
+  readonly liveOpen$: Observable<boolean> = this.open$.pipe(distinctUntilChanged());
 
   /**
    * Opens one fleet-wide Boson WebSocket using short-lived Beta handshake tickets.
@@ -136,6 +136,7 @@ export class BosonTrackingService {
 
               socket.onopen = () => {
                 backoffMs = 1_000;
+                if (ws === socket) this.open$.next(true);
               };
 
               socket.onmessage = (event) => {
@@ -152,7 +153,10 @@ export class BosonTrackingService {
               };
 
               socket.onclose = (ev) => {
-                if (ws === socket) ws = null;
+                if (ws === socket) {
+                  ws = null;
+                  this.open$.next(false);
+                }
                 if (stopped) return;
                 if (ev.code === REAUTH_IMMEDIATE_CODE) {
                   backoffMs = 1_000;
@@ -191,6 +195,7 @@ export class BosonTrackingService {
           stale.onerror = null;
           stale.onmessage = null;
           stale.close();
+          this.open$.next(false);
         }
         sawOffline = false;
         if (ws?.readyState === WebSocket.OPEN || ws?.readyState === WebSocket.CONNECTING) return;
@@ -224,6 +229,7 @@ export class BosonTrackingService {
           ws.close();
           ws = null;
         }
+        this.open$.next(false);
       };
     });
   }

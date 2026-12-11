@@ -3,7 +3,7 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { Router } from '@angular/router';
 import { ColDef, ICellRendererParams, RowClickedEvent, ValueGetterParams } from 'ag-grid-community';
 import { LucideAngularModule, Plus, Search, TriangleAlert } from 'lucide-angular';
-import { catchError, debounceTime, distinctUntilChanged, of, scan, Subject, switchMap } from 'rxjs';
+import { catchError, debounceTime, distinctUntilChanged, of, scan, Subject, switchMap, take } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
 import { DopFeed } from '../../data/dop-feed';
 import { Loadable, loadable } from '../../data/dop-load';
@@ -164,7 +164,7 @@ export class TripsListPage {
 
   private readonly routes = toSignal(this.feed.routes().pipe(catchError(() => of([] as DopRoute[]))), { initialValue: [] as DopRoute[] });
   protected readonly routeOptions = computed<Opt[]>(() => this.routes().map(r => ({ value: r.id, label: r.name })));
-  private readonly fleet = toSignal(this.feed.fleet$.pipe(catchError(() => of(null))), { initialValue: null });
+  private readonly fleet = toSignal(this.feed.fleetSnapshots$.pipe(take(1), catchError(() => of(null))), { initialValue: null });
   protected readonly vehicleOptions = computed<Opt[]>(() =>
     (this.fleet()?.vehicles ?? []).map(v => ({ value: v.id, label: `${v.regNo} (${v.circle})` }))
   );

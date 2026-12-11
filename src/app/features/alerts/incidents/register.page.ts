@@ -3,7 +3,7 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { LucideAngularModule, Plus, RefreshCw, Search, ShieldAlert, SquareCheckBig, TimerOff, TriangleAlert, Activity } from 'lucide-angular';
-import { combineLatest, debounceTime, distinctUntilChanged, map, startWith, switchMap } from 'rxjs';
+import { combineLatest, debounceTime, distinctUntilChanged, map, startWith, switchMap, take } from 'rxjs';
 import { DopFeed } from '../../../data/dop-feed';
 import { AuthService } from '../../../core/auth.service';
 import { loadable, Loadable } from '../../../data/dop-load';
@@ -72,7 +72,7 @@ export class IncidentRegisterPage {
   private readonly params = toSignal(this.route.queryParamMap);
 
   protected readonly vehicles = toSignal(
-    this.feed.fleet$.pipe(map(f => f.vehicles.map(v => ({ id: v.id, regNo: v.regNo })).sort((a, b) => a.regNo.localeCompare(b.regNo)))),
+    this.feed.fleetSnapshots$.pipe(take(1), map(f => f.vehicles.map(v => ({ id: v.id, regNo: v.regNo })).sort((a, b) => a.regNo.localeCompare(b.regNo)))),
     { initialValue: [] as { id: string; regNo: string }[] }
   );
 

@@ -3,7 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Clock, LucideAngularModule, X } from 'lucide-angular';
-import { catchError, of } from 'rxjs';
+import { catchError, of, take } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
 import { DopFeed } from '../../data/dop-feed';
 import { ShiftReviewService } from '../../data/shift-review.service';
@@ -20,7 +20,7 @@ import { errText } from '../../data/dop-format';
       <!-- A header button, not a floating card: nothing on the page is ever covered until the person opens it. -->
       <div class="relative" role="status" aria-label="30-minute vehicle status review due" (keydown.escape)="open.set(false)">
         <button type="button" class="btn btn-secondary !h-9 !px-2.5 border-warn text-xs font-semibold text-warn sm:!px-3"
-          aria-haspopup="dialog" [attr.aria-expanded]="open()" (click)="open.set(!open())">
+          aria-haspopup="dialog" [attr.aria-expanded]="open()" (click)="toggle()">
           <lucide-icon [img]="icons.clock" class="h-4 w-4 shrink-0" aria-hidden="true"></lucide-icon>
           <span class="hidden md:inline">Status review due</span><span class="md:hidden">Review</span>
         </button>
@@ -83,10 +83,17 @@ export class ShiftReviewPromptComponent {
   protected closeOnOutsideClick(e: Event): void {
     if (this.open() && !this.host.nativeElement.contains(e.target as Node)) this.open.set(false);
   }
+  /** Opening the review loads the offline count once if no screen has fetched a fleet picture lately. */
+  protected toggle(): void {
+    const opening = !this.open();
+    this.open.set(opening);
+    const f = this.fleet();
+    if (opening && (!f || this.feed.now() - f.serverTime > 60_000)) this.feed.fleetSnapshots$.pipe(take(1), catchError(() => of(null))).subscribe();
+  }
   protected readonly summary = signal('');
   protected readonly busy = signal(false);
 
-  private readonly fleet = toSignal(this.feed.fleet$.pipe(catchError(() => of(null))), { initialValue: null });
+  private readonly fleet = toSignal(this.feed.fleetLatest$.pipe(catchError(() => of(null))), { initialValue: null }); // passive, no request of its own
   protected readonly fleetStats = computed(() => {
     const f = this.fleet();
     if (!f) return null;
