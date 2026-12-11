@@ -65,6 +65,8 @@ const BASE_POLL_S = 15;
 const LIVE_POLL_S = 120;
 /** A vehicle with no packet for this long is offline (same rule as Beta). The browser applies it between polls. */
 const OFFLINE_AFTER_MS = 15 * 60_000;
+/** An "offline" announcement is ignored when the vehicle already has a packet this much newer than the announced last packet. */
+const OFFLINE_EVENT_TOLERANCE_MS = 120_000;
 /** How often the browser checks for vehicles that went quiet. */
 const OFFLINE_CHECK_MS = 30_000;
 /** Live packet time and REST last-update further apart than this suggests a clock or timezone mismatch (logged once). */
@@ -734,6 +736,15 @@ function applyLiveBatch(current: FleetState, batch: LiveTrackingUpdate[]): Fleet
 
     const prev = (vehicles ?? current.vehicles)[idx];
     const parsedTs = u.ts ? Date.parse(u.ts) : NaN;
+
+    // Boson says this vehicle went quiet. Apply it unless the vehicle is already offline or a newer packet came in since.
+    if (u.offline) {
+      if (prev.status === 'offline') continue;
+      if (Number.isFinite(parsedTs) && prev.lastUpdate > parsedTs + OFFLINE_EVENT_TOLERANCE_MS) continue;
+      vehicles ??= current.vehicles.slice();
+      vehicles[idx] = { ...prev, status: 'offline', speedKmph: 0 };
+      continue;
+    }
     // Out-of-order guard: compare with the last LIVE packet of this vehicle only. The REST last-update comes from another
     // pipeline (DynamoDB) and can be ahead of the device's own clock, which would silently drop every live packet.
     const lastLive = lastLiveTs.get(u.imei) ?? 0;
