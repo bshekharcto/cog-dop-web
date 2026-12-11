@@ -12,6 +12,8 @@ export interface LiveTrackingUpdate {
   heading: number | null;
   ts: string | null;
   ignition: boolean;
+  /** Boson announced this vehicle went quiet (no packet for 15 minutes). Position, speed and ignition are not meaningful. */
+  offline?: boolean;
 }
 
 interface HandshakeResponse {
@@ -28,6 +30,9 @@ const LIVE_FLUSH_MS = 250;
 function parseUpdate(msg: unknown): LiveTrackingUpdate | null {
   const m = msg as Record<string, unknown> | null;
   if (typeof m?.['imei'] !== 'string') return null;
+  if (m['type'] === 'offline') {
+    return { imei: m['imei'], lat: null, lon: null, speed: null, heading: null, ts: typeof m['ts'] === 'string' ? m['ts'] : null, ignition: false, offline: true };
+  }
   // A packet without a usable fix still proves the device is online: keep it, with no position.
   const hasFix =
     typeof m['lat'] === 'number' && Number.isFinite(m['lat']) && typeof m['lon'] === 'number' && Number.isFinite(m['lon']);
