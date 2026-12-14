@@ -36,6 +36,9 @@ function reading(n: number | null | undefined, zeroMeansMissing = false): number
   return typeof n === 'number' && Number.isFinite(n) && !(zeroMeansMissing && n === 0) ? n : null;
 }
 
+/** The trip behind the open vehicle is read again at most this often while the vehicle keeps reporting. */
+const TRIP_REFRESH_MS = 5 * 60_000;
+
 @Component({
   selector: 'app-vehicle-detail',
   standalone: true,
@@ -76,10 +79,30 @@ export class VehicleDetailComponent {
   private readonly retry$ = new Subject<void>();
   private readonly lastTrip = new Map<string, DopTrip | null>();
 
-  /** Changes when the open vehicle, its trip or its packet changes. */
+  /**
+   * Changes when the open vehicle, its trip or the trip's delay changes, and at most once per TRIP_REFRESH_MS while it
+   * keeps reporting. It must not follow every packet: the stream updates lastUpdate on each one, and each change used to
+   * send a new trip request to Beta. The next stop and ETA are worked out here from the trip's times and the clock.
+   */
   private readonly key = computed(() => {
     const v = this.vehicle();
-    return `${v.id}|${v.tripId}|${v.lastUpdate}`;
+    return `${v.id}|${v.tripId}|${v.delayMin}|${Math.floor(v.lastUpdate / TRIP_REFRESH_MS)}`;
+  });
+
+  /**
+   * Next stop and ETA, from the trip's stops: Beta's fleet list leaves both empty. The next stop is the first one the
+   * vehicle has not reached (the same rule as the stop timeline); the ETA is that stop's expected time (timetable plus the
+   * trip's current delay) minus the clock, so it counts down without any request.
+   */
+  protected readonly nextStop = computed<{ name: string; eta: string } | null>(() => {
+    const stops = this.trip().data?.stops ?? [];
+    const i = stops.findIndex((s, idx) => (idx === 0 ? s.departedAt === null : s.arrivedAt === null));
+    if (i < 0) return null;
+    const s = stops[i];
+    const at = i === 0 ? s.expectedDeparture : s.expectedArrival;
+    if (at === null) return { name: s.name, eta: 'Not available' };
+    const mins = Math.round((at - this.now()) / 60_000);
+    return { name: s.name, eta: mins >= 0 ? `${mins} min` : `${-mins} min late` };
   });
 
   protected readonly trip = toSignal(
