@@ -25,9 +25,12 @@ interface HandshakeResponse {
 
 /** Close codes emitted by Boson's `/ws/live` that require minting a fresh ticket. */
 const REAUTH_IMMEDIATE_CODE = 4010;
+const REAUTH_JITTER_MS = 15_000;
 const MAX_BACKOFF_MS = 30_000;
 /** Packets are held this long and emitted as one batch holding only the newest packet per IMEI. */
-const LIVE_FLUSH_MS = 250;
+const LIVE_FLUSH_MS = 500;
+/** A tab hidden this long closes its socket (frees a Boson connection); it reconnects the moment the tab is visible again. */
+const HIDDEN_DISCONNECT_MS = 3 * 60_000;
 
 function parseUpdate(msg: unknown): LiveTrackingUpdate | null {
   const m = msg as Record<string, unknown> | null;
@@ -82,6 +85,8 @@ export class BosonTrackingService {
       let handshakeSub: Subscription | null = null;
       let retryTimer: ReturnType<typeof setTimeout> | null = null;
       let backoffMs = 1_000;
+      let hiddenTimer: ReturnType<typeof setTimeout> | null = null;
+      let pausedForHidden = false;
 
       const pending = new Map<string, LiveTrackingUpdate>();
       let flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -102,17 +107,52 @@ export class BosonTrackingService {
         if (flushTimer === null) flushTimer = setTimeout(flush, LIVE_FLUSH_MS);
       };
 
-      const onVisible = () => {
-        if (!document.hidden && flushTimer === null) flush();
-      };
-      document.addEventListener('visibilitychange', onVisible);
-
       const clearRetry = () => {
         if (retryTimer !== null) {
           clearTimeout(retryTimer);
           retryTimer = null;
         }
       };
+
+      /** Closes the socket without triggering the backoff reconnect (handlers are detached first). */
+      const closeSocketQuietly = () => {
+        if (!ws) return;
+        const s = ws;
+        ws = null;
+        s.onclose = null;
+        s.onerror = null;
+        s.onmessage = null;
+        s.close();
+      };
+
+      const onVisible = () => {
+        if (document.hidden) {
+          if (hiddenTimer === null) {
+            hiddenTimer = setTimeout(() => {
+              hiddenTimer = null;
+              if (stopped || !document.hidden) return;
+              pausedForHidden = true;
+              clearRetry();
+              handshakeSub?.unsubscribe();
+              handshakeSub = null;
+              closeSocketQuietly();
+              this.open$.next(false);
+            }, HIDDEN_DISCONNECT_MS);
+          }
+          return;
+        }
+        if (hiddenTimer !== null) {
+          clearTimeout(hiddenTimer);
+          hiddenTimer = null;
+        }
+        if (pausedForHidden) {
+          pausedForHidden = false;
+          backoffMs = 1_000;
+          connect();
+        }
+        if (flushTimer === null) flush();
+      };
+      document.addEventListener('visibilitychange', onVisible);
 
       const scheduleReconnect = (delayMs: number) => {
         if (stopped) return;
@@ -124,7 +164,7 @@ export class BosonTrackingService {
       };
 
       const connect = () => {
-        if (stopped) return;
+        if (stopped || pausedForHidden) return;
         handshakeSub?.unsubscribe();
         handshakeSub = this.http
           .get<HandshakeResponse>(`${environment.apiUrl}/map/tracking/handshake`)
@@ -168,7 +208,8 @@ export class BosonTrackingService {
                 if (stopped) return;
                 if (ev.code === REAUTH_IMMEDIATE_CODE) {
                   backoffMs = 1_000;
-                  scheduleReconnect(0);
+                  // Spread 4010 reconnects across browsers so a shared token expiry/restart does not spike Beta.
+                  scheduleReconnect(Math.floor(Math.random() * REAUTH_JITTER_MS));
                 } else {
                   const delay = backoffMs;
                   backoffMs = Math.min(backoffMs * 2, MAX_BACKOFF_MS);
@@ -194,15 +235,10 @@ export class BosonTrackingService {
         sawOffline = true;
       };
       const onOnline = () => {
-        if (stopped) return;
+        if (stopped || pausedForHidden) return;
         // Replace sockets that survived a network drop half-open once connectivity returns.
         if (ws && (sawOffline || ws.readyState !== WebSocket.OPEN)) {
-          const stale = ws;
-          ws = null;
-          stale.onclose = null;
-          stale.onerror = null;
-          stale.onmessage = null;
-          stale.close();
+          closeSocketQuietly();
           this.open$.next(false);
         }
         sawOffline = false;
@@ -226,17 +262,13 @@ export class BosonTrackingService {
         document.removeEventListener('visibilitychange', onVisible);
         if (flushTimer !== null) clearTimeout(flushTimer);
         flushTimer = null;
+        if (hiddenTimer !== null) clearTimeout(hiddenTimer);
+        hiddenTimer = null;
         pending.clear();
         clearRetry();
         handshakeSub?.unsubscribe();
         handshakeSub = null;
-        if (ws) {
-          ws.onclose = null;
-          ws.onerror = null;
-          ws.onmessage = null;
-          ws.close();
-          ws = null;
-        }
+        closeSocketQuietly();
         this.open$.next(false);
       };
     });
