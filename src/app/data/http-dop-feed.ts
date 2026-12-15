@@ -196,7 +196,7 @@ export class HttpDopFeed extends DopFeed {
     >((current, ev) => {
       if (ev.kind === 'snapshot') return mergeSnapshot(current, ev.state);
       if (!current) return null;
-      if (ev.kind === 'tick') return markQuietOffline(current, this.now());
+      if (ev.kind === 'tick') return recountExact(markQuietOffline(current, this.now()));
       return applyLiveBatch(current, ev.updates);
     }, null),
     filter((s): s is FleetState => s !== null),
@@ -723,11 +723,29 @@ function markQuietOffline(current: FleetState, now: number): FleetState {
   return { ...current, vehicles, counts, receivedAt: now };
 }
 
-/** Applies one batch (newest packet per IMEI) in a single pass: one array copy, one recount, one new state. */
+/** The exact status counts; returns the same object when the stored counts are already right. */
+function recountExact(state: FleetState): FleetState {
+  const counts: Record<VehicleStatus, number> = { running: 0, idle: 0, halted: 0, offline: 0 };
+  for (const v of state.vehicles) counts[v.status]++;
+  const c = state.counts;
+  if (counts.running === c.running && counts.idle === c.idle && counts.halted === c.halted && counts.offline === c.offline) return state;
+  return { ...state, counts };
+}
+
+/** Applies one batch (newest packet per IMEI) in a single pass: one array copy, counts moved by difference, one new state. */
 function applyLiveBatch(current: FleetState, batch: LiveTrackingUpdate[]): FleetState {
   const index = imeiIndexOf(current.vehicles);
   const now = Date.now();
   let vehicles: DopVehicle[] | null = null;
+  // Counts move by the difference only: a vehicle that changes status leaves one bucket and joins another. The exact
+  // recount runs on every snapshot and every OFFLINE_CHECK_MS tick, so a slip here cannot last.
+  let counts: Record<VehicleStatus, number> | null = null;
+  const moveCount = (from: VehicleStatus, to: VehicleStatus) => {
+    if (from === to) return;
+    counts ??= { ...current.counts };
+    counts[from]--;
+    counts[to]++;
+  };
   let newestUpdate = 0;
 
   for (const u of batch) {
@@ -743,6 +761,7 @@ function applyLiveBatch(current: FleetState, batch: LiveTrackingUpdate[]): Fleet
       if (Number.isFinite(parsedTs) && prev.lastUpdate > parsedTs + OFFLINE_EVENT_TOLERANCE_MS) continue;
       vehicles ??= current.vehicles.slice();
       vehicles[idx] = { ...prev, status: 'offline', speedKmph: 0 };
+      moveCount(prev.status, 'offline');
       continue;
     }
     // Out-of-order guard: compare with the last LIVE packet of this vehicle only. The REST last-update comes from another
@@ -758,7 +777,8 @@ function applyLiveBatch(current: FleetState, batch: LiveTrackingUpdate[]): Fleet
     const lastUpdate = Number.isFinite(parsedTs) ? Math.min(parsedTs, now) : now;
     if (Number.isFinite(parsedTs)) lastLiveTs.set(u.imei, parsedTs);
     const speed = u.speed ?? prev.speedKmph;
-    const status: VehicleStatus = speed > 2 ? 'running' : u.ignition ? 'idle' : 'halted';
+    // Boson sends the status, computed by the same rule as Beta's fleet snapshot; the local rule is the fallback for older packets
+    const status: VehicleStatus = u.status ?? (speed > 2 ? 'running' : u.ignition ? 'idle' : 'halted');
 
     vehicles ??= current.vehicles.slice();
     vehicles[idx] = {
@@ -771,20 +791,18 @@ function applyLiveBatch(current: FleetState, batch: LiveTrackingUpdate[]): Fleet
       lastUpdate,
       offlineReason: null,
     };
+    moveCount(prev.status, status);
     newestUpdate = Math.max(newestUpdate, lastUpdate);
   }
 
   if (!vehicles) return current;
   imeiIndexCache.set(vehicles, index);
 
-  const counts: Record<VehicleStatus, number> = { running: 0, idle: 0, halted: 0, offline: 0 };
-  for (const v of vehicles) counts[v.status]++;
-
   return {
     ...current,
     serverTime: Math.max(current.serverTime, Math.min(newestUpdate, now)),
     vehicles,
-    counts,
+    counts: counts ?? current.counts,
     receivedAt: now,
   };
 }

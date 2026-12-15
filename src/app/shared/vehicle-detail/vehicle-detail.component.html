@@ -19,8 +19,8 @@
     <div><dt class="text-xs text-ink-muted">Speed</dt><dd class="font-medium text-ink">{{ v.status === 'offline' ? 'Not reporting' : (v.speedKmph | number: '1.0-0') + ' km/h' }}</dd></div>
     <div><dt class="text-xs text-ink-muted">Direction</dt><dd class="font-medium text-ink">{{ v.status === 'offline' ? 'Not reporting' : direction(v.heading) }}</dd></div>
     <div><dt class="text-xs text-ink-muted">Against timetable</dt><dd class="font-medium text-ink">{{ delay(v) }}</dd></div>
-    <div><dt class="text-xs text-ink-muted">Next stop</dt><dd class="font-medium text-ink">{{ v.nextStop || 'None' }}</dd></div>
-    <div><dt class="text-xs text-ink-muted">ETA at next stop</dt><dd class="font-medium text-ink">{{ v.etaMin !== null && v.etaMin !== undefined ? v.etaMin + ' min' : 'Not available' }}</dd></div>
+    <div><dt class="text-xs text-ink-muted">Next stop</dt><dd class="font-medium text-ink">{{ nextStop()?.name || v.nextStop || 'None' }}</dd></div>
+    <div><dt class="text-xs text-ink-muted">ETA at next stop</dt><dd class="font-medium text-ink">{{ nextStop()?.eta || (v.etaMin !== null && v.etaMin !== undefined ? v.etaMin + ' min' : 'Not available') }}</dd></div>
     <div class="col-span-2"><dt class="text-xs text-ink-muted">Mail load (India Post IT 2.0)</dt><dd class="font-medium text-ink">{{ load(v) }}</dd></div>
   </dl>
 

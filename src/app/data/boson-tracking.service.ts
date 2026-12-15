@@ -12,6 +12,8 @@ export interface LiveTrackingUpdate {
   heading: number | null;
   ts: string | null;
   ignition: boolean;
+  /** running / idle / halted as decided by Boson with Beta's rule. Absent on older packets and when the packet had no speed. */
+  status?: 'running' | 'idle' | 'halted';
   /** Boson announced this vehicle went quiet (no packet for 15 minutes). Position, speed and ignition are not meaningful. */
   offline?: boolean;
 }
@@ -44,6 +46,7 @@ function parseUpdate(msg: unknown): LiveTrackingUpdate | null {
     heading: typeof m['heading'] === 'number' && Number.isFinite(m['heading']) ? m['heading'] : null,
     ts: typeof m['ts'] === 'string' ? m['ts'] : null,
     ignition: Boolean(m['ignition']),
+    ...(m['status'] === 'running' || m['status'] === 'idle' || m['status'] === 'halted' ? { status: m['status'] } : {}),
   };
 }
 
