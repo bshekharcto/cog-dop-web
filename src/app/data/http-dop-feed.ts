@@ -210,7 +210,7 @@ export class HttpDopFeed extends DopFeed {
       if (ev.kind === 'snapshot') return mergeSnapshot(current, ev.state);
       if (!current) return null;
       if (ev.kind === 'tick') return recountExact(markQuietOffline(current, this.now()));
-      return applyLiveBatch(current, ev.updates);
+      return applyLiveBatch(current, ev.updates, this.now()); // server-synced clock: a wrong PC clock must not drop live packets
     }, null),
     filter((s): s is FleetState => s !== null),
     distinctUntilChanged(),
@@ -742,6 +742,8 @@ const lastLiveTs = new Map<string, number>();
 /** imei -> wall-clock time the last live packet was applied; a snapshot never overrides a vehicle live within LIVE_FRESH_MS. */
 const lastLiveAt = new Map<string, number>();
 const LIVE_FRESH_MS = 90_000;
+/** A live packet older than this (by its own timestamp) is ignored; Boson already drops history, this is the second line. */
+const STALE_LIVE_PACKET_MS = 180_000;
 let skewWarned = false;
 
 /** Marks vehicles with no packet for OFFLINE_AFTER_MS as offline. Returns the same object when nothing changed. */
@@ -770,9 +772,8 @@ function recountExact(state: FleetState): FleetState {
 }
 
 /** Applies one batch (newest packet per IMEI) in a single pass: one array copy, counts moved by difference, one new state. */
-function applyLiveBatch(current: FleetState, batch: LiveTrackingUpdate[]): FleetState {
+function applyLiveBatch(current: FleetState, batch: LiveTrackingUpdate[], now: number): FleetState {
   const index = imeiIndexOf(current.vehicles);
-  const now = Date.now();
   let vehicles: DopVehicle[] | null = null;
   // Counts move by the difference only: a vehicle that changes status leaves one bucket and joins another. The exact
   // recount runs on every snapshot and every OFFLINE_CHECK_MS tick, so a slip here cannot last.
@@ -801,6 +802,8 @@ function applyLiveBatch(current: FleetState, batch: LiveTrackingUpdate[]): Fleet
       moveCount(prev.status, 'offline');
       continue;
     }
+    // Safety net: a packet this old is buffered history, never live. Applying it would move the truck back and flip its status.
+    if (Number.isFinite(parsedTs) && now - parsedTs > STALE_LIVE_PACKET_MS) continue;
     // Out-of-order guard: compare with the last LIVE packet of this vehicle only. The REST last-update comes from another
     // pipeline (DynamoDB) and can be ahead of the device's own clock, which would silently drop every live packet.
     const lastLive = lastLiveTs.get(u.imei) ?? 0;
@@ -813,7 +816,7 @@ function applyLiveBatch(current: FleetState, batch: LiveTrackingUpdate[]): Fleet
     // A device clock running ahead must not pin the vehicle "online" in the future: never later than now.
     const lastUpdate = Number.isFinite(parsedTs) ? Math.min(parsedTs, now) : now;
     if (Number.isFinite(parsedTs)) lastLiveTs.set(u.imei, parsedTs);
-    lastLiveAt.set(u.imei, now);
+    lastLiveAt.set(u.imei, Date.now()); // local clock: mergeSnapshot compares it with Date.now()
     const speed = u.speed ?? prev.speedKmph;
     // Boson sends the status, computed by the same rule as Beta's fleet snapshot; the local rule is the fallback for older packets
     const status: VehicleStatus = u.status ?? (speed > 5 ? 'running' : u.ignition ? 'idle' : 'halted');
