@@ -1,6 +1,6 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { BehaviorSubject, EMPTY, Observable, Subject, catchError, distinctUntilChanged, filter, fromEvent, map, merge, of, scan, shareReplay, skip, switchMap, tap, timer } from 'rxjs';
+import { BehaviorSubject, EMPTY, Observable, ReplaySubject, Subject, catchError, distinctUntilChanged, filter, fromEvent, map, merge, of, scan, share, shareReplay, skip, switchMap, tap, timer } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { AvailableList, AvailableQuery, NewShareRequest, ShareActionKind, ShareRequest } from './available.models';
 import { BosonTrackingService, LiveTrackingUpdate } from './boson-tracking.service';
@@ -56,13 +56,16 @@ import {
 } from './dop.models';
 import { AuditList, AuditQuery, ConsentList, ConsentQuery, ConsentRecord, DataRequest, DeliveryRules, PrivacySettings } from './settings.models';
 
-/** Fleet poll interval without a live connection (every screen but the Control Room, or when Boson is down). */
-const BASE_POLL_S = 15;
+/** Fleet poll interval without a live connection (matches Cortex 1-minute DynamoDB sync). */
+const BASE_POLL_S = 60;
 /**
  * Fleet poll interval while the live WebSocket is open. Positions come live; the poll is the safety net and the truth for
  * online/offline, ETA, trips and alert counts, so it corrects anything the stream missed (Redis does not replay).
  */
 const LIVE_POLL_S = 120;
+const ROUTES_CACHE_MS = 15 * 60_000;
+const VISIBILITY_COOLDOWN_MS = 30_000;
+const WS_KEEPALIVE_MS = 30_000;
 /** A vehicle with no packet for this long is offline (same rule as Beta). The browser applies it between polls. */
 const OFFLINE_AFTER_MS = 15 * 60_000;
 /** An "offline" announcement is ignored when the vehicle already has a packet this much newer than the announced last packet. */
@@ -129,6 +132,8 @@ export class HttpDopFeed extends DopFeed {
   override readonly liveConnected$ = this.boson.liveOpen$;
   private readonly pollFailed = new BehaviorSubject(false);
   override readonly feedError$ = this.pollFailed.asObservable();
+  private lastPollAt = 0;
+  private readonly routesCache = new Map<string, { at: number; data: DopRoute[] }>();
 
   /**
    * Poll cadence. Positions arrive over the live WebSocket while it is open (only the Control Room holds one), so the
@@ -144,16 +149,24 @@ export class HttpDopFeed extends DopFeed {
 
   private readonly poll$ = merge(
     timer(0), // at once on the first subscriber
-    this.cadence$.pipe(switchMap(s => timer(s * 1000, s * 1000))),
+    this.cadence$.pipe(
+      switchMap(s => {
+        const ms = Math.round(s * 1000 * (0.85 + Math.random() * 0.3));
+        return timer(ms, ms);
+      })
+    ),
     this.dopScope.circle$.pipe(skip(1)),
     this.refresh$,
-    // back on the tab: catch up at once instead of waiting up to a full interval
-    fromEvent(document, 'visibilitychange').pipe(filter(() => !document.hidden))
+    // back on the tab: catch up at once if the last poll is older than the cooldown
+    fromEvent(document, 'visibilitychange').pipe(
+      filter(() => !document.hidden && Date.now() - this.lastPollAt >= VISIBILITY_COOLDOWN_MS)
+    )
   ).pipe(
     filter(() => !document.hidden),
     switchMap(() =>
       this.http.get<FleetState>(`${this.api}/dop/fleet`, { params: this.withCircle() }).pipe(
         tap(state => {
+          this.lastPollAt = Date.now();
           this.latest.next(state);
           this.pollFailed.next(false);
           this.syncServerClock(state.serverTime);
@@ -201,13 +214,25 @@ export class HttpDopFeed extends DopFeed {
     }, null),
     filter((s): s is FleetState => s !== null),
     distinctUntilChanged(),
-    shareReplay({ bufferSize: 1, refCount: true })
+    share({
+      connector: () => new ReplaySubject<FleetState>(1),
+      resetOnError: true,
+      resetOnComplete: false,
+      resetOnRefCountZero: () => timer(WS_KEEPALIVE_MS),
+    })
   );
 
   // ---- 2. Routes & Settings -------------------------------------------------
 
   override routes(): Observable<DopRoute[]> {
-    return this.http.get<DopRoute[]>(`${this.api}/dop/routes`, { params: this.withCircle() });
+    const key = this.dopScope.circle || 'all';
+    const cached = this.routesCache.get(key);
+    if (cached && Date.now() - cached.at < ROUTES_CACHE_MS) {
+      return of(cached.data);
+    }
+    return this.http.get<DopRoute[]>(`${this.api}/dop/routes`, { params: this.withCircle() }).pipe(
+      tap(data => this.routesCache.set(key, { at: Date.now(), data }))
+    );
   }
 
   override routeDetail(routeId: string): Observable<RouteDetail> {
@@ -215,7 +240,9 @@ export class HttpDopFeed extends DopFeed {
   }
 
   override saveRouteSettings(change: RouteSettingsChange): Observable<void> {
-    return this.http.put<void>(`${this.api}/dop/routes/${change.routeId}/settings`, change);
+    return this.http.put<void>(`${this.api}/dop/routes/${change.routeId}/settings`, change).pipe(
+      tap(() => this.routesCache.clear())
+    );
   }
 
   // ---- 3. Alerts ------------------------------------------------------------
@@ -623,15 +650,19 @@ export class HttpDopFeed extends DopFeed {
   }
 
   override createRoute(input: NewRouteInput): Observable<DopRoute> {
-    return this.http.post<DopRoute>(`${this.api}/dop/routes`, input);
+    return this.http.post<DopRoute>(`${this.api}/dop/routes`, input).pipe(tap(() => this.routesCache.clear()));
   }
 
   override saveRouteStops(routeId: string, stops: NewRouteStopInput[]): Observable<DopRoute> {
-    return this.http.put<DopRoute>(`${this.api}/dop/routes/${encodeURIComponent(routeId)}/stops`, stops);
+    return this.http.put<DopRoute>(`${this.api}/dop/routes/${encodeURIComponent(routeId)}/stops`, stops).pipe(
+      tap(() => this.routesCache.clear())
+    );
   }
 
   override saveRoutePath(routeId: string, path: LatLng[], distanceKm: number): Observable<void> {
-    return this.http.put<void>(`${this.api}/dop/routes/${encodeURIComponent(routeId)}/path`, { path, distanceKm });
+    return this.http.put<void>(`${this.api}/dop/routes/${encodeURIComponent(routeId)}/path`, { path, distanceKm }).pipe(
+      tap(() => this.routesCache.clear())
+    );
   }
 
   override createTrip(input: NewTripInput): Observable<DopTrip> {
@@ -656,10 +687,13 @@ function mergeSnapshot(current: FleetState | null, snap: FleetState): FleetState
   if (!current) return snap;
   const prevById = new Map(current.vehicles.map((v) => [v.id, v]));
   let mergedAny = false;
+  const now = Date.now();
   const vehicles = snap.vehicles.map((v) => {
     const prev = prevById.get(v.id);
     if (!prev) return v;
-    if (prev.lastUpdate <= v.lastUpdate) {
+    // The snapshot lags (DynamoDB, ~1 min): a vehicle with a recent live packet keeps its live state.
+    const liveFresh = !!prev.deviceImei && now - (lastLiveAt.get(prev.deviceImei) ?? 0) <= LIVE_FRESH_MS;
+    if (prev.lastUpdate <= v.lastUpdate && !liveFresh) {
       // The REST snapshot has no heading (always 0): keep the live one so a poll never turns the truck north.
       if (v.heading || !prev.heading) return v;
       mergedAny = true;
@@ -705,6 +739,9 @@ function imeiIndexOf(vehicles: DopVehicle[]): Map<string, number> {
 
 /** imei -> time of the last live packet applied, for the out-of-order guard. */
 const lastLiveTs = new Map<string, number>();
+/** imei -> wall-clock time the last live packet was applied; a snapshot never overrides a vehicle live within LIVE_FRESH_MS. */
+const lastLiveAt = new Map<string, number>();
+const LIVE_FRESH_MS = 90_000;
 let skewWarned = false;
 
 /** Marks vehicles with no packet for OFFLINE_AFTER_MS as offline. Returns the same object when nothing changed. */
@@ -776,9 +813,10 @@ function applyLiveBatch(current: FleetState, batch: LiveTrackingUpdate[]): Fleet
     // A device clock running ahead must not pin the vehicle "online" in the future: never later than now.
     const lastUpdate = Number.isFinite(parsedTs) ? Math.min(parsedTs, now) : now;
     if (Number.isFinite(parsedTs)) lastLiveTs.set(u.imei, parsedTs);
+    lastLiveAt.set(u.imei, now);
     const speed = u.speed ?? prev.speedKmph;
     // Boson sends the status, computed by the same rule as Beta's fleet snapshot; the local rule is the fallback for older packets
-    const status: VehicleStatus = u.status ?? (speed > 2 ? 'running' : u.ignition ? 'idle' : 'halted');
+    const status: VehicleStatus = u.status ?? (speed > 5 ? 'running' : u.ignition ? 'idle' : 'halted');
 
     vehicles ??= current.vehicles.slice();
     vehicles[idx] = {
