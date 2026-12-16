@@ -9,4 +9,7 @@ export const environment = {
   demo: true,
   apiUrl: 'https://api.cognecto.com/api',
   bosonWsUrl: 'wss://telemetry.cognecto.com/ws/live',
+  // Separate live-stream host + gradual rollout (see src/app/data/boson-ws-url.ts). 0 = nobody uses it unless they set localStorage bosonWs=new.
+  bosonWsUrlNew: 'wss://live.cognecto.com/ws/live',
+  bosonWsNewPercent: 0,
 };
