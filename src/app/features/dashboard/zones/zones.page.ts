@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, signa
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { ColDef, RowClickedEvent } from 'ag-grid-community';
-import { combineLatest, map, switchMap } from 'rxjs';
+import { combineLatest, map, switchMap, tap } from 'rxjs';
 import { ArrowRight, CheckCircle2, LucideAngularModule, MapPin, Maximize2, Navigation, Plus, Search, ShieldAlert, Trash2, Truck, X } from 'lucide-angular';
 import { AuthService } from '../../../core/auth.service';
 import { SkippedCheckpoint, TouchpointRow, ZoneEvent, ZoneEventKind, ZoneInfo, ZoneMonitor, ZoneType } from '../../../data/dashboard.models';
@@ -128,10 +128,10 @@ export class ZonesPage {
   protected readonly savingZone = signal(false);
   protected readonly zName = signal('');
   protected readonly zType = signal<ZoneType>('hub');
-  protected readonly zCircle = signal('Delhi');
+  protected readonly zCircle = signal('');
   protected readonly zShape = signal<'circle' | 'polygon'>('circle');
-  protected readonly zLat = signal('28.6139');
-  protected readonly zLng = signal('77.2090');
+  protected readonly zLat = signal('');
+  protected readonly zLng = signal('');
   protected readonly zRadius = signal('200');
   protected readonly zPolygon = signal('');
   protected readonly deleting = signal<ZoneInfo | null>(null);
@@ -140,14 +140,19 @@ export class ZonesPage {
   protected readonly circleOpts = computed<Opt[]>(() => {
     const names = new Set<string>(this.scope.circles);
     for (const z of this.zones()) if (z.circle) names.add(z.circle);
-    if (names.size === 0) {
-      for (const c of ['Delhi', 'Maharashtra', 'Karnataka', 'Tamil Nadu', 'Punjab', 'Gujarat']) names.add(c);
-    }
     return [...names].sort().map(c => ({ value: c, label: c }));
   });
 
   protected readonly state = toSignal(
-    combineLatest([this.scope.circle$, toObservable(this.retry)]).pipe(
+    combineLatest([
+      this.scope.circle$.pipe(
+        tap(() => {
+          this.last = null;
+          this.selectedId.set(null);
+        })
+      ),
+      toObservable(this.retry),
+    ]).pipe(
       switchMap(() => loadable(this.feed.zoneMonitor(), this.last)),
       map(r => {
         if (r.data) this.last = r.data;
@@ -277,6 +282,7 @@ export class ZonesPage {
   }
 
   protected reload(): void {
+    this.feed.clearAnalyticsCache?.();
     this.retry.update(n => n + 1);
   }
 
@@ -290,8 +296,10 @@ export class ZonesPage {
     this.zShape.set('circle');
     this.zRadius.set('200');
     this.zPolygon.set('');
-    const cur = this.scope.circle !== 'all' ? this.scope.circle : (this.circleOpts()[0]?.value ?? 'Delhi');
+    const cur = this.scope.circle !== 'all' ? this.scope.circle : (this.circleOpts()[0]?.value ?? '');
     this.zCircle.set(cur);
+    this.zLat.set('');
+    this.zLng.set('');
     this.createOpen.set(true);
   }
 
@@ -303,7 +311,8 @@ export class ZonesPage {
     if (this.savingZone()) return;
     const name = this.zName().trim();
     if (!name) return this.toast.show('Enter a zone name.', 'error');
-    const circle = this.zCircle() || 'Delhi';
+    const circle = this.zCircle();
+    if (!circle) return this.toast.show('Select a circle.', 'error');
 
     if (this.zShape() === 'polygon') {
       const points = this.zPolygon()

@@ -160,7 +160,7 @@
             </a>
           </div>
           <div class="h-[400px] md:h-[490px]">
-            <dash-zones-map [zones]="z.zones" [vehicles]="z.vehicles" [selectedId]="selectedId()" [fitTrigger]="fitTrigger()" (zoneClick)="selectedId.set($event)" />
+            <dash-zones-map [zones]="filteredZones()" [vehicles]="z.vehicles" [selectedId]="selectedId()" [fitTrigger]="fitTrigger()" (zoneClick)="selectedId.set($event)" />
           </div>
           <ul class="flex flex-wrap gap-x-5 gap-y-1.5 border-t border-line-soft px-5 py-2.5 text-xs text-ink-2" aria-label="Map key">
             @for (t of types; track t.id) {
@@ -237,7 +237,7 @@
       </div>
       <div>
         <span class="label">Circle</span>
-        <ui-select label="Circle" [options]="circleOpts()" [value]="zCircle()" (valueChange)="zCircle.set($event)" />
+        <ui-select label="Circle" placeholder="No circles available" [disabled]="circleOpts().length === 0" [options]="circleOpts()" [value]="zCircle()" (valueChange)="zCircle.set($event)" />
       </div>
     </div>
     <div>
@@ -248,11 +248,11 @@
       <div class="grid grid-cols-3 gap-3">
         <div>
           <label class="label" for="z-lat">Latitude</label>
-          <input id="z-lat" type="number" step="0.0001" class="input" [value]="zLat()" (input)="zLat.set($any($event.target).value)" />
+          <input id="z-lat" type="number" placeholder="e.g. 28.6139" step="0.0001" class="input" [value]="zLat()" (input)="zLat.set($any($event.target).value)" />
         </div>
         <div>
           <label class="label" for="z-lng">Longitude</label>
-          <input id="z-lng" type="number" step="0.0001" class="input" [value]="zLng()" (input)="zLng.set($any($event.target).value)" />
+          <input id="z-lng" type="number" placeholder="e.g. 77.2090" step="0.0001" class="input" [value]="zLng()" (input)="zLng.set($any($event.target).value)" />
         </div>
         <div>
           <label class="label" for="z-rad">Radius (m)</label>

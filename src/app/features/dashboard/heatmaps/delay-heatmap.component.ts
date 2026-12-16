@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { combineLatest, map, switchMap } from 'rxjs';
+import { combineLatest, map, switchMap, tap } from 'rxjs';
 import { ArrowRight, ArrowUpDown, Clock, Flame, LucideAngularModule, Route, Search, Truck, X } from 'lucide-angular';
 import { ThemeService } from '../../../core/theme.service';
 import { DelayHeatmap, HeatColumns } from '../../../data/dashboard.models';
@@ -33,7 +33,7 @@ type Metric = 'late' | 'delay';
       </div>
       <dash-state [status]="state().status" [hasData]="!!state().data" [empty]="allRows().length === 0"
         emptyTitle="No trips in this period" emptyText="Try 30 days or another circle."
-        errorTitle="The delay heat-map could not be loaded" [error]="state().error" (retry)="retry.set(retry() + 1)">
+        errorTitle="The delay heat-map could not be loaded" [error]="state().error" (retry)="reload()">
         @if (summary(); as s) {
           <!-- 4-Stat Summary Strip (derived strictly from loaded matrix) -->
           <div class="grid grid-cols-2 gap-2.5 border-b border-line-soft px-4 py-3 sm:grid-cols-4">
@@ -191,7 +191,7 @@ export class DelayHeatmapComponent {
   private last: DelayHeatmap | null = null;
 
   protected readonly state = toSignal(
-    combineLatest([toObservable(this.cols), toObservable(this.period), this.scope.circle$, toObservable(this.retry)]).pipe(
+    combineLatest([toObservable(this.cols), toObservable(this.period), this.scope.circle$.pipe(tap(() => (this.last = null))), toObservable(this.retry)]).pipe(
       switchMap(([columns, p]) => {
         this.picked.set(null);
         return loadable(
@@ -366,6 +366,11 @@ export class DelayHeatmapComponent {
       }),
     };
   });
+
+  protected reload(): void {
+    this.feed.clearAnalyticsCache?.();
+    this.retry.update(n => n + 1);
+  }
 
   protected onQuery(e: Event): void {
     this.query.set((e.target as HTMLInputElement).value);

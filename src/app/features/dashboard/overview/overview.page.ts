@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { catchError, combineLatest, map, of, switchMap, take } from 'rxjs';
+import { catchError, combineLatest, map, of, switchMap, take, tap } from 'rxjs';
 import { ArrowRight, Clock, Fuel, LucideAngularModule, Radio, RefreshCw, Route, ShieldCheck, SlidersHorizontal, TriangleAlert, Truck } from 'lucide-angular';
 import { ThemeService } from '../../../core/theme.service';
 import { DashPeriod, KpiSet, WidgetId, WidgetLayout } from '../../../data/dashboard.models';
@@ -23,7 +23,8 @@ interface AttentionItem {
   tone: 'good' | 'warn' | 'bad';
 }
 
-const TONE_TEXT = { good: 'text-good', warn: 'text-warn', bad: 'text-bad' } as const;
+const FLEET_FRESH_MS = 30_000;
+const TONE_TEXT ={ good: 'text-good', warn: 'text-warn', bad: 'text-bad' } as const;
 const TONE_DOT = { good: 'bg-good', warn: 'bg-warn', bad: 'bg-bad' } as const;
 const TONE_WORD = { good: 'Clear', warn: 'Watch', bad: 'Act' } as const;
 
@@ -83,8 +84,7 @@ export class OverviewPage {
     { days: 30, label: '30D' },
   ];
 
-  protected readonly period = signal<DashPeriod>('7d');
-  protected readonly dateRange = signal<{ from?: string; to?: string }>({});
+  protected readonly query = signal<{ period: DashPeriod; from?: string; to?: string }>({ period: '7d' });
   protected readonly customizing = signal(false);
   protected readonly layout = signal<WidgetLayout[]>(loadLayout());
   protected readonly visible = computed(() => this.layout().filter(w => !w.hidden));
@@ -95,19 +95,12 @@ export class OverviewPage {
   protected widgetMeta(id: WidgetId) { return this.meta[id]; }
   private readonly retry = signal(0);
   private last: KpiSet | null = null;
+  /** Circle changes drop the previous circle's data so an error never shows it. */
+  private readonly circle$ = this.scope.circle$.pipe(tap(() => (this.last = null)));
 
   protected readonly state = toSignal(
-    combineLatest([toObservable(this.period), toObservable(this.dateRange), this.scope.circle$, toObservable(this.retry)]).pipe(
-      switchMap(([period, range]) =>
-        loadable(
-          this.feed.kpis({
-            period,
-            from: range.from || undefined,
-            to: range.to || undefined,
-          }),
-          this.last
-        )
-      ),
+    combineLatest([toObservable(this.query), this.circle$, toObservable(this.retry)]).pipe(
+      switchMap(([q]) => loadable(this.feed.kpis(q), this.last)),
       map(r => {
         if (r.data) this.last = r.data;
         return r;
@@ -119,11 +112,13 @@ export class OverviewPage {
   /** The few counts a controller acts on first, each linking to its screen. null = could not be read. */
   protected readonly attention = toSignal(
     combineLatest([this.scope.circle$, toObservable(this.retry)]).pipe(
-      switchMap(() =>
-        combineLatest([
+      switchMap(([, n]) => {
+        // visits and tab switches (retry 0) reuse a fresh cached fleet; the Refresh button always refetches
+        const cached = n === 0 ? this.feed.freshFleet?.(FLEET_FRESH_MS) : null;
+        return combineLatest([
           this.feed.trips({ state: 'all', routeId: 'all', q: '', page: 0, size: 1 }),
           this.feed.incidents({ tab: 'active', type: 'all', escalatedOnly: false, q: '', page: 0, size: 1 }),
-          this.feed.fleetSnapshots$.pipe(take(1)),
+          cached ? of(cached) : this.feed.fleetSnapshots$.pipe(take(1)),
         ]).pipe(
           map(([t, i, f]): AttentionItem[] => [
             { label: 'Alerts not acknowledged', n: f.alerts.open, link: '/alerts', tone: f.alerts.critical > 0 ? 'bad' : f.alerts.open > 0 ? 'warn' : 'good' },
@@ -133,8 +128,8 @@ export class OverviewPage {
             { label: 'Open incidents', n: i.counts.active, link: '/alerts/register', tone: i.counts.active > 0 ? 'warn' : 'good' },
           ]),
           catchError(() => of(null))
-        )
-      )
+        );
+      })
     ),
     { initialValue: undefined }
   );
@@ -181,22 +176,15 @@ export class OverviewPage {
   });
 
   protected onPeriodChange(p: PeriodSelection): void {
-    if (!p.custom && p.days === 1) {
-      this.dateRange.set({});
-      this.period.set('today');
-    } else if (!p.custom && p.days === 7) {
-      this.dateRange.set({});
-      this.period.set('7d');
-    } else if (!p.custom && p.days === 30) {
-      this.dateRange.set({});
-      this.period.set('30d');
-    } else {
-      this.dateRange.set({ from: p.from, to: p.to });
-      this.period.set('custom');
-    }
+    const preset = !p.custom ? ({ 1: 'today', 7: '7d', 30: '30d' } as Record<number, DashPeriod>)[p.days] : undefined;
+    const next = preset ? { period: preset } : { period: 'custom' as const, from: p.from || undefined, to: p.to || undefined };
+    const cur = this.query();
+    // same effective query: no new emission, so no extra KPI call
+    if (next.period !== cur.period || next.from !== cur.from || next.to !== cur.to) this.query.set(next);
   }
 
   protected reload(): void {
+    this.feed.clearAnalyticsCache?.();
     this.retry.update(n => n + 1);
   }
 

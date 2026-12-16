@@ -105,6 +105,10 @@ export abstract class DopFeed {
   readonly feedError$?: Observable<boolean>;
   /** Triggers an immediate fleet snapshot refresh when supported. */
   refreshFleet?(): void;
+  /** The newest fleet picture for the current circle if it is younger than maxAgeMs, else null (never starts a request). */
+  freshFleet?(maxAgeMs: number): FleetState | null;
+  /** Drops cached dashboard analytics so the next read hits the backend (manual Refresh). */
+  clearAnalyticsCache?(): void;
   /** Seconds between two polls right now (for the "updated ... ago" and "delayed" states); longer while positions arrive live. */
   abstract readonly pollSeconds: number;
   /** Server time now, epoch ms: the browser clock corrected by the last known offset. */

@@ -35,18 +35,26 @@ export class ZonesMapComponent {
   private vehicleMarkers: any[] = [];
   private info: any = null;
   private fitted = false;
+  private zoneIds = new Set<string>();
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
       this.clearZones();
       this.clearVehicles();
       this.info?.close();
+      const m = this.map();
+      if (m) google.maps.event.clearListeners(m, 'zoom_changed');
     });
 
     effect(() => {
       const m = this.map();
       if (!m) return;
       const zones = this.zones();
+      // a different dataset (none of the drawn zones remain, e.g. another circle) must re-fit the map
+      if (zones.length) {
+        if (this.zoneIds.size && !zones.some(z => this.zoneIds.has(z.id))) this.fitted = false;
+        this.zoneIds = new Set(zones.map(z => z.id));
+      }
       this.clearZones();
       for (const z of zones) {
         const polygon = new google.maps.Polygon({
@@ -137,12 +145,18 @@ export class ZonesMapComponent {
   }
 
   private clearZones(): void {
-    this.zonePolygons.forEach(polygon => polygon.setMap(null));
+    this.zonePolygons.forEach(polygon => {
+      google.maps.event.clearInstanceListeners(polygon);
+      polygon.setMap(null);
+    });
     this.zonePolygons.clear();
   }
 
   private clearVehicles(): void {
-    this.vehicleMarkers.forEach(marker => marker.setMap(null));
+    this.vehicleMarkers.forEach(marker => {
+      google.maps.event.clearInstanceListeners(marker);
+      marker.setMap(null);
+    });
     this.vehicleMarkers = [];
   }
 }

@@ -64,6 +64,7 @@ const BASE_POLL_S = 60;
  */
 const LIVE_POLL_S = 120;
 const ROUTES_CACHE_MS = 15 * 60_000;
+const ANALYTICS_TTL_MS = 30_000;
 const VISIBILITY_COOLDOWN_MS = 30_000;
 const WS_KEEPALIVE_MS = 30_000;
 /** A vehicle with no packet for this long is offline (same rule as Beta). The browser applies it between polls. */
@@ -133,6 +134,8 @@ export class HttpDopFeed extends DopFeed {
   private readonly pollFailed = new BehaviorSubject(false);
   override readonly feedError$ = this.pollFailed.asObservable();
   private lastPollAt = 0;
+  private latestCircle = '';
+  private readonly analyticsCache = new Map<string, { at: number; data: unknown }>();
   private readonly routesCache = new Map<string, { at: number; data: DopRoute[] }>();
 
   /**
@@ -163,10 +166,12 @@ export class HttpDopFeed extends DopFeed {
     )
   ).pipe(
     filter(() => !document.hidden),
-    switchMap(() =>
-      this.http.get<FleetState>(`${this.api}/dop/fleet`, { params: this.withCircle() }).pipe(
+    switchMap(() => {
+      const circle = this.dopScope.circle;
+      return this.http.get<FleetState>(`${this.api}/dop/fleet`, { params: this.withCircle() }).pipe(
         tap(state => {
           this.lastPollAt = Date.now();
+          this.latestCircle = circle;
           this.latest.next(state);
           this.pollFailed.next(false);
           this.syncServerClock(state.serverTime);
@@ -181,9 +186,26 @@ export class HttpDopFeed extends DopFeed {
           this.pollFailed.next(true);
           return EMPTY;
         })
-      )
-    )
+      );
+    })
   );
+
+  override freshFleet(maxAgeMs: number): FleetState | null {
+    const s = this.latest.value;
+    return s && this.latestCircle === this.dopScope.circle && Date.now() - this.lastPollAt < maxAgeMs ? s : null;
+  }
+
+  override clearAnalyticsCache(): void {
+    this.analyticsCache.clear();
+  }
+
+  /** GET with a short per-circle+query cache; Refresh buttons call clearAnalyticsCache() first. */
+  private cachedGet<T>(path: string, params: HttpParams): Observable<T> {
+    const key = `${this.dopScope.circle}|${path}?${params.toString()}`;
+    const hit = this.analyticsCache.get(key);
+    if (hit && Date.now() - hit.at < ANALYTICS_TTL_MS) return of(hit.data as T);
+    return this.http.get<T>(`${this.api}${path}`, { params }).pipe(tap(data => this.analyticsCache.set(key, { at: Date.now(), data })));
+  }
 
   /** One server poll for the whole app, shared by fleet$ and fleetSnapshots$; replays the latest answer. */
   private readonly snapshots$ = this.poll$.pipe(shareReplay({ bufferSize: 1, refCount: true }));
@@ -311,7 +333,7 @@ export class HttpDopFeed extends DopFeed {
     );
 
     if (q.state && q.state !== 'all') params = params.set('state', q.state);
-    if (q.routeId) params = params.set('routeId', q.routeId);
+    if (q.routeId && q.routeId !== 'all') params = params.set('routeId', q.routeId);
     if (q.q) params = params.set('q', q.q);
     if (q.from) params = params.set('from', q.from);
     if (q.to) params = params.set('to', q.to);
@@ -534,7 +556,7 @@ export class HttpDopFeed extends DopFeed {
     let params = this.withCircle(new HttpParams().set('period', q.period));
     if (q.from) params = params.set('from', q.from);
     if (q.to) params = params.set('to', q.to);
-    return this.http.get<KpiSet>(`${this.api}/dop/analytics/kpis`, { params });
+    return this.cachedGet<KpiSet>('/dop/analytics/kpis', params);
   }
 
   override delayHeatmap(q: DelayHeatQuery): Observable<DelayHeatmap> {
@@ -545,7 +567,7 @@ export class HttpDopFeed extends DopFeed {
     );
     if (q.from) params = params.set('from', q.from);
     if (q.to) params = params.set('to', q.to);
-    return this.http.get<DelayHeatmap>(`${this.api}/dop/analytics/delay-heatmap`, { params });
+    return this.cachedGet<DelayHeatmap>('/dop/analytics/delay-heatmap', params);
   }
 
   override violationHeatmap(q: ViolationQuery): Observable<ViolationHeatmap> {
@@ -556,11 +578,11 @@ export class HttpDopFeed extends DopFeed {
     );
     if (q.from) params = params.set('from', q.from);
     if (q.to) params = params.set('to', q.to);
-    return this.http.get<ViolationHeatmap>(`${this.api}/dop/analytics/violation-heatmap`, { params });
+    return this.cachedGet<ViolationHeatmap>('/dop/analytics/violation-heatmap', params);
   }
 
   override zoneMonitor(): Observable<ZoneMonitor> {
-    return this.http.get<ZoneMonitor>(`${this.api}/dop/analytics/zones`, { params: this.withCircle() });
+    return this.cachedGet<ZoneMonitor>('/dop/analytics/zones', this.withCircle());
   }
 
   override misTemplates(): Observable<MisTemplate[]> {
@@ -642,11 +664,11 @@ export class HttpDopFeed extends DopFeed {
   }
 
   override createZone(input: NewZoneInput): Observable<ZoneInfo> {
-    return this.http.post<ZoneInfo>(`${this.api}/dop/zones`, input);
+    return this.http.post<ZoneInfo>(`${this.api}/dop/zones`, input).pipe(tap(() => this.analyticsCache.clear()));
   }
 
   override deleteZone(zoneId: string): Observable<void> {
-    return this.http.delete<void>(`${this.api}/dop/zones/${encodeURIComponent(zoneId)}`);
+    return this.http.delete<void>(`${this.api}/dop/zones/${encodeURIComponent(zoneId)}`).pipe(tap(() => this.analyticsCache.clear()));
   }
 
   override createRoute(input: NewRouteInput): Observable<DopRoute> {
