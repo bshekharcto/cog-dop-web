@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { combineLatest, map, switchMap } from 'rxjs';
+import { combineLatest, map, switchMap, tap } from 'rxjs';
 import { ArrowRight, Flame, LucideAngularModule, Search, ShieldAlert, TriangleAlert, X } from 'lucide-angular';
 import { ThemeService } from '../../../core/theme.service';
 import { ViolationDim, ViolationHeatmap } from '../../../data/dashboard.models';
@@ -33,7 +33,7 @@ const TOP = 10;
       </div>
       <dash-state [status]="state().status" [hasData]="!!state().data" [empty]="total() === 0"
         emptyTitle="No violations in this period" emptyText="Try 30 days or another circle."
-        errorTitle="The violation heat-map could not be loaded" [error]="state().error" (retry)="retry.set(retry() + 1)">
+        errorTitle="The violation heat-map could not be loaded" [error]="state().error" (retry)="reload()">
         @if (summary(); as s) {
           <!-- 3-Stat Executive Summary Strip (derived strictly from loaded ViolationHeatmap) -->
           <div class="grid grid-cols-1 gap-2.5 border-b border-line-soft px-4 py-3 sm:grid-cols-3">
@@ -101,7 +101,7 @@ const TOP = 10;
               </span>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-              <a routerLink="/alerts" class="btn btn-primary !h-8 px-3 text-xs">
+              <a routerLink="/alerts" [queryParams]="dim() === 'vehicle' ? { vehicle: p.key } : null" class="btn btn-primary !h-8 px-3 text-xs">
                 Open alerts <lucide-icon [img]="icons.arrow" class="h-3.5 w-3.5" aria-hidden="true" />
               </a>
               <a routerLink="/alerts/register" class="btn btn-secondary !h-8 px-3 text-xs">
@@ -165,7 +165,7 @@ export class ViolationHeatmapComponent {
   private last: ViolationHeatmap | null = null;
 
   protected readonly state = toSignal(
-    combineLatest([toObservable(this.dim), toObservable(this.period), this.scope.circle$, toObservable(this.retry)]).pipe(
+    combineLatest([toObservable(this.dim), toObservable(this.period), this.scope.circle$.pipe(tap(() => (this.last = null))), toObservable(this.retry)]).pipe(
       switchMap(([dim, p]) => {
         this.picked.set(null);
         return loadable(
@@ -256,6 +256,11 @@ export class ViolationHeatmapComponent {
       }),
     };
   });
+
+  protected reload(): void {
+    this.feed.clearAnalyticsCache?.();
+    this.retry.update(n => n + 1);
+  }
 
   protected onQuery(e: Event): void {
     this.query.set((e.target as HTMLInputElement).value);

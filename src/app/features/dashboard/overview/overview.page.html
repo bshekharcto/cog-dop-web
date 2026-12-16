@@ -81,8 +81,8 @@
         <lucide-icon [img]="icons.clock" class="h-4 w-4 text-ink-muted group-hover:text-good transition-colors" aria-hidden="true" />
       </div>
       <div class="mt-2 flex items-baseline gap-2">
-        <span class="text-3xl font-bold tracking-tight text-ink tabular-nums">{{ k.onTime.pct }}%</span>
-        <span class="text-xs text-ink-muted">adherence</span>
+        <span class="text-3xl font-bold tracking-tight text-ink tabular-nums" data-testid="kpi-ontime">{{ k.onTime.trips ? k.onTime.pct + '%' : '—' }}</span>
+        <span class="text-xs text-ink-muted">{{ k.onTime.trips ? 'adherence' : 'No data' }}</span>
       </div>
       <div class="mt-2 flex items-center justify-between gap-1.5 text-xs text-ink-2">
         <span class="flex items-center gap-1.5">
@@ -125,7 +125,7 @@
       <div class="mt-2 flex items-center justify-between gap-1.5 text-xs text-ink-2">
         <span class="flex items-center gap-1.5">
           <span class="text-ink-muted">Fleet uptime:</span>
-          <span class="font-bold tabular-nums text-ink">{{ k.deviceUptime.avgPct }}%</span>
+          <span class="font-bold tabular-nums text-ink">{{ k.deviceUptime.rows.length ? k.deviceUptime.avgPct + '%' : '—' }}</span>
         </span>
         <lucide-icon [img]="icons.arrow" class="h-3.5 w-3.5 text-ink-muted opacity-70 transition-all group-hover:translate-x-0.5 group-hover:text-warn group-hover:opacity-100" aria-hidden="true" />
       </div>
@@ -204,13 +204,12 @@
             <div>
               <div class="flex items-center gap-2">
                 <h3 class="text-xs font-bold uppercase tracking-wider text-ink-muted">On-Time SLA Performance Trend</h3>
-                <span class="text-[11px] text-ink-muted">(grace: &plusmn;15m)</span>
               </div>
               <div class="mt-1 flex items-baseline gap-2">
-                <a [routerLink]="meta.onTime.link" class="text-2xl font-bold tracking-tight text-ink hover:text-red tabular-nums transition-colors" [attr.aria-label]="'On time ' + k.onTime.pct + ' percent, open the trips'">
-                  {{ k.onTime.pct }}%
+                <a [routerLink]="meta.onTime.link" class="text-2xl font-bold tracking-tight text-ink hover:text-red tabular-nums transition-colors" [attr.aria-label]="k.onTime.trips ? 'On time ' + k.onTime.pct + ' percent, open the trips' : 'On time: no data, open the trips'">
+                  {{ k.onTime.trips ? k.onTime.pct + '%' : '—' }}
                 </a>
-                <span class="text-xs text-ink-muted">of {{ k.onTime.trips | number }} trips on schedule</span>
+                <span class="text-xs text-ink-muted">{{ k.onTime.trips ? 'of ' + (k.onTime.trips | number) + ' trips on schedule' : 'No data' }}</span>
               </div>
             </div>
             <a [routerLink]="meta.onTime.link" class="text-xs font-medium text-ink-2 hover:text-red transition-colors">
@@ -356,15 +355,15 @@
             }
             @case ('deviceUptime') {
               <div class="flex shrink-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-                <a [routerLink]="meta.deviceUptime.link" class="text-3xl font-bold tracking-tight text-ink hover:text-red tabular-nums transition-colors" [attr.aria-label]="'Device uptime ' + k.deviceUptime.avgPct + ' percent, open device health'">{{ k.deviceUptime.avgPct }}%</a>
-                <p class="text-xs text-ink-muted">fleet average (lowest uptime first)</p>
+                <a [routerLink]="meta.deviceUptime.link" class="text-3xl font-bold tracking-tight text-ink hover:text-red tabular-nums transition-colors" [attr.aria-label]="k.deviceUptime.rows.length ? 'Device uptime ' + k.deviceUptime.avgPct + ' percent, open device health' : 'Device uptime: no data, open device health'">{{ k.deviceUptime.rows.length ? k.deviceUptime.avgPct + '%' : '—' }}</a>
+                <p class="text-xs text-ink-muted">{{ k.deviceUptime.rows.length ? 'fleet average (lowest uptime first)' : 'No data' }}</p>
               </div>
               <div class="ui-scroll mt-3 min-h-0 flex-1 overflow-y-auto px-2.5 -mx-2.5"><dash-rank-list [rows]="v.uptime" /></div>
             }
             @case ('safety') {
               <div class="flex shrink-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-                <a [routerLink]="meta.safety.link" class="text-3xl font-bold tracking-tight text-ink hover:text-red tabular-nums transition-colors" [attr.aria-label]="'Average safety score ' + k.safety.avgScore + ', open the report'">{{ k.safety.avgScore }}<span class="text-lg text-ink-muted font-normal"> / 100</span></a>
-                <p class="text-xs text-ink-muted">driver aggregate score (lowest first)</p>
+                <a [routerLink]="meta.safety.link" class="text-3xl font-bold tracking-tight text-ink hover:text-red tabular-nums transition-colors" [attr.aria-label]="k.safety.drivers.length ? 'Average safety score ' + k.safety.avgScore + ', open the report' : 'Safety score: no data, open the report'">@if (k.safety.drivers.length) { {{ k.safety.avgScore }}<span class="text-lg text-ink-muted font-normal"> / 100</span> } @else { — }</a>
+                <p class="text-xs text-ink-muted">{{ k.safety.drivers.length ? 'driver aggregate score (lowest first)' : 'No data' }}</p>
               </div>
               <div class="ui-scroll mt-3 min-h-0 flex-1 overflow-y-auto px-2.5 -mx-2.5"><dash-rank-list [rows]="v.safety" /></div>
             }
