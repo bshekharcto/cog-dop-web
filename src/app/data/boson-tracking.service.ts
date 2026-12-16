@@ -2,6 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, NgZone, inject } from '@angular/core';
 import { BehaviorSubject, EMPTY, Observable, Subscription, distinctUntilChanged } from 'rxjs';
 import { environment } from '../../environments/environment';
+import { browserStore, pickBosonWsUrl } from './boson-ws-url';
 
 export interface LiveTrackingUpdate {
   imei: string;
@@ -25,6 +26,9 @@ interface HandshakeResponse {
 
 /** Close codes emitted by Boson's `/ws/live` that require minting a fresh ticket. */
 const REAUTH_IMMEDIATE_CODE = 4010;
+
+/** The new live-stream host that fails to open this many times in a row is dropped for the rest of the session. */
+const NEW_HOST_MAX_FAILURES = 3;
 const REAUTH_JITTER_MS = 15_000;
 const MAX_BACKOFF_MS = 30_000;
 /** Packets are held this long and emitted as one batch holding only the newest packet per IMEI. */
@@ -85,6 +89,9 @@ export class BosonTrackingService {
       let handshakeSub: Subscription | null = null;
       let retryTimer: ReturnType<typeof setTimeout> | null = null;
       let backoffMs = 1_000;
+      // If the new host will not open, this session goes back to the original host (the other one is known to work).
+      let newHostFailures = 0;
+      let forceOriginalHost = false;
       let hiddenTimer: ReturnType<typeof setTimeout> | null = null;
       let pausedForHidden = false;
 
@@ -177,12 +184,18 @@ export class BosonTrackingService {
               // routers/live_tracking.py module docstring ("Ticket size").
               // Created outside the Angular zone so per-packet handlers trigger no change detection;
               // flush() re-enters the zone once per batch.
+              const target = forceOriginalHost
+                ? { url: environment.bosonWsUrl, isNew: false }
+                : pickBosonWsUrl(environment, browserStore());
+              let opened = false;
               const socket = this.zone.runOutsideAngular(
-                () => new WebSocket(`${environment.bosonWsUrl}?ticket=${encodeURIComponent(res.ticket)}`)
+                () => new WebSocket(`${target.url}?ticket=${encodeURIComponent(res.ticket)}`)
               );
               ws = socket;
 
               socket.onopen = () => {
+                opened = true;
+                if (target.isNew) newHostFailures = 0;
                 backoffMs = 1_000;
                 if (ws === socket) this.open$.next(true);
               };
@@ -206,6 +219,7 @@ export class BosonTrackingService {
                   this.open$.next(false);
                 }
                 if (stopped) return;
+                if (!opened && target.isNew && ++newHostFailures >= NEW_HOST_MAX_FAILURES) forceOriginalHost = true;
                 if (ev.code === REAUTH_IMMEDIATE_CODE) {
                   backoffMs = 1_000;
                   // Spread 4010 reconnects across browsers so a shared token expiry/restart does not spike Beta.
