@@ -268,6 +268,26 @@ test.describe('layout at 1366x768', () => {
     expect(api.errors).toEqual([]);
   });
 
+  test('dark mode: Hub Board, Trips, Routes, Available and Replay stay inside the viewport with no errors', async ({ page }) => {
+    const consoleErrors: string[] = [];
+    // The mock answers unknown endpoints with 404, which the browser logs as a resource error; only real script errors count.
+    page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) consoleErrors.push(m.text()); });
+    const api = await live(page, ({ path, method }) => {
+      if (path === '/dop/trips/77') return trip('77');
+      if (path === '/dop/trips/77/track') return emptyTrack('77', { noTelemetry: true });
+      return handler({ path, method, search: new URLSearchParams(), body: null });
+    });
+    await page.locator('header button[aria-label="Switch to dark mode"]').click();
+    for (const url of ['/trips', '/trips/list', '/trips/routes', '/trips/available', '/trips/replay/77']) {
+      await page.goto(url);
+      await page.waitForTimeout(400);
+      expect(await page.evaluate(() => document.documentElement.dataset['theme']), url).toBe('dark');
+      expect(await noOverflow(page), url).toBe(true);
+    }
+    expect(api.errors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  });
+
   test('trips table action buttons are inside the viewport', async ({ page }) => {
     await live(page, handler);
     await page.goto('/trips/list');
