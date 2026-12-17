@@ -159,6 +159,12 @@ export class AuthService {
     return !this.isViewer();
   });
 
+  /** Alert/incident/dispatch actions: the BE needs Alert WRITE, so Fleet- or Shift-only users must not see these buttons (they would get 403). */
+  readonly canWriteAlerts = computed(() => {
+    if (this.isSuperuser()) return true;
+    return this.modulePerms() ? this.hasPermission('Alert', 'WRITE') : !this.isViewer();
+  });
+
   constructor() {
     this.armExpiry();
     if (this.isAuthenticated()) {

@@ -17,7 +17,7 @@ export function injectNow(ms = 1000): Signal<number> {
 
 /** "20 Nov, 14:05" */
 export function fmtTime(ms: number): string {
-  return new Date(ms).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+  return new Date(ms).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
 /** "5 h 10 min" or "12 min" from two epochs. */

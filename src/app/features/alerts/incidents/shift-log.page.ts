@@ -3,7 +3,7 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { TextDialogComponent } from '../../devices/text-dialog.component';
 import { Download, LucideAngularModule, RefreshCw } from 'lucide-angular';
-import { combineLatest, map, switchMap, take } from 'rxjs';
+import { combineLatest, map, switchMap } from 'rxjs';
 import { downloadCsv, toCsv } from '../../../data/csv';
 import { DopFeed } from '../../../data/dop-feed';
 import { AuthService } from '../../../core/auth.service';
@@ -39,7 +39,10 @@ const SHIFTS = [
             <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="font-medium text-ink">Shift: {{ activeShiftLabel() }}</span>
-                @if (shiftReview.due()) {
+                @if (shiftReview.loadError()) {
+                  <ui-badge tone="bad" [dot]="false">Review status could not be loaded</ui-badge>
+                  <button type="button" class="btn btn-ghost !h-7 !px-2 text-xs" (click)="shiftReview.refresh()">Retry</button>
+                } @else if (shiftReview.due()) {
                   <ui-badge tone="warn" [dot]="false">Review due now</ui-badge>
                 } @else if (lastReviewAt()) {
                   <ui-badge tone="good" [dot]="false">Reviewed {{ fmt(lastReviewAt()!) }}</ui-badge>
@@ -235,7 +238,7 @@ const SHIFTS = [
                     <label class="label" for="handover-note">Your note for the next shift (optional)</label>
                     <textarea id="handover-note" class="input min-h-[4.5rem]" rows="3" maxlength="400" [ngModel]="note()" (ngModelChange)="note.set($event)" name="note"></textarea>
                   </div>
-                  <button type="button" class="btn btn-primary w-full" [disabled]="busy()" (click)="confirmHandover.set(true)">Hand over the {{ d.shift }} shift</button>
+                  <button type="button" class="btn btn-primary w-full" [disabled]="busy()" (click)="openHandover()">Hand over the {{ d.shift }} shift</button>
                   @if (confirmHandover()) {
                     <dop-text-dialog [title]="'Hand over the ' + d.shift + ' shift?'" [hint]="handoverHint(d.handover)" action="Hand over" busyLabel="Handing over" [withText]="false" [busy]="busy()"
                       (submit)="handOver(d.shift)" (cancel)="busy() || confirmHandover.set(false)" />
@@ -284,7 +287,8 @@ export class IncidentShiftLogPage {
   private readonly draftTexts = signal<Record<string, string>>({});
   protected readonly canAdd = computed(() => this.entryText().trim().length >= 3);
 
-  private readonly fleet = toSignal(this.feed.fleetSnapshots$.pipe(take(1)), { initialValue: null });
+  // Live stream (toSignal unsubscribes on destroy): a saved reason or a newly offline vehicle shows up on the next poll.
+  private readonly fleet = toSignal(this.feed.fleetSnapshots$, { initialValue: null });
   protected readonly vehicles = computed(() => (this.fleet()?.vehicles ?? []).map(v => v.regNo).sort());
 
   private last: ShiftView | null = null;
@@ -361,7 +365,7 @@ export class IncidentShiftLogPage {
       next: (entry) => {
         this.busy.set(false);
         this.reviewText.set('');
-        this.shiftReview.markSubmitted(entry);
+        this.shiftReview.markSubmitted(entry); // updates the prompt locally; the reload below is the only shift GET
         this.reload.update(n => n + 1);
         this.toast.success('Saved: 30-minute status review logged');
       },
@@ -416,6 +420,12 @@ export class IncidentShiftLogPage {
 
   protected readonly confirmHandover = signal(false);
 
+  /** The server recounts on confirm, so re-read the view now to show the same counts in the dialog. */
+  protected openHandover(): void {
+    this.reload.update(n => n + 1);
+    this.confirmHandover.set(true);
+  }
+
   /** What the person is about to put in the log; the log has no way to edit or remove an entry. */
   protected handoverHint(h: { incidents: number; alerts: number; tickets: number; vehiclesOnTrip?: number; delayedOver30Min?: number }): string {
     const note = this.note().trim() ? 'Your note is included.' : 'You have not written a note.';
@@ -437,6 +447,7 @@ export class IncidentShiftLogPage {
         this.confirmHandover.set(false);
         this.note.set('');
         this.reload.update(n => n + 1);
+        this.shiftReview.refresh();
         this.toast.success(`Handed over: the ${shift} shift is in the log`);
       },
       error: (e: unknown) => {

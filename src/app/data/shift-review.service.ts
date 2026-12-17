@@ -6,6 +6,7 @@ import { DopFeed } from './dop-feed';
 import { LogEntry } from './dop.models';
 
 export const STATUS_REVIEW_INTERVAL_MS = 30 * 60_000;
+const RESYNC_TICKS = 4; // x 30 s
 
 @Injectable({ providedIn: 'root' })
 export class ShiftReviewService {
@@ -19,6 +20,8 @@ export class ShiftReviewService {
   readonly shift = signal('');
   readonly lastReviewAt = signal<number | null>(null);
   readonly loaded = signal(false);
+  /** The last load of the shift view failed; the prompt cannot tell whether a review is due. */
+  readonly loadError = signal(false);
 
   readonly due = computed(() => {
     if (!this.canReadShift() || !this.loaded()) {
@@ -54,10 +57,20 @@ export class ShiftReviewService {
             this.shift.set('');
           }
         }),
-        switchMap(([allowed]) => (allowed ? this.feed.shiftLog('shift').pipe(catchError(() => EMPTY)) : EMPTY)),
+        switchMap(([allowed]) =>
+          allowed
+            ? this.feed.shiftLog('shift').pipe(
+                catchError(() => {
+                  this.loadError.set(true);
+                  return EMPTY;
+                })
+              )
+            : EMPTY
+        ),
         takeUntilDestroyed()
       )
       .subscribe((view) => {
+        this.loadError.set(false);
         this.now.set(this.feed.now());
         this.shift.set(view.shift);
         const latestInShift =
@@ -70,8 +83,12 @@ export class ShiftReviewService {
         this.loaded.set(true);
       });
 
+    let ticks = 0;
     const timer = setInterval(() => {
+      if (!this.canReadShift()) return; // logged out / no Shift permission: no work, no polling
       this.now.set(this.feed.now());
+      // every 2 minutes re-read the server so another operator's review or a shift rollover is picked up
+      if (++ticks % RESYNC_TICKS === 0 && !document.hidden) this.refresh();
     }, 30_000);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
   }
