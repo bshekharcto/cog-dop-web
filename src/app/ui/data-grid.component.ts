@@ -21,8 +21,8 @@ export const GRID_THEME = themeQuartz.withParams({
   oddRowBackgroundColor: '#FFFFFF',
   rowBorder: { color: '#EEF0F4' },
   wrapperBorder: false,
-  headerHeight: 44,
-  rowHeight: 48,
+  headerHeight: 40,
+  rowHeight: 46,
   cellHorizontalPadding: 16,
 });
 
@@ -42,8 +42,8 @@ export const GRID_THEME_DARK = themeQuartz.withParams({
   oddRowBackgroundColor: '#171B22',
   rowBorder: { color: '#222831' },
   wrapperBorder: false,
-  headerHeight: 44,
-  rowHeight: 48,
+  headerHeight: 40,
+  rowHeight: 46,
   cellHorizontalPadding: 16,
 });
 

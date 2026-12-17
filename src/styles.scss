@@ -4,17 +4,17 @@
 
 @layer components {
   .btn {
-    @apply inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 text-sm font-semibold transition-colors lg:h-9 lg:px-3.5 disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-primary { @apply bg-red text-white shadow-card hover:bg-red-deep; }
   .btn-secondary { @apply border border-line-strong bg-surface text-ink hover:bg-line-soft; }
   .btn-ghost { @apply text-ink-2 hover:bg-line-soft; }
   .btn-danger { @apply bg-bad text-white hover:opacity-90; }
   .input {
-    @apply h-10 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-muted/70 hover:border-ink-muted focus:border-red focus:outline-none focus:ring-2 focus:ring-red/25;
+    @apply h-10 w-full rounded-lg lg:h-9 border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-muted/70 hover:border-ink-muted focus:border-red focus:outline-none focus:ring-2 focus:ring-red/25;
   }
   .label { @apply mb-1.5 block text-sm font-medium text-ink-2; }
-  .page { @apply mx-auto w-full max-w-[1600px] space-y-5; }
+  .page { @apply mx-auto w-full max-w-[1600px] space-y-4; }
   .th-muted { @apply text-xs font-medium text-ink-muted; }
   /* Last column of a table that scrolls sideways stays in view, so its row actions are never cut off (BUG-18). */
   .sticky-end { @apply sticky right-0 bg-surface; }
@@ -135,6 +135,13 @@
 
 html {
   font-size: 16px;
+}
+// Desktop density: 100% browser zoom reads like ~85% (rem-based Tailwind scales with it). Touch sizes stay below 1024px.
+@media (min-width: 1024px) and (max-width: 1535px) {
+  html { font-size: 13.5px; }
+}
+@media (min-width: 1536px) {
+  html { font-size: 14.5px; }
 }
 
 // icons follow the size classes of their host (h-4 w-4 ...) instead of the default 24px

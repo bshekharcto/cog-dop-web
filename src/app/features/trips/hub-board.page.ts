@@ -51,7 +51,7 @@ const AUTO_REFRESH_MS = 45_000;
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="space-y-4">
+    <div class="space-y-3">
       <div class="flex flex-wrap items-end gap-3">
         <div class="w-64 max-w-full">
           <ui-select
@@ -114,7 +114,7 @@ const AUTO_REFRESH_MS = 45_000;
           </p>
         }
         <div
-          class="space-y-4 transition-opacity"
+          class="space-y-3 transition-opacity"
           [class.opacity-60]="state().status === 'loading'"
         >
           <div class="grid grid-cols-2 gap-3 lg:grid-cols-5">
@@ -155,7 +155,7 @@ const AUTO_REFRESH_MS = 45_000;
               />
             </div>
           } @else {
-            <div class="grid gap-4 min-[1400px]:grid-cols-2">
+            <div class="grid items-stretch gap-3 min-[1280px]:grid-cols-2">
               <app-hub-side
                 title="Arrivals"
                 kind="arrival"

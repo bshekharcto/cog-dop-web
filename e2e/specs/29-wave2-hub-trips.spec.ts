@@ -228,3 +228,54 @@ test.describe('routes setup', () => {
     expect(api.errors).toEqual([]);
   });
 });
+
+// ------------------------------------------------------------------------------------------- 1366x768 density / alignment
+test.describe('layout at 1366x768', () => {
+  test.use({ viewport: { width: 1366, height: 768 } });
+  const now = Date.now();
+  const hrow = (key: string, kind: string, state: string, o: object = {}) => ({
+    key, kind, state, vehicleId: '9', regNo: key, driverName: 'Rajkumar Singh Chauhan', routeName: 'Delhi - Ambala - Chandigarh - Parwanoo (AIRTN)',
+    other: 'MMS Kashmere Gate Depot, New Delhi - 110006 (Install: 04.12.2026 14:00)', scheduledAt: now - 3_600_000, expectedAt: now - 3_000_000, actual: true, delayMin: 10, vehicleStatus: 'running', ...o,
+  });
+  const board = {
+    hubs: ['Delhi Kashmere Gate Hub'], hub: 'Delhi Kashmere Gate Hub',
+    arrivals: [hrow('HR55AP1522', 'arrival', 'arrived', { vehicleStatus: 'offline' }), hrow('HR55AX7262', 'arrival', 'arrived')],
+    departures: [hrow('HR55AP1522', 'departure', 'departed'), hrow('HR55AX7262', 'departure', 'departed', { other: 'Delhi Kashmere Gate Hub' })],
+    counts: { arrivingSoon: 0, atHub: 0, late: 0, arrivedToday: 2, departedToday: 2 },
+  };
+  const handler: Handler = ({ path }) => {
+    if (path === '/dop/hubs/board') return board;
+    if (path === '/dop/routes') return [{ id: '5', name: 'Delhi - Ambala - Chandigarh - Parwanoo (AIRTN)', color: '#c00', circle: 'Delhi', kind: 'MMS', distanceKm: 300, avgSpeedKmph: 40, haltMin: 10, stops: [] }];
+    if (path === '/dop/trips') return { rows: [trip('21', { regNo: 'HR55AP1522', routeName: board.arrivals[0].routeName, driverName: 'Rajkumar Singh Chauhan', state: 'scheduled' })], total: 1, page: 0, size: 25, counts };
+    return undefined;
+  };
+  const noOverflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+
+  test('Arrived and Left headers share one baseline; no page overflow on any tab', async ({ page }) => {
+    const api = await live(page, handler);
+    await page.goto('/trips');
+    const arrived = page.getByRole('columnheader', { name: /^Arrived \(/ });
+    const left = page.getByRole('columnheader', { name: /^Left \(/ });
+    await expect(arrived).toBeVisible();
+    await expect(left).toBeVisible();
+    const [a, l] = [await arrived.boundingBox(), await left.boundingBox()];
+    expect(Math.abs(a!.y - l!.y)).toBeLessThanOrEqual(2);
+    for (const url of ['/trips', '/trips/list', '/trips/routes', '/trips/available']) {
+      await page.goto(url);
+      await page.waitForTimeout(400);
+      expect(await noOverflow(page), url).toBe(true);
+    }
+    expect(api.errors).toEqual([]);
+  });
+
+  test('trips table action buttons are inside the viewport', async ({ page }) => {
+    await live(page, handler);
+    await page.goto('/trips/list');
+    await page.getByRole('tab', { name: /Scheduled/ }).click().catch(() => page.getByText('Scheduled').first().click());
+    const start = page.locator('[data-trip-action="start"]').first();
+    await expect(start).toBeVisible();
+    const box = (await start.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(1366);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+  });
+});

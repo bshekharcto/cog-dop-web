@@ -34,7 +34,7 @@ const START: Load = { status: 'loading', data: null, error: '' };
 const pill = (tone: Tone, text: string): string =>
   `<span class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${TONE_CLASS[tone]}"><span class="h-1.5 w-1.5 rounded-full bg-current"></span>${esc(text)}</span>`;
 const two = (top: string, sub: string): string =>
-  `<div class="flex h-full flex-col justify-center leading-tight"><span class="truncate font-medium text-ink">${esc(top)}</span><span class="truncate text-xs text-ink-muted">${esc(sub)}</span></div>`;
+  `<div class="flex h-full flex-col justify-center leading-tight"><span class="truncate font-medium text-ink" title="${esc(top)}">${esc(top)}</span><span class="truncate text-xs text-ink-muted" title="${esc(sub)}">${esc(sub)}</span></div>`;
 
 /** Delay as a signed number of minutes: late is positive. */
 const delayLabel = (m: number): string => (Math.abs(m) <= onTimeGraceMin() ? 'On time' : `${m > 0 ? '+' : '−'}${Math.abs(Math.round(m))} min`);
@@ -56,7 +56,7 @@ function timeCell(plan: number | null, at: number | null, actual: boolean, verb:
   imports: [LucideAngularModule, CardComponent, DataGridComponent, DateRangeComponent, DrawerComponent, EmptyStateComponent, KpiComponent, PagerComponent, SelectComponent, TabsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="space-y-4">
+    <div class="space-y-3">
       <div class="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <ui-kpi label="Ongoing trips" [value]="c()?.ongoing ?? '–'" />
         <ui-kpi label="Completed today" [value]="c()?.completedToday ?? '–'" />
@@ -236,11 +236,11 @@ export class TripsListPage {
 
   protected readonly columns: ColDef<DopTrip>[] = [
     {
-      headerName: 'Vehicle', field: 'regNo', minWidth: 130, flex: 1,
+      headerName: 'Vehicle', field: 'regNo', minWidth: 120, flex: 1,
       cellRenderer: (p: ICellRendererParams<DopTrip>) => (p.data ? two(p.data.regNo, [p.data.driverName, p.data.it2TripRef ? 'IT2 ' + p.data.it2TripRef : ''].filter(Boolean).join(' · ')) : ''),
     },
     {
-      headerName: 'Route', field: 'routeName', minWidth: 190, flex: 2,
+      headerName: 'Route', field: 'routeName', minWidth: 170, flex: 2,
       cellRenderer: (p: ICellRendererParams<DopTrip>) => (p.data ? two(p.data.routeName, p.data.from || p.data.to ? `${p.data.from || '–'} → ${p.data.to || '–'}` : '') : ''),
     },
     {
@@ -260,7 +260,7 @@ export class TripsListPage {
       },
     },
     {
-      headerName: 'Status', field: 'state', minWidth: 150,
+      headerName: 'Status', field: 'state', minWidth: 140,
       cellRenderer: (p: ICellRendererParams<DopTrip>) => {
         const t = p.data;
         if (!t) return '';
@@ -285,7 +285,7 @@ export class TripsListPage {
       },
     },
     {
-      headerName: 'Progress', minWidth: 130,
+      headerName: 'Progress', minWidth: 110,
       valueGetter: (p: ValueGetterParams<DopTrip>) => (p.data ? this.reached(p.data) / Math.max(1, p.data.stops.length) : 0),
       cellRenderer: (p: ICellRendererParams<DopTrip>) => {
         const t = p.data;
@@ -299,7 +299,8 @@ export class TripsListPage {
 
   private readonly actionCol: ColDef<DopTrip> = {
     headerName: 'Action',
-    width: 150,
+    width: 140,
+    pinned: 'right', // stays in view at 1366px, the AG Grid way of the BUG-18 sticky-end pattern
     sortable: false,
     cellRenderer: (p: ICellRendererParams<DopTrip>) => {
       const t = p.data;
