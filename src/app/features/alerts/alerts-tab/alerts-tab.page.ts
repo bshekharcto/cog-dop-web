@@ -4,7 +4,7 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, injec
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { CircleCheck, ClipboardPlus, LucideAngularModule, MapPin, OctagonAlert, Search, TriangleAlert, Volume2, VolumeX } from 'lucide-angular';
-import { combineLatest, debounceTime, distinctUntilChanged, forkJoin, map, startWith, Subject, switchMap } from 'rxjs';
+import { combineLatest, debounceTime, distinctUntilChanged, catchError, from, map, mergeMap, of, startWith, Subject, switchMap, toArray } from 'rxjs';
 import { DopAlertPopups, PopupMode } from '../../../data/dop-alert-popups.service';
 import { DopAlertSound } from '../../../data/dop-alert-sound.service';
 import { DopFeed } from '../../../data/dop-feed';
@@ -17,7 +17,11 @@ import { BadgeComponent, DateRange, DateRangeComponent, EmptyStateComponent, Kpi
 
 const ROW_H = 60;
 /** The list asks for this many rows at once; the table only draws the ones on screen. */
-const FETCH_SIZE = 1000;
+const FETCH_SIZE = 200; // highest-priority rows first (server sorts open+critical on top); the footer says when more exist
+/** Bulk acknowledge sends this many requests at a time. */
+const ACK_CONCURRENCY = 5;
+/** A visible tab re-reads the queue this often. */
+const POLL_MS = 60_000;
 const POPUP_MODES: { id: PopupMode; label: string }[] = [
   { id: 'critical', label: 'Critical only' },
   { id: 'all', label: 'All' },
@@ -48,7 +52,7 @@ export class AlertsTabPage {
   private readonly scope = inject(DopScopeService);
   private readonly popups = inject(DopAlertPopups);
   private readonly sound = inject(DopAlertSound);
-  protected readonly canWrite = inject(AuthService).canWriteOps;
+  protected readonly canWrite = inject(AuthService).canWriteAlerts;
   private readonly reload$ = new Subject<void>();
 
   protected readonly rowH = ROW_H;
@@ -121,7 +125,8 @@ export class AlertsTabPage {
     });
 
     const clock = setInterval(() => this.now.set(this.feed.now()), 1000);
-    inject(DestroyRef).onDestroy(() => clearInterval(clock));
+    const poll = setInterval(() => { if (!document.hidden) this.reload$.next(); }, POLL_MS);
+    inject(DestroyRef).onDestroy(() => { clearInterval(clock); clearInterval(poll); });
 
     const search$ = toObservable(this.search).pipe(debounceTime(250), distinctUntilChanged());
     const query$ = combineLatest([toObservable(this.status), toObservable(this.severity), toObservable(this.type), search$, toObservable(this.dateRange), this.scope.circle$]).pipe(
@@ -137,7 +142,7 @@ export class AlertsTabPage {
       }))
     );
 
-    // Alerts load when this page opens, when a filter changes and on Refresh; nothing polls them in the background.
+    // Alerts load when this page opens, when a filter changes and on Refresh; a visible tab also re-reads every POLL_MS.
     combineLatest([query$, this.reload$.pipe(startWith(undefined))])
       .pipe(
         switchMap(([q]) => loadable(this.feed.alerts(q), this.state().data)),
@@ -235,18 +240,17 @@ export class AlertsTabPage {
     const ids = [...this.selected()];
     if (!ids.length) return;
     this.busy.update(b => new Set([...b, ...ids]));
-    forkJoin(ids.map(id => this.feed.acknowledge(id))).subscribe({
-      next: () => {
-        this.done(ids);
-        this.selected.set(new Set());
-        this.toast.success(`Acknowledged ${ids.length} alert${ids.length === 1 ? '' : 's'}`);
-        this.reload();
-      },
-      error: () => {
-        this.done(ids);
-        this.toast.error('Some alerts were not acknowledged. Check the list and try again.');
-        this.reload();
-      },
+    from(ids).pipe(
+      mergeMap(id => this.feed.acknowledge(id).pipe(map(() => true), catchError(() => of(false))), ACK_CONCURRENCY),
+      toArray()
+    ).subscribe(results => {
+      const ok = results.filter(Boolean).length;
+      const failed = results.length - ok;
+      this.done(ids);
+      this.selected.set(new Set());
+      if (failed === 0) this.toast.success(`Acknowledged ${ok} alert${ok === 1 ? '' : 's'}`);
+      else this.toast.error(`${ok} acknowledged, ${failed} failed. Check the list and try again.`);
+      this.reload();
     });
   }
 

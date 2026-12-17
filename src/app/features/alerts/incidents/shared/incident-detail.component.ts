@@ -139,7 +139,7 @@ const MODE: Record<Mode, { title: string; hint: string; button: string; toast: s
 export class IncidentDetailComponent {
   private readonly feed = inject(DopFeed);
   private readonly toast = inject(ToastService);
-  protected readonly canWrite = inject(AuthService).canWriteOps;
+  protected readonly canWrite = inject(AuthService).canWriteAlerts;
 
   readonly incident = input.required<DopIncident>();
   readonly now = input.required<number>();

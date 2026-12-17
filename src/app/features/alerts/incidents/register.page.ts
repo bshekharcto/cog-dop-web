@@ -30,7 +30,7 @@ const PAGE_SIZE = 25;
 })
 export class IncidentRegisterPage {
   private readonly feed = inject(DopFeed);
-  protected readonly canWrite = inject(AuthService).canWriteOps;
+  protected readonly canWrite = inject(AuthService).canWriteAlerts;
   protected readonly now = injectNow();
 
   protected readonly icons = { plus: Plus, refresh: RefreshCw, search: Search, active: Activity, escalated: ShieldAlert, ackLate: TriangleAlert, past: TimerOff, done: SquareCheckBig };

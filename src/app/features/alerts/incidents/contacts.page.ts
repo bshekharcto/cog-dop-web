@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { catchError, combineLatest, debounceTime, distinctUntilChanged, map, of, startWith, switchMap, take } from 'rxjs';
+import { catchError, combineLatest, debounceTime, distinctUntilChanged, map, Observable, of, startWith, switchMap, take, tap } from 'rxjs';
 import { Copy, LucideAngularModule, Pencil, Phone, Plus, Search, Trash2, Truck } from 'lucide-angular';
 import { AuthService } from '../../../core/auth.service';
 import { DopFeed } from '../../../data/dop-feed';
@@ -43,6 +43,13 @@ const BD_TONE: Record<BreakdownStatus, Tone> = { reported: 'bad', 'contractor-co
           }
         </div>
       </div>
+
+      @if (lookupError()) {
+        <div class="flex items-center gap-3 rounded-lg bg-warn-wash px-3 py-2 text-sm text-warn" role="alert" data-testid="lookup-error">
+          <span class="flex-1">{{ lookupError() }} MMS fallback numbers or the contractor choice may be missing.</span>
+          <button type="button" class="font-medium underline" (click)="lookupReload.set(lookupReload() + 1)">Try again</button>
+        </div>
+      }
 
       @if (section() === 'directory') {
         <section class="rounded-xl border border-line bg-surface shadow-card" aria-label="Contacts">
@@ -137,7 +144,8 @@ const BD_TONE: Record<BreakdownStatus, Tone> = { reported: 'bad', 'contractor-co
             </div>
           </div>
 
-          @if ((bdState().rows ?? []).length === 0) {
+          <inc-state [status]="bdLoad().status" [hasData]="!!bdLoad().data" [error]="bdLoad().error" title="The breakdown dispatches could not be loaded" [rowCount]="6" (retry)="bdReload.set(bdReload() + 1)">
+          @if (bdState().rows.length === 0) {
             <ui-empty title="No breakdown dispatches" text="Breakdown reports and alternate-contractor vehicle dispatches appear here." />
           } @else {
             <div class="ui-scroll max-h-[min(36rem,62vh)] overflow-auto">
@@ -185,6 +193,7 @@ const BD_TONE: Record<BreakdownStatus, Tone> = { reported: 'bad', 'contractor-co
               </table>
             </div>
           }
+          </inc-state>
         </section>
       }
     </div>
@@ -300,7 +309,7 @@ export class IncidentContactsPage {
   private readonly auth = inject(AuthService);
   private readonly toast = inject(ToastService);
 
-  protected readonly canWriteOps = this.auth.canWriteOps;
+  protected readonly canWriteOps = this.auth.canWriteAlerts;
   protected readonly canWriteContacts = computed(() => this.auth.hasPermission('User', 'WRITE'));
 
   protected readonly icons = { search: Search, phone: Phone, copy: Copy, plus: Plus, edit: Pencil, trash: Trash2, truck: Truck };
@@ -316,6 +325,8 @@ export class IncidentContactsPage {
   protected readonly search = signal('');
   protected readonly page = signal(1);
   protected readonly reload = signal(0);
+  /** MMS / contractor look-ups load once and again only when a contact of those roles changes (not on every list reload). */
+  protected readonly lookupReload = signal(0);
 
   protected readonly bdStatus = signal<string>('all');
   protected readonly bdSearch = signal('');
@@ -340,23 +351,43 @@ export class IncidentContactsPage {
     { initialValue: { status: 'loading', data: null, error: '' } as Loadable<ContactList> }
   );
 
-  private readonly bdResp = toSignal(
+  private lastBd: { rows: BreakdownDispatch[]; total: number } | null = null;
+  protected readonly bdLoad = toSignal(
     combineLatest([
       toObservable(this.bdStatus),
       toObservable(this.bdSearch).pipe(debounceTime(250), distinctUntilChanged(), startWith('')),
       toObservable(this.bdReload),
     ]).pipe(
-      switchMap(([status, q]) => this.feed.breakdowns({ status, q }).pipe(catchError(() => of({ rows: [] as BreakdownDispatch[], total: 0 }))))
+      switchMap(([status, q]) =>
+        loadable(this.feed.breakdowns({ status, q }), this.lastBd).pipe(
+          map(l => {
+            if (l.status === 'ready') this.lastBd = l.data;
+            return l;
+          })
+        )
+      )
     ),
-    { initialValue: { rows: [] as BreakdownDispatch[], total: 0 } }
+    { initialValue: { status: 'loading', data: null, error: '' } as Loadable<{ rows: BreakdownDispatch[]; total: number }> }
   );
-  protected readonly bdState = computed(() => this.bdResp());
+  protected readonly bdState = computed(() => this.bdLoad().data ?? { rows: [] as BreakdownDispatch[], total: 0 });
 
-  private readonly mmsList = toSignal(this.feed.contacts({ page: 0, size: 500, role: 'mms', q: '' }).pipe(map(l => l.rows), catchError(() => of([] as DopContact[]))), { initialValue: [] as DopContact[] });
+  /** The MMS and contractor look-ups failed: shown as a banner with Retry instead of silently acting as if there were none. */
+  protected readonly lookupError = signal('');
+  private lookupFailed(what: string): Observable<DopContact[]> {
+    this.lookupError.set(`The ${what} list could not be loaded.`);
+    return of([] as DopContact[]);
+  }
+  private readonly mmsList = toSignal(
+    toObservable(this.lookupReload).pipe(
+      tap(() => this.lookupError.set('')), // clears once per reload; both look-ups below report their own failure afterwards
+      switchMap(() => this.feed.contacts({ page: 0, size: 500, role: 'mms', q: '' }).pipe(map(l => l.rows), catchError(() => this.lookupFailed('MMS in-charge'))))
+    ),
+    { initialValue: [] as DopContact[] }
+  );
   private readonly mmsByCircle = computed(() => new Map(this.mmsList().map(m => [m.circle, m])));
   private readonly contractorList = toSignal(
-    toObservable(this.reload).pipe(
-      switchMap(() => this.feed.contacts({ page: 0, size: 200, role: 'contractor', q: '' }).pipe(map(l => l.rows), catchError(() => of([] as DopContact[]))))
+    toObservable(this.lookupReload).pipe(
+      switchMap(() => this.feed.contacts({ page: 0, size: 200, role: 'contractor', q: '' }).pipe(map(l => l.rows), catchError(() => this.lookupFailed('contractor')))),
     ),
     { initialValue: [] as DopContact[] }
   );
@@ -475,6 +506,7 @@ export class IncidentContactsPage {
         this.contactDrawerOpen.set(false);
         this.toast.success(id ? 'Contact updated' : 'Contact added');
         this.reload.update(n => n + 1);
+        if (id || payload.role === 'mms' || payload.role === 'contractor') this.lookupReload.update(n => n + 1);
       },
       error: (e: unknown) => {
         this.saving.set(false);
@@ -496,6 +528,7 @@ export class IncidentContactsPage {
         this.removing.set(null);
         this.toast.success(`Removed: ${c.name}`);
         this.reload.update(n => n + 1);
+        if (c.role === 'mms' || c.role === 'contractor') this.lookupReload.update(n => n + 1);
       },
       error: (e: unknown) => {
         this.removeBusy.set(false);
