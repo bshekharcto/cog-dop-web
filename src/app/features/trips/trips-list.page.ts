@@ -7,7 +7,7 @@ import { catchError, debounceTime, distinctUntilChanged, of, scan, Subject, swit
 import { AuthService } from '../../core/auth.service';
 import { DopFeed } from '../../data/dop-feed';
 import { Loadable, loadable } from '../../data/dop-load';
-import { delayTone, lateMin, onTimeGraceMin } from '../../data/dop-format';
+import { delayTone, onTimeGraceMin } from '../../data/dop-format';
 import { DopRoute, DopTrip, TripList, TripState } from '../../data/dop.models';
 import { CardComponent, DataGridComponent, DateRange, DateRangeComponent, DrawerComponent, EmptyStateComponent, KpiComponent, Opt, PagerComponent, SelectComponent, TabItem, TabsComponent, ToastService, TONE_CLASS, Tone } from '../../ui';
 import { DELAY_BADGE, dayTime, esc, hhmm, TRIP_STATE_TEXT, TRIP_STATE_TONE } from './trip-ui';
@@ -15,6 +15,11 @@ import { DELAY_BADGE, dayTime, esc, hhmm, TRIP_STATE_TEXT, TRIP_STATE_TONE } fro
 type Tab = 'ongoing' | 'completed' | 'scheduled' | 'all';
 const PAGE_SIZE = 25;
 const NOT_CLOSED_MS = 30 * 60_000;
+/** The server counts "late" and "on time" with these fixed limits, so the KPI labels state them rather than the editable display settings. */
+const SERVER_LATE_MIN = 30;
+const SERVER_GRACE_MIN = 5;
+/** Today's date in India (yyyy-mm-dd): toISOString() is UTC and gives yesterday between 00:00 and 05:30 IST. */
+const istToday = (): string => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 const TAB_STATE: Record<Tab, TripState | 'all'> = { ongoing: 'running', completed: 'completed', scheduled: 'scheduled', all: 'all' };
 const EMPTY_TEXT: Record<Tab, string> = {
   ongoing: 'No trip is on the road right now.',
@@ -55,8 +60,8 @@ function timeCell(plan: number | null, at: number | null, actual: boolean, verb:
       <div class="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <ui-kpi label="Ongoing trips" [value]="c()?.ongoing ?? '–'" />
         <ui-kpi label="Completed today" [value]="c()?.completedToday ?? '–'" />
-        <ui-kpi label="On time today" [value]="onTime()" [hint]="'Within ' + grace + ' min of the timetable'" />
-        <ui-kpi [label]="'Running ' + late + '+ min late'" [value]="c()?.late ?? '–'" [tone]="(c()?.late ?? 0) > 0 ? 'bad' : 'neutral'" />
+        <ui-kpi label="On time today" [value]="onTime()" [hint]="'Within ' + grace + ' min of the timetable (fixed)'" />
+        <ui-kpi [label]="'Running ' + late + '+ min late'" [hint]="'Fixed ' + late + ' min limit'" [value]="c()?.late ?? '–'" [tone]="(c()?.late ?? 0) > 0 ? 'bad' : 'neutral'" />
         <ui-kpi label="Off the planned route" [value]="c()?.deviating ?? '–'" [tone]="(c()?.deviating ?? 0) > 0 ? 'warn' : 'neutral'" />
       </div>
 
@@ -66,7 +71,7 @@ function timeCell(plan: number | null, at: number | null, actual: boolean, verb:
             <label class="label" for="trip-q">Find a trip</label>
             <div class="relative">
               <lucide-icon [img]="icons.search" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true"></lucide-icon>
-              <input id="trip-q" type="search" class="input !pl-9" placeholder="Vehicle, route or place" [value]="q()" (input)="onSearch($event)" />
+              <input id="trip-q" type="search" class="input !pl-9" placeholder="Vehicle, route, place or IT 2.0 ref" [value]="q()" (input)="onSearch($event)" />
             </div>
           </div>
           <div class="w-64 max-w-full">
@@ -104,6 +109,23 @@ function timeCell(plan: number | null, at: number | null, actual: boolean, verb:
       </ui-card>
       <p class="text-xs text-ink-muted">Open a trip that has started to replay it. A trip starts and ends automatically at hub geofences, or manually using Start / End. Sorting reorders the page you see.</p>
     </div>
+
+    <ui-drawer [open]="editTrip() !== null" (openChange)="!$event && editTrip.set(null)" [title]="'IT 2.0 details: ' + (editTrip()?.regNo ?? '')">
+      <form class="space-y-4" (submit)="$event.preventDefault(); saveEdit()">
+        <div>
+          <label class="label" for="e-load">Mail load (kg)</label>
+          <input id="e-load" type="number" min="0" step="10" class="input" placeholder="Leave empty if not received" [value]="eLoadKg()" (input)="eLoadKg.set($any($event.target).value)" />
+        </div>
+        <div>
+          <label class="label" for="e-ref">IT 2.0 Trip Ref</label>
+          <input id="e-ref" type="text" class="input" maxlength="64" placeholder="e.g. IT2-DEL-001" [value]="eRef()" (input)="eRef.set($any($event.target).value)" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" class="btn btn-secondary" (click)="editTrip.set(null)" [disabled]="savingEdit()">Cancel</button>
+          <button type="submit" class="btn btn-primary" [disabled]="savingEdit()">{{ savingEdit() ? 'Saving...' : 'Save' }}</button>
+        </div>
+      </form>
+    </ui-drawer>
 
     <ui-drawer [open]="newOpen()" (openChange)="newOpen.set($event)" title="Schedule or start trip">
       <form class="space-y-4" (submit)="$event.preventDefault(); saveTrip()">
@@ -151,8 +173,8 @@ export class TripsListPage {
   protected readonly icons = { search: Search, alert: TriangleAlert, plus: Plus };
   protected readonly canWriteFleet = computed(() => this.auth.hasPermission('Fleet', 'WRITE'));
   protected readonly size = PAGE_SIZE;
-  protected readonly grace = onTimeGraceMin();
-  protected readonly late = lateMin();
+  protected readonly grace = SERVER_GRACE_MIN;
+  protected readonly late = SERVER_LATE_MIN;
 
   protected readonly tab = signal<Tab>('ongoing');
   protected readonly routeId = signal('');
@@ -173,11 +195,15 @@ export class TripsListPage {
   protected readonly savingTrip = signal(false);
   protected readonly tVehicleId = signal('');
   protected readonly tRouteId = signal('');
-  protected readonly tDate = signal(new Date().toISOString().slice(0, 10));
+  protected readonly tDate = signal(istToday());
   protected readonly tLoadKg = signal('');
   protected readonly tRef = signal('');
   protected readonly tStartNow = signal(false);
   private readonly actionBusyId = signal<string | null>(null);
+  protected readonly editTrip = signal<DopTrip | null>(null);
+  protected readonly savingEdit = signal(false);
+  protected readonly eLoadKg = signal('');
+  protected readonly eRef = signal('');
 
   protected readonly state = toSignal(
     toObservable(computed(() => ({ tab: this.tab(), routeId: this.routeId(), q: this.q(), page: this.page(), range: this.dateRange(), n: this.bump() }))).pipe(
@@ -211,11 +237,11 @@ export class TripsListPage {
   protected readonly columns: ColDef<DopTrip>[] = [
     {
       headerName: 'Vehicle', field: 'regNo', minWidth: 130, flex: 1,
-      cellRenderer: (p: ICellRendererParams<DopTrip>) => (p.data ? two(p.data.regNo, p.data.driverName ?? '') : ''),
+      cellRenderer: (p: ICellRendererParams<DopTrip>) => (p.data ? two(p.data.regNo, [p.data.driverName, p.data.it2TripRef ? 'IT2 ' + p.data.it2TripRef : ''].filter(Boolean).join(' · ')) : ''),
     },
     {
       headerName: 'Route', field: 'routeName', minWidth: 190, flex: 2,
-      cellRenderer: (p: ICellRendererParams<DopTrip>) => (p.data ? two(p.data.routeName, `${p.data.from} → ${p.data.to}`) : ''),
+      cellRenderer: (p: ICellRendererParams<DopTrip>) => (p.data ? two(p.data.routeName, p.data.from || p.data.to ? `${p.data.from || '–'} → ${p.data.to || '–'}` : '') : ''),
     },
     {
       headerName: 'Start', minWidth: 120,
@@ -273,15 +299,17 @@ export class TripsListPage {
 
   private readonly actionCol: ColDef<DopTrip> = {
     headerName: 'Action',
-    width: 110,
+    width: 150,
     sortable: false,
     cellRenderer: (p: ICellRendererParams<DopTrip>) => {
       const t = p.data;
-      if (!t || t.state === 'completed') return '';
-      if (t.state === 'scheduled') {
-        return `<button type="button" data-trip-action="start" class="btn btn-primary !h-7 px-2.5 text-xs">Start</button>`;
-      }
-      return `<button type="button" data-trip-action="end" class="btn btn-secondary !h-7 px-2.5 text-xs">End</button>`;
+      if (!t) return '';
+      const edit = `<button type="button" data-trip-action="edit" class="btn btn-ghost !h-7 px-2 text-xs" aria-label="Edit IT 2.0 details of ${esc(t.regNo)}">Edit</button>`;
+      if (t.state === 'completed') return `<div class="flex h-full items-center gap-1">${edit}</div>`;
+      const main = t.state === 'scheduled'
+        ? `<button type="button" data-trip-action="start" class="btn btn-primary !h-7 px-2.5 text-xs">Start</button>`
+        : `<button type="button" data-trip-action="end" class="btn btn-secondary !h-7 px-2.5 text-xs">End</button>`;
+      return `<div class="flex h-full items-center gap-1">${main}${edit}</div>`;
     },
   };
 
@@ -300,8 +328,11 @@ export class TripsListPage {
     return t.stops.filter((s, i) => (i === 0 ? s.departedAt !== null : s.arrivedAt !== null)).length;
   }
 
+  /** The server flag decides; the stop times are only the fallback for a feed that does not send it. */
   private isNotClosed(t: DopTrip): boolean {
-    const due = t.stops[t.stops.length - 1]?.scheduledArrival ?? null;
+    if (t.unclosedOverdue !== undefined) return t.unclosedOverdue;
+    const last = t.stops[t.stops.length - 1];
+    const due = last?.expectedArrival ?? last?.scheduledArrival ?? null;
     return due !== null && this.feed.now() > due + NOT_CLOSED_MS;
   }
 
@@ -336,6 +367,12 @@ export class TripsListPage {
         this.runTripAction(t, act);
         return;
       }
+      if (act === 'edit') {
+        this.editTrip.set(t);
+        this.eLoadKg.set(t.loadKg == null ? '' : String(t.loadKg));
+        this.eRef.set(t.it2TripRef ?? '');
+        return;
+      }
     }
     if (t.state === 'scheduled') return this.toast.show('This trip has not started yet. It can be replayed once the vehicle leaves its first stop.');
     void this.router.navigate(['/trips/replay', t.id], { state: { trip: t } });
@@ -344,11 +381,32 @@ export class TripsListPage {
   protected openNewTrip(): void {
     this.tVehicleId.set(this.vehicleOptions()[0]?.value ?? '');
     this.tRouteId.set(this.routeOptions()[0]?.value ?? '');
-    this.tDate.set(new Date().toISOString().slice(0, 10));
+    this.tDate.set(istToday());
     this.tLoadKg.set('');
     this.tRef.set('');
     this.tStartNow.set(false);
     this.newOpen.set(true);
+  }
+
+  protected saveEdit(): void {
+    const t = this.editTrip();
+    if (!t || this.savingEdit()) return;
+    const raw = this.eLoadKg().trim();
+    const loadKg = raw ? Number(raw) : null;
+    if (loadKg !== null && (!Number.isFinite(loadKg) || loadKg < 0)) return this.toast.show('Enter the load as a number of kg, or leave it empty.', 'error');
+    this.savingEdit.set(true);
+    this.feed.updateTrip(t.id, { loadKg, it2TripRef: this.eRef().trim() || null }).subscribe({
+      next: () => {
+        this.savingEdit.set(false);
+        this.editTrip.set(null);
+        this.reload();
+        this.toast.show('Trip details saved.', 'success');
+      },
+      error: () => {
+        this.savingEdit.set(false);
+        this.toast.show('Could not save the trip details.', 'error');
+      },
+    });
   }
 
   protected saveTrip(): void {
@@ -371,6 +429,10 @@ export class TripsListPage {
         this.savingTrip.set(false);
         this.newOpen.set(false);
         this.tab.set(this.tStartNow() ? 'ongoing' : 'scheduled');
+        // a leftover search, route or date filter would hide the trip that was just created
+        this.q.set('');
+        this.routeId.set('');
+        this.dateRange.set({ from: '', to: '' });
         this.page.set(0);
         this.reload();
         this.toast.show(this.tStartNow() ? 'Trip started.' : 'Trip scheduled.', 'success');

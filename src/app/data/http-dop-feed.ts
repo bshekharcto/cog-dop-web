@@ -41,6 +41,7 @@ import {
   NewRouteStopInput,
   NewTicket,
   NewTripInput,
+  TripPatch,
   NewZoneInput,
   ReportQuery,
   RouteDetail,
@@ -689,6 +690,10 @@ export class HttpDopFeed extends DopFeed {
 
   override createTrip(input: NewTripInput): Observable<DopTrip> {
     return this.http.post<DopTrip>(`${this.api}/dop/trips`, input);
+  }
+
+  override updateTrip(tripId: string, patch: TripPatch): Observable<DopTrip> {
+    return this.http.put<DopTrip>(`${this.api}/dop/trips/${encodeURIComponent(tripId)}`, patch);
   }
 
   override startTrip(tripId: string): Observable<DopTrip> {

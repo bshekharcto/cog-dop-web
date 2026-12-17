@@ -29,6 +29,8 @@ interface DraftStop {
   day: number;
 }
 
+const MIN_RADIUS_M = 50;
+const MAX_RADIUS_M = 5000;
 const PATH_TOLERANCE_M = 8;
 const MAX_PATH_POINTS = 2500;
 /** Full turn-by-turn road geometry (overview_path is simplified and cuts corners); drops repeated joins between steps, then Ramer-Douglas-Peucker thins it to ~8 m so curves stay exact and straight highways shrink (capped at 2,500 points). */
@@ -72,9 +74,12 @@ function fullPath(route: any): LatLng[] {
       } @else {
         <div class="grid gap-3 md:grid-cols-2">
           @for (r of routes(); track r.id) {
-            <ui-card [title]="r.name" [subtitle]="r.circle + ' · ' + r.distanceKm + ' km'">
+            <ui-card [title]="r.name" [subtitle]="(r.circle || '–') + ' · ' + (r.distanceKm == null ? '–' : r.distanceKm + ' km')">
               <div actions class="flex items-center gap-2">
                 <ui-badge [tone]="r.kind === 'AIRTN' ? 'info' : 'neutral'">{{ r.kind }}</ui-badge>
+                @if (canWriteMap() && r.stops.length > 0) {
+                  <button type="button" class="btn btn-secondary !h-8 px-2.5 text-xs" (click)="openRadius(r)">Geofence radius</button>
+                }
                 @if (canWriteMap()) {
                   <button type="button" class="btn btn-secondary !h-8 px-2.5 text-xs" (click)="openEditStops(r)">
                     <lucide-icon [img]="icons.edit" class="h-3.5 w-3.5" aria-hidden="true" /> Edit stops
@@ -84,6 +89,7 @@ function fullPath(route: any): LatLng[] {
               @if (r.stops.length === 0) {
                 <p class="text-xs text-ink-muted">No stops linked yet. Click Edit stops to attach hub geofences and timings.</p>
               } @else {
+                <p class="mb-1.5 text-[11px] text-ink-muted">Timetable times are in UTC (IST is UTC+5:30).</p>
                 <ol class="space-y-1.5 text-xs">
                   @for (st of r.stops; track $index) {
                     <li class="flex items-center justify-between gap-2 rounded-lg border border-line-soft bg-canvas/40 px-2.5 py-1.5">
@@ -93,9 +99,9 @@ function fullPath(route: any): LatLng[] {
                       </span>
                       <span class="shrink-0 tabular-nums text-ink-muted">
                         @if (st.plannedArrival || st.plannedDeparture) {
-                          {{ st.plannedArrival || '–' }} / {{ st.plannedDeparture || '–' }} (D{{ st.day || 1 }})
+                          {{ st.plannedArrival || '–' }} / {{ st.plannedDeparture || '–' }} UTC (D{{ st.day || 1 }})
                         } @else {
-                          {{ st.radiusM }} m
+                          {{ st.radiusM == null ? '–' : st.radiusM + ' m' }}
                         }
                       </span>
                     </li>
@@ -107,6 +113,23 @@ function fullPath(route: any): LatLng[] {
         </div>
       }
     </div>
+
+    <ui-drawer [open]="radiusRoute() !== null" (openChange)="!$event && radiusRoute.set(null)" [title]="'Geofence radius: ' + (radiusRoute()?.name ?? '')">
+      <form class="space-y-3" (submit)="$event.preventDefault(); saveRadius()">
+        <p class="text-xs text-ink-muted">A trip starts and closes by itself when the vehicle crosses a stop's geofence. Allowed: {{ minRadius }} to {{ maxRadius }} m (default 200 m).</p>
+        @for (s of radiusRoute()?.stops ?? []; track $index) {
+          <div class="flex items-center justify-between gap-3 rounded-lg border border-line-soft bg-canvas/30 px-3 py-2">
+            <label class="min-w-0 flex-1 truncate text-sm font-medium text-ink" [for]="'rad-' + $index">{{ $index + 1 }}. {{ s.name }}</label>
+            <input [id]="'rad-' + $index" type="number" [min]="minRadius" [max]="maxRadius" step="10" class="input !w-28 text-right" placeholder="–" [value]="radii()[$index]" (input)="setRadius($index, $any($event.target).value)" />
+            <span class="text-xs text-ink-muted">m</span>
+          </div>
+        }
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" class="btn btn-secondary" (click)="radiusRoute.set(null)" [disabled]="busy()">Cancel</button>
+          <button type="submit" class="btn btn-primary" [disabled]="busy()">{{ busy() ? 'Saving...' : 'Save radius' }}</button>
+        </div>
+      </form>
+    </ui-drawer>
 
     <ui-drawer [open]="drawerOpen()" (openChange)="drawerOpen.set($event)" [title]="editingRoute() ? 'Edit stops: ' + editingRoute()!.name : 'New route'" width="600px">
       <form class="space-y-4" (submit)="$event.preventDefault(); save()">
@@ -229,19 +252,20 @@ export class RoutesSetupPage {
     const names = new Set<string>(this.scope.circles);
     for (const r of this.routes()) if (r.circle) names.add(r.circle);
     for (const z of this.zoneData()?.zones ?? []) if (z.circle) names.add(z.circle);
-    if (names.size === 0) {
-      for (const c of ['Delhi', 'Maharashtra', 'Karnataka', 'Tamil Nadu', 'Punjab', 'Gujarat']) names.add(c);
-    }
     return [...names].sort().map(c => ({ value: c, label: c }));
   });
 
   protected readonly drawerOpen = signal(false);
+  protected readonly radiusRoute = signal<DopRoute | null>(null);
+  protected readonly radii = signal<string[]>([]);
+  protected readonly minRadius = MIN_RADIUS_M;
+  protected readonly maxRadius = MAX_RADIUS_M;
   protected readonly busy = signal(false);
   protected readonly editingRoute = signal<DopRoute | null>(null);
   protected readonly rName = signal('');
   protected readonly rKind = signal<RouteKind>('AIRTN');
-  protected readonly rCircle = signal('Delhi');
-  protected readonly rDist = signal('250');
+  protected readonly rCircle = signal('');
+  protected readonly rDist = signal('');
   protected readonly stops = signal<DraftStop[]>([]);
   protected readonly gRoute = signal<GoogleRoute>({ state: 'idle' });
   private dirTimer: ReturnType<typeof setTimeout> | undefined;
@@ -307,8 +331,8 @@ export class RoutesSetupPage {
     this.editingRoute.set(null);
     this.rName.set('');
     this.rKind.set('AIRTN');
-    this.rDist.set('250');
-    const cur = this.scope.circle !== 'all' ? this.scope.circle : (this.circleOpts()[0]?.value ?? 'Delhi');
+    this.rDist.set('');
+    const cur = this.scope.circle !== 'all' ? this.scope.circle : (this.circleOpts()[0]?.value ?? '');
     this.rCircle.set(cur);
     this.stops.set([]);
     this.drawerOpen.set(true);
@@ -339,6 +363,48 @@ export class RoutesSetupPage {
 
   protected removeStop(idx: number): void {
     this.stops.update(list => list.filter((_, i) => i !== idx));
+  }
+
+  protected openRadius(r: DopRoute): void {
+    this.radii.set(r.stops.map(s => (s.radiusM == null ? '' : String(s.radiusM))));
+    this.radiusRoute.set(r);
+  }
+
+  protected setRadius(i: number, v: string): void {
+    this.radii.update(a => a.map((x, j) => (j === i ? v : x)));
+  }
+
+  /** Sends only the radii that changed, keyed by geofence id (the server rejects anything outside 50 to 5000 m). */
+  protected saveRadius(): void {
+    const r = this.radiusRoute();
+    if (!r || this.busy()) return;
+    const stopRadii: Record<string, number> = {};
+    for (let i = 0; i < r.stops.length; i++) {
+      const raw = this.radii()[i].trim();
+      if (raw === (r.stops[i].radiusM == null ? '' : String(r.stops[i].radiusM))) continue;
+      const v = Number(raw);
+      if (!raw || !Number.isFinite(v) || v < MIN_RADIUS_M || v > MAX_RADIUS_M) {
+        return this.toast.show(`Radius of "${r.stops[i].name}" must be between ${MIN_RADIUS_M} and ${MAX_RADIUS_M} m.`, 'error');
+      }
+      stopRadii[r.stops[i].geofenceId || r.stops[i].name] = Math.round(v);
+    }
+    if (Object.keys(stopRadii).length === 0) {
+      this.radiusRoute.set(null);
+      return this.toast.show('No changes to save.', 'info');
+    }
+    this.busy.set(true);
+    this.feed.saveRouteSettings({ routeId: r.id, stopRadii, drivers: [] }).subscribe({
+      next: () => {
+        this.busy.set(false);
+        this.radiusRoute.set(null);
+        this.bump.update(n => n + 1);
+        this.toast.show(`Geofence radius saved for "${r.name}".`, 'success');
+      },
+      error: () => {
+        this.busy.set(false);
+        this.toast.show('Could not save the geofence radius.', 'error');
+      },
+    });
   }
 
   protected stopsUnchanged(): boolean {
@@ -415,7 +481,10 @@ export class RoutesSetupPage {
       this.busy.set(false);
       return this.toast.show('Enter a route name.', 'error');
     }
-    this.feed.createRoute({ name, kind: this.rKind(), circle: this.rCircle(), distanceKm: Number(this.rDist()) || 120, stops: stopInputs, ...(this.gRoute().state === 'ready' ? { path: this.gRoute().path } : {}) }).subscribe({
+    const dist = Number(this.rDist());
+    if (!this.rCircle()) return this.toast.show('Choose the circle of this route.', 'error');
+    if (!Number.isFinite(dist) || dist <= 0) return this.toast.show('Enter the route distance in km, or add two or more stops so it is measured.', 'error');
+    this.feed.createRoute({ name, kind: this.rKind(), circle: this.rCircle(), distanceKm: dist, stops: stopInputs, ...(this.gRoute().state === 'ready' ? { path: this.gRoute().path } : {}) }).subscribe({
       next: created => {
         this.busy.set(false);
         this.drawerOpen.set(false);

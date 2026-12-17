@@ -31,6 +31,7 @@ import {
   NewRouteStopInput,
   NewTicket,
   NewTripInput,
+  TripPatch,
   NewZoneInput,
   ReportQuery,
   RouteDetail,
@@ -239,6 +240,7 @@ export abstract class DopFeed {
   /** Replaces the stored road line of an existing route with a Google driving path. */
   abstract saveRoutePath(routeId: string, path: LatLng[], distanceKm: number): Observable<void>;
   abstract createTrip(input: NewTripInput): Observable<DopTrip>;
+  abstract updateTrip(tripId: string, patch: TripPatch): Observable<DopTrip>;
   abstract startTrip(tripId: string): Observable<DopTrip>;
   abstract endTrip(tripId: string): Observable<DopTrip>;
 }

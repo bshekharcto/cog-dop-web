@@ -1,4 +1,4 @@
-import { ALERT_LABEL, AlertList, AlertQuery, AlertSeverity, AlertType, ConnectionState, ContactList, ContactQuery, ContactRole, DeviceList, DeviceQuery, DopAlert, DopContact, DopDevice, DopIncident, DopRoute, DopSnapshot, DopStop, DopTicket, DopTrack, DopTrip, DopVehicle, EventSeverity, FleetState, HubBoardData, INCIDENT_LABEL, IncidentAction, IncidentActionKind, IncidentList, IncidentQuery, IncidentStatus, IncidentType, InstallRequest, LatLng, LogEntry, NewIncident, NewRouteInput, NewRouteStopInput, NewTicket, NewTripInput, NewZoneInput, Page, PageQuery, ReportData, ReportQuery, RouteDetail, RouteSettingsChange, STATUS_LABEL, ShiftView, SlaSummary, TICKET_LABEL, TicketAction, TicketActionKind, TicketList, TicketQuery, TicketStatus, TicketType, TrackEvent, TrackPoint, TripFacts, TripList, TripQuery, TripStop, VehicleStatus } from './dop.models';
+import { ALERT_LABEL, AlertList, AlertQuery, AlertSeverity, AlertType, ConnectionState, ContactList, ContactQuery, ContactRole, DeviceList, DeviceQuery, DopAlert, DopContact, DopDevice, DopIncident, DopRoute, DopSnapshot, DopStop, DopTicket, DopTrack, DopTrip, DopVehicle, EventSeverity, FleetState, HubBoardData, INCIDENT_LABEL, IncidentAction, IncidentActionKind, IncidentList, IncidentQuery, IncidentStatus, IncidentType, InstallRequest, LatLng, LogEntry, NewIncident, NewRouteInput, NewRouteStopInput, NewTicket, NewTripInput, NewZoneInput, Page, PageQuery, ReportData, ReportQuery, RouteDetail, RouteSettingsChange, STATUS_LABEL, ShiftView, SlaSummary, TICKET_LABEL, TicketAction, TicketActionKind, TicketList, TicketQuery, TicketStatus, TicketType, TrackEvent, TrackPoint, TripFacts, TripList, TripPatch, TripQuery, TripStop, VehicleStatus } from './dop.models';
 import { AvailableList, AvailableQuery, AvailableStatus, AvailableVehicle, NewShareRequest, ShareActionKind, ShareRequest, ShareStatus } from './available.models';
 import { DopSettings, dopSettings, dopSettings as currentSettings, saveDopSettings } from './dop-settings';
 import { DashDriver, DashPeriod, DelayCell, DelayHeatQuery, DelayHeatmap, KpiQuery, KpiSet, SkippedCheckpoint, TouchpointRow, VIOLATION_TYPES, ViolationHeatmap, ViolationQuery, ZoneEvent, ZoneInfo, ZoneMonitor } from './dashboard.models';
@@ -1980,7 +1980,7 @@ private routeWithSettings(route: DopRoute): DopRoute {
     if (!radii) return route;
     return {
       ...route,
-      stops: route.stops.map(s => ({ ...s, radiusM: radii[s.name] ?? s.radiusM })),
+      stops: route.stops.map(s => ({ ...s, radiusM: radii[s.geofenceId ?? ''] ?? radii[s.name] ?? s.radiusM })),
     };
   }
 
@@ -3962,7 +3962,7 @@ private cached<T>(key: string, ttlMs: number, work: () => T): T {
         .filter(t => {
           if (q.state !== 'all' && t.state !== q.state) return false;
           if (q.routeId && t.routeId !== q.routeId) return false;
-          if (!this.matches([t.regNo, t.routeName, t.from, t.to], q.q)) return false;
+          if (!this.matches([t.regNo, t.routeName, t.from, t.to, t.it2TripRef ?? ''], q.q)) return false;
           if (fromMs !== null || toMs !== null) {
             const tripTime = t.stops[0]?.expectedDeparture ?? lastAt(t);
             if (fromMs !== null && tripTime < fromMs) return false;
@@ -4812,6 +4812,7 @@ private buildContacts(snap: DopSnapshot): DopContact[] {
         distanceKm: r?.distanceKm ?? 120,
         deviationKm: null,
         loadKg: input.loadKg ?? null,
+        it2TripRef: input.it2TripRef ?? null,
         capacityKg: v?.capacityKg ?? 1500,
         driverName: v?.driverName,
         stops,
@@ -4819,6 +4820,13 @@ private buildContacts(snap: DopSnapshot): DopContact[] {
       this.customTrips = [trip, ...this.customTrips];
       return trip;
     }, 200);
+  }
+
+  updateTrip(tripId: string, patch: TripPatch): Observable<DopTrip> {
+    return this.reply(() => {
+      this.tripOverrides.set(tripId, { ...this.tripOverrides.get(tripId), ...patch });
+      return this.mergedTrips().find(t => t.id === tripId)!;
+    }, 150);
   }
 
   startTrip(tripId: string): Observable<DopTrip> {

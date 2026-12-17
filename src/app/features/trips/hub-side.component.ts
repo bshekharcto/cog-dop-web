@@ -54,13 +54,14 @@ interface Group {
                     <td class="whitespace-nowrap px-3 py-2.5">
                       <div class="font-semibold text-ink">{{ r.expectedAt | date: 'HH:mm' }}</div>
                       <div class="text-xs text-ink-muted">{{ verb(r) }}, {{ when(r) }}</div>
-                      <div class="text-xs text-ink-muted">Plan {{ r.scheduledAt | date: 'HH:mm' }}</div>
+                      <div class="text-xs text-ink-muted">Plan {{ r.scheduledAt === null ? '–' : (r.scheduledAt | date: 'HH:mm') }}</div>
                     </td>
                     <td class="px-5 py-2.5">
                       <div class="flex flex-wrap gap-1">
                         <ui-badge [tone]="r.state === 'at-hub' ? 'info' : 'neutral'">{{ stateText[r.state] }}</ui-badge>
                         <ui-badge [tone]="tone(r)">{{ delay(r) }}</ui-badge>
                         @if (r.vehicleStatus === 'offline') { <ui-badge tone="bad">Device offline</ui-badge> }
+                        @if (notClosed(r)) { <ui-badge tone="bad">Not closed</ui-badge> }
                       </div>
                     </td>
                   </tr>
@@ -95,6 +96,11 @@ export class HubSideComponent {
     return groups.filter(g => g.rows.length > 0);
   });
 
+  /** The server flag decides; the 30 min rule on the times is only for a feed that does not send it. */
+  protected notClosed(r: Row): boolean {
+    if (r.unclosedOverdue !== undefined) return r.unclosedOverdue;
+    return r.kind === 'arrival' && !r.actual && r.state !== 'scheduled' && this.now() > (r.expectedAt ?? r.scheduledAt ?? Infinity) + 30 * 60_000;
+  }
   protected verb(r: Row): string {
     return r.actual ? (r.kind === 'arrival' ? 'Arrived' : 'Left') : 'Expected';
   }
