@@ -10,9 +10,9 @@ import { TONE_CLASS, Tone } from './badge.component';
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
   template: `
-    <div class="flex h-full items-start gap-3 rounded-xl border border-line bg-surface p-4 shadow-card">
+    <div class="flex h-full items-start gap-3 rounded-xl border border-line bg-surface p-3.5 shadow-card">
       @if (icon()) {
-        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-current/10" [class]="chip()">
+        <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-current/10" [class]="chip()">
           <lucide-icon [img]="icon()!" class="h-5 w-5" aria-hidden="true"></lucide-icon>
         </span>
       }
