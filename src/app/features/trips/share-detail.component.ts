@@ -69,7 +69,8 @@ const ACTION: Record<ShareActionKind, { title: string; hint: string; button: str
               @if (canWrite() && r.status === 'requested') { <button type="button" class="btn btn-primary" (click)="ask('approve')">Approve</button> }
               @if (canWrite() && r.status === 'approved') { <button type="button" class="btn btn-primary" (click)="ask('book')">Mark booked</button> }
               @if (canWrite() && (r.status === 'requested' || r.status === 'approved')) { <button type="button" class="btn btn-secondary" (click)="ask('reject')">Reject</button> }
-              @if (canWrite()) { <button type="button" class="btn btn-secondary" (click)="ask('note')">Add note</button> }
+              <!-- the server accepts only approve, reject and book, so a note-only action exists in demo mode only -->
+              @if (canWrite() && isDemo()) { <button type="button" class="btn btn-secondary" (click)="ask('note')">Add note</button> }
             </div>
           }
 
@@ -107,6 +108,7 @@ const ACTION: Record<ShareActionKind, { title: string; hint: string; button: str
 export class ShareDetailComponent {
   private readonly auth = inject(AuthService);
   protected readonly canWrite = computed(() => this.auth.hasPermission('Fleet', 'WRITE'));
+  protected readonly isDemo = this.auth.isDemoSession;
   private readonly feed = inject(DopFeed);
   private readonly toast = inject(ToastService);
 

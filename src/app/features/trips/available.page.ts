@@ -90,7 +90,7 @@ const kg = (n: number): string => `${n.toLocaleString('en-IN')} kg`;
           <ui-grid [rows]="requests()!" [columns]="requestColumns" paging="none" [autoHeight]="true" [rowId]="requestId" (rowClicked)="select($event.data)" />
         }
       </ui-card>
-      <p class="text-xs text-ink-muted">The load is the bag weight sent at departure. MMS in-charge phone numbers are added at go-live. Customer requests are kept in this browser only; nothing is sent to the customer.</p>
+      <p class="text-xs text-ink-muted">The load is the bag weight sent at departure. MMS in-charge phone numbers are added at go-live. @if (isDemo()) { Demo mode: requests are kept in this browser only; nothing is sent to the customer. } @else { Share requests are saved on the server and visible to your team; nothing is sent to the customer from here. }</p>
     </div>
 
     <app-request-form [vehicle]="formVehicle()" [(open)]="formOpen" (created)="onCreated($event)" />
@@ -100,6 +100,7 @@ const kg = (n: number): string => `${n.toLocaleString('en-IN')} kg`;
 export class AvailablePage {
   private readonly auth = inject(AuthService);
   protected readonly canWrite = computed(() => this.auth.hasPermission('Fleet', 'WRITE'));
+  protected readonly isDemo = this.auth.isDemoSession;
   private readonly feed = inject(DopFeed);
 
   protected readonly icons = { truck: Truck, pkg: Package, alert: TriangleAlert };

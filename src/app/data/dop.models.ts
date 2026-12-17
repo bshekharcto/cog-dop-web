@@ -51,9 +51,9 @@ export interface DopRoute {
   kind: RouteKind;
   /** Planned road distance of one trip, km. */
   distanceKm: number;
-  /** Planned average speed used for the timetable, km/h. */
+  /** Planned average speed used for the timetable, km/h. The server sends null when not set. */
   avgSpeedKmph: number;
-  /** Planned halt at each intermediate stop, minutes. */
+  /** Planned halt at each intermediate stop, minutes. The server sends null when not set. */
   haltMin: number;
   /** The stops, in order. Each one is a geofence (name, centre, radius) in the `geofence` table. */
   stops: DopStop[];
@@ -100,12 +100,16 @@ export interface DopTrip {
   state: TripState;
   /** Minutes behind (+) or ahead (-) of the timetable at the last stop reached. */
   delayMin: number;
-  /** Planned distance of the whole trip, km. */
+  /** Planned distance of the whole trip, km. The server sends null when the route has none. */
   distanceKm: number;
   /** Furthest the vehicle went off the planned route, km; null if it stayed on route. */
   deviationKm: number | null;
   /** Mail carried, kg: bag weight from India Post IT 2.0 at departure. null until IT 2.0 sends it. */
   loadKg?: number | null;
+  /** India Post IT 2.0 TMS trip reference. */
+  it2TripRef?: string | null;
+  /** Server flag: running and more than 30 min past its ETA, so never closed. */
+  unclosedOverdue?: boolean;
   /** Rated payload of the vehicle, kg (India Post vehicle master). */
   capacityKg?: number;
   driverName?: string;
@@ -133,8 +137,9 @@ export interface TrackEvent {
   /** Epoch ms; end equals start for something instant. */
   start: number;
   end: number;
-  lat: number;
-  lng: number;
+  /** null when the position is unknown: list the event, never plot it. */
+  lat: number | null;
+  lng: number | null;
   title: string;
   detail: string;
   severity: EventSeverity;
@@ -142,6 +147,8 @@ export interface TrackEvent {
 
 export interface DopTrack {
   tripId: string;
+  /** The vehicle has no device, or sent no positions for this trip. */
+  noTelemetry?: boolean;
   points: TrackPoint[];
   events: TrackEvent[];
   /** The planned route in travel order. */
@@ -566,13 +573,16 @@ export interface HubRow {
   routeName: string;
   /** Other end of the trip: where it comes from (arrivals) or goes to (departures). */
   other: string;
-  scheduledAt: number;
+  /** null when the timetable has no time for this stop. */
+  scheduledAt: number | null;
   /** Real time if it happened, otherwise the live estimate. */
   expectedAt: number;
   actual: boolean;
   delayMin: number;
   driverName: string;
   vehicleStatus: VehicleStatus;
+  /** Server flag: the trip is more than 30 min past its ETA and still not closed. */
+  unclosedOverdue?: boolean;
 }
 export interface HubBoardData {
   hubs: string[];
@@ -832,6 +842,12 @@ export interface NewRouteInput {
   stops?: NewRouteStopInput[];
   /** Driving polyline from Google Directions; the backend stores it as the route geometry. */
   path?: LatLng[];
+}
+
+/** What can still be edited on a trip (IT 2.0 link). A missing key is left alone. */
+export interface TripPatch {
+  loadKg?: number | null;
+  it2TripRef?: string | null;
 }
 
 export interface NewTripInput {

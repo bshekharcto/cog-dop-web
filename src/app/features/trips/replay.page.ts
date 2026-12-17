@@ -62,9 +62,15 @@ type Load = Loadable<DopTrack | null>;
         </div>
       } @else if (state().status === 'loading' && !track()) {
         <div class="h-[34rem] animate-pulse rounded-xl bg-line-soft" aria-busy="true"></div>
+      } @else if (!track() && noTelemetry()) {
+        <div class="rounded-xl border border-line bg-surface shadow-card">
+          <ui-empty title="No GPS telemetry available for this trip" text="The trip took place, but no GPS positions were recorded for it (the vehicle has no device, or the device did not report), so there is no movement to replay.">
+            <a routerLink="/trips/list" class="btn btn-primary">Back to trips</a>
+          </ui-empty>
+        </div>
       } @else if (!track()) {
         <div class="rounded-xl border border-line bg-surface shadow-card">
-          <ui-empty title="This trip has not started" [text]="'The vehicle has not left ' + (trip()?.from ?? 'its first stop') + ' yet, so there is no movement to replay. Come back once the trip has started.'">
+          <ui-empty title="This trip has not started" [text]="'The vehicle has not left ' + (trip()?.from || 'its first stop') + ' yet, so there is no movement to replay. Come back once the trip has started.'">
             <a routerLink="/trips/list" class="btn btn-primary">Back to trips</a>
           </ui-empty>
         </div>
@@ -80,7 +86,7 @@ type Load = Loadable<DopTrack | null>;
                 (seek)="onSeek($event)" (step)="step($event)" (jump)="jump($event)" (toggle)="togglePlay()" />
             </section>
 
-            <ui-card title="Speed" [subtitle]="'Limit ' + limit + ' km/h. The line marks the replay time.'">
+            <ui-card title="Speed" [subtitle]="(hasLimit ? 'Limit ' + limit + ' km/h. ' : '') + 'The line marks the replay time.'">
               <div class="relative">
                 <ui-chart [option]="speedOption()" height="190px" (pointClick)="onChartClick($event)" />
                 <div class="pointer-events-none absolute top-[14px] h-[calc(190px-14px-30px)] w-px bg-ink/70" [style.left]="'calc(44px + (100% - 60px) * ' + fraction() + ')'" aria-hidden="true"></div>
@@ -93,7 +99,7 @@ type Load = Loadable<DopTrack | null>;
               <dl class="grid grid-cols-2 gap-x-3 gap-y-3 text-sm">
                 <div>
                   <dt class="text-ink-muted">Speed</dt>
-                  <dd class="font-semibold text-ink">{{ position()!.speedKmph }} km/h @if (position()!.speedKmph > limit) { <ui-badge tone="bad">Over {{ limit }}</ui-badge> }</dd>
+                  <dd class="font-semibold text-ink">{{ position()!.speedKmph }} km/h @if (hasLimit && position()!.speedKmph > limit) { <ui-badge tone="bad">Over {{ limit }}</ui-badge> }</dd>
                 </div>
                 <div><dt class="text-ink-muted">Vehicle</dt><dd class="font-semibold text-ink">{{ position()!.speedKmph > 0 ? 'Moving' : 'Halted' }}</dd></div>
                 <div><dt class="text-ink-muted">Driven so far</dt><dd class="font-semibold text-ink">{{ driven() }} km <span class="font-normal text-ink-muted">of {{ track()!.distanceKm }} km</span></dd></div>
@@ -121,7 +127,7 @@ type Load = Loadable<DopTrack | null>;
                         <span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" [class]="colorClass[e.type]" aria-hidden="true">{{ glyph[e.type] }}</span>
                         <span class="min-w-0 flex-1">
                           <span class="block text-sm font-medium text-ink">{{ e.title }}</span>
-                          <span class="block text-xs text-ink-muted">{{ e.detail }}</span>
+                          <span class="block text-xs text-ink-muted">{{ e.detail }}@if (e.lat === null || e.lng === null) { · position not recorded }</span>
                         </span>
                         <span class="shrink-0 text-right text-sm">
                           <strong class="block text-ink">{{ e.start | date: 'HH:mm' }}</strong>
@@ -133,7 +139,7 @@ type Load = Loadable<DopTrack | null>;
                   }
                 </ul>
               }
-              <p class="border-t border-line-soft px-4 py-2.5 text-xs text-ink-muted">Over-speed, halts and route deviations are worked out from the GPS positions.</p>
+              <p class="border-t border-line-soft px-4 py-2.5 text-xs text-ink-muted">Over-speed events are the over-speed alerts recorded for this trip. Halts and route deviations are worked out from the GPS positions. Events with no recorded position are listed but not shown on the map.</p>
             </ui-card>
 
             <ui-card title="Trip totals">
@@ -178,6 +184,7 @@ export class ReplayPage {
   protected readonly glyph = EVENT_GLYPH;
   protected readonly colorClass = EVENT_COLOR_CLASS;
   protected readonly limit = dopSettings().speedLimitKmph;
+  protected readonly hasLimit = Number.isFinite(this.limit) && this.limit > 0;
 
   private readonly bump = signal(0);
   protected readonly state = toSignal(
@@ -191,6 +198,13 @@ export class ReplayPage {
   protected readonly track = computed(() => {
     const t = this.state().data;
     return t && t.points.length >= 2 ? t : null;
+  });
+
+  /** The server says there are no positions, or the trip has begun (or ended) and still has fewer than two. */
+  protected readonly noTelemetry = computed(() => {
+    const d = this.state().data;
+    if (this.track() || this.state().status !== 'ready') return false;
+    return !!d?.noTelemetry || (this.trip() !== null && this.trip()!.state !== 'scheduled');
   });
 
   /** The trip as the list handed it over, else loaded by its id. */
@@ -263,7 +277,7 @@ export class ReplayPage {
           name: 'Speed', type: 'line', showSymbol: false, smooth: false, lineStyle: { width: 2 },
           areaStyle: { opacity: 0.08 },
           data: pts.map(p => [p.t, p.speedKmph]),
-          markLine: { silent: true, symbol: 'none', label: { formatter: 'Limit', position: 'insideEndTop' }, lineStyle: { color: DOP_STATUS_COLORS.bad.solid, type: 'dashed' }, data: [{ yAxis: this.limit }] },
+          markLine: !this.hasLimit ? undefined : { silent: true, symbol: 'none', label: { formatter: 'Limit', position: 'insideEndTop' }, lineStyle: { color: DOP_STATUS_COLORS.bad.solid, type: 'dashed' }, data: [{ yAxis: this.limit }] },
         },
       ],
     };
@@ -338,7 +352,7 @@ export class ReplayPage {
     this.follow.set(false);
     this.selectedEventId.set(e.id);
     this.seekTo(e.start);
-    this.focus.set({ lat: e.lat, lng: e.lng, zoom: 13, n: ++this.focusSeq });
+    if (e.lat !== null && e.lng !== null) this.focus.set({ lat: e.lat, lng: e.lng, zoom: 13, n: ++this.focusSeq });
   }
 
   protected onMapEvent(id: string): void {

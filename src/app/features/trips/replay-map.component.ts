@@ -59,6 +59,8 @@ export class ReplayMapComponent {
   private eventMarkers = new Map<string, any>();
   private fitted = false;
   private lastFocusN = -1;
+  private trailSrc: TrackPoint[] | null = null;
+  private trailCursor = -1;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
@@ -78,6 +80,7 @@ export class ReplayMapComponent {
       this.plannedLine.setPath(path(planned));
       this.clearEvents();
       for (const e of events) {
+        if (e.lat === null || e.lng === null) continue; // unknown position: listed on the page, never plotted
         const marker = new google.maps.Marker({ map: m, position: { lat: e.lat, lng: e.lng }, title: e.title, icon: this.eventIcon(e.type, false) });
         marker.addListener('click', () => this.eventClick.emit(e.id));
         this.eventMarkers.set(e.id, marker);
@@ -96,7 +99,7 @@ export class ReplayMapComponent {
       const pos = this.position();
       if (!m || !pos) return;
       const idx = this.index();
-      this.trailLine.setPath([...path(this.points().slice(0, idx + 1)), { lat: pos.lat, lng: pos.lng }]);
+      this.extendTrail(this.points(), idx, pos);
       this.moveVehicle(m, pos);
       if (this.follow()) m.setCenter({ lat: pos.lat, lng: pos.lng });
     });
@@ -120,6 +123,24 @@ export class ReplayMapComponent {
     });
     this.trailLine = new google.maps.Polyline({ map: m, strokeColor: '#A91D22', strokeWeight: 5, zIndex: 5 });
     this.map.set(m);
+  }
+
+  /**
+   * The trail is an MVCArray: the driven points followed by one live element at the vehicle. Playing forward only
+   * appends the new points; a seek backwards or a new track rebuilds it.
+   */
+  private extendTrail(pts: TrackPoint[], idx: number, pos: TrackPoint): void {
+    const arr = this.trailLine.getPath();
+    if (pts !== this.trailSrc || idx < this.trailCursor) {
+      arr.clear();
+      for (let i = 0; i <= idx; i++) arr.push(new google.maps.LatLng(pts[i].lat, pts[i].lng));
+      this.trailSrc = pts;
+    } else {
+      if (arr.getLength() > 0) arr.pop(); // the old live element
+      for (let i = this.trailCursor + 1; i <= idx; i++) arr.push(new google.maps.LatLng(pts[i].lat, pts[i].lng));
+    }
+    this.trailCursor = idx;
+    arr.push(new google.maps.LatLng(pos.lat, pos.lng));
   }
 
   private eventIcon(type: TrackEventType, selected: boolean): object {

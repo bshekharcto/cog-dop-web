@@ -7,6 +7,8 @@ import { MapType, mapViewOptions } from './map-styles';
 
 export type { MapType };
 
+const MAX_SCRIPT_TRIES = 120;
+
 /**
  * The map: Google Maps with a Map / Satellite switch (no cloud mapId, so `styles` apply live). Give the parent a height.
  * When the map exists it emits the `google.maps.Map`: add your own markers, polylines and polygons.
@@ -20,7 +22,7 @@ export type { MapType };
     <div #host class="h-full w-full"></div>
     @if (!ready()) {
       <div class="absolute inset-0 flex items-center justify-center bg-canvas/80 text-sm font-medium text-ink-muted backdrop-blur-sm">
-        Initializing Google Maps...
+        {{ failed() ? 'The map could not be loaded. Check the connection and reload the page.' : 'Initializing Google Maps...' }}
       </div>
     }
     <div class="absolute left-3 top-3 z-10 flex items-center rounded-lg border border-line bg-canvas p-1 shadow-card" role="group" aria-label="Map style">
@@ -40,14 +42,20 @@ export class MapComponent {
   readonly mapReady = output<any>();
   readonly map = signal<any>(null);
   protected readonly ready = signal(false);
+  protected readonly failed = signal(false);
   protected readonly mapType = signal<MapType>('roadmap');
 
   private readonly host = viewChild.required<ElementRef<HTMLDivElement>>('host');
   private readonly zone = inject(NgZone);
   private destroyed = false;
+  private tries = 0;
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => (this.destroyed = true));
+    inject(DestroyRef).onDestroy(() => {
+      this.destroyed = true;
+      const m = this.map();
+      if (m && typeof google !== 'undefined') google.maps.event.clearInstanceListeners(m);
+    });
     afterNextRender(() => this.init());
 
     effect(() => {
@@ -60,6 +68,7 @@ export class MapComponent {
   private init(): void {
     if (this.destroyed) return;
     if (typeof google === 'undefined' || !google.maps) {
+      if (++this.tries > MAX_SCRIPT_TRIES) return void this.failed.set(true); // about 30 s: the script is blocked or offline
       setTimeout(() => this.init(), 250); // the Google script is still loading
       return;
     }
