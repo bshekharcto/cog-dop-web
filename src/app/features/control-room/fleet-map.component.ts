@@ -40,6 +40,7 @@ interface MarkerEntry {
   bucket: number;
   /** When the marker last started moving; the gap to the next move sets the glide length. */
   movedAt?: number;
+  avgGapMs?: number;
 }
 
 interface GlideState {
@@ -47,6 +48,7 @@ interface GlideState {
   from: Pt;
   to: Pt;
   fromHeading: number;
+  toHeading: number;
   turn: number;
   t0: number;
   duration: number;
@@ -61,9 +63,9 @@ interface GlideState {
  * keeps cruising until the next ping; anything else snaps (first fix, GPS jump). Turns are quick and separate.
  */
 const GLIDE_FIRST_MS = 16_000;
-const GLIDE_STRETCH = 1.15; // glide a little longer than the gap so the next ping lands before the truck stops
+const GLIDE_STRETCH = 1.25; // glide a little longer than the gap so the next ping lands before the truck stops
 const GLIDE_MIN_MS = 4_000;
-const GLIDE_MAX_MS = 24_000;
+const GLIDE_MAX_MS = 35_000;
 const TURN_MS = 600;
 const GLIDE_MIN_M = 2;
 const GLIDE_MAX_M = 600; // a bigger jump is a GPS fix change, not driving: snap instead of flying over buildings
@@ -355,7 +357,7 @@ export class FleetMapComponent {
           entry.marker.setOptions({ label: this.vehicleLabel(v, isSelected), zIndex });
           this.glide(entry, from, { lat, lng }, rotate, v.routeId, h => this.vehicleIcon(v, color, alert, isSelected, isFocused, h, iconSize));
         } else {
-          if (moved) { this.stopGlide(entry); entry.movedAt = undefined; entry.marker.setPosition(entry.position); if (this.followTarget(entry) && Date.now() - this.lastZoomAt > ZOOM_QUIET_MS) this.map.setCenter(entry.position); }
+          if (moved) { this.stopGlide(entry); entry.movedAt = undefined; entry.avgGapMs = undefined; entry.marker.setPosition(entry.position); if (this.followTarget(entry) && Date.now() - this.lastZoomAt > ZOOM_QUIET_MS) this.map.setCenter(entry.position); }
           if (from.sig !== sig || moved) {
             entry.marker.setOptions({ icon: this.vehicleIcon(v, color, alert, isSelected, isFocused, this.glides.has(entry) ? entry.heading : rotate, iconSize), label: this.vehicleLabel(v, isSelected), zIndex });
             if (!this.glides.has(entry)) entry.heading = rotate;
@@ -412,13 +414,18 @@ export class FleetMapComponent {
     entry.bucket = -1; // the first frame always refreshes the icon (status, alert, selection may have changed)
     const t0 = performance.now();
     const wall = Date.now();
-    const duration = entry.movedAt === undefined ? GLIDE_FIRST_MS : Math.min(GLIDE_MAX_MS, Math.max(GLIDE_MIN_MS, (wall - entry.movedAt) * GLIDE_STRETCH));
+    let duration = GLIDE_FIRST_MS;
+    if (entry.movedAt !== undefined) {
+      const gap = wall - entry.movedAt;
+      entry.avgGapMs = entry.avgGapMs === undefined ? gap : entry.avgGapMs * 0.65 + gap * 0.35;
+      duration = Math.min(GLIDE_MAX_MS, Math.max(GLIDE_MIN_MS, entry.avgGapMs * GLIDE_STRETCH));
+    }
     entry.movedAt = wall;
     // On a route bend the truck follows the polyline vertices at constant speed and turns with each segment.
     const leg = routeLeg(this.routes(), from, to, routeId);
     const cum = [0];
     leg?.forEach((p, i) => i && cum.push(cum[i - 1] + this.metersBetween(leg[i - 1], p)));
-    this.glides.set(entry, { entry, from, to, fromHeading, turn, t0, duration, leg, cum, prev: t0, iconAt });
+    this.glides.set(entry, { entry, from, to, fromHeading, toHeading, turn, t0, duration, leg, cum, prev: t0, iconAt });
     if (this.glideRaf === undefined) {
       this.glideRaf = requestAnimationFrame(this.tickGlides);
     }
@@ -449,7 +456,14 @@ export class FleetMapComponent {
         while (i < g.cum.length - 1 && g.cum[i] < d) i++;
         const u = g.cum[i] > g.cum[i - 1] ? (d - g.cum[i - 1]) / (g.cum[i] - g.cum[i - 1]) : 1;
         pos = { lat: g.leg[i - 1].lat + (g.leg[i].lat - g.leg[i - 1].lat) * u, lng: g.leg[i - 1].lng + (g.leg[i].lng - g.leg[i - 1].lng) * u };
-        const want = this.bearing(g.leg[i - 1], g.leg[i]);
+        const want =
+          i === g.leg.length - 1
+            ? g.toHeading
+            : i === 1
+              ? g.leg.length > 3
+                ? this.bearing(g.leg[1], g.leg[2])
+                : g.toHeading
+              : this.bearing(g.leg[i - 1], g.leg[i]);
         entry.heading = (entry.heading + (((want - entry.heading + 540) % 360) - 180) * Math.min(1, (now - g.prev) / 250) + 360) % 360;
         g.prev = now;
       } else {
@@ -464,7 +478,15 @@ export class FleetMapComponent {
         entry.bucket = bucket;
         entry.marker.setIcon(g.iconAt(entry.heading));
       }
-      if (t >= 1) this.glides.delete(entry);
+      if (t >= 1) {
+        entry.heading = g.toHeading;
+        const endBucket = Math.round(entry.heading / 15) % 24;
+        if (endBucket !== entry.bucket) {
+          entry.bucket = endBucket;
+          entry.marker.setIcon(g.iconAt(entry.heading));
+        }
+        this.glides.delete(entry);
+      }
     }
 
     this.glideRaf = this.glides.size > 0 ? requestAnimationFrame(this.tickGlides) : undefined;
