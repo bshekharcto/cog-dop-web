@@ -274,7 +274,7 @@ test.describe('Wave 3: Alerts queue', () => {
     expect(srv.maxInflight).toBeGreaterThan(1);         // and it really ran in parallel batches, not one by one
   });
 
-  test('the queue re-reads every 60 s while the tab is visible and not while it is hidden', async ({ page }) => {
+  test('the queue never re-reads by itself (idle or tab visibility); Refresh does', async ({ page }) => {
     await page.addInitScript(() => {
       (window as unknown as { __hid: boolean }).__hid = false;
       Object.defineProperty(document, 'hidden', { configurable: true, get: () => (window as unknown as { __hid: boolean }).__hid });
@@ -285,14 +285,17 @@ test.describe('Wave 3: Alerts queue', () => {
     await page.goto('/alerts');
     await expect(page.getByText('DL01AB1001')).toBeVisible();
     const first = srv.alertGets;
-    await page.clock.fastForward(61_000);
-    await expect.poll(() => srv.alertGets).toBeGreaterThan(first);
+    await page.clock.fastForward(5 * 60_000);
+    await page.waitForTimeout(300);
+    expect(srv.alertGets).toBe(first); // no 60 s background poll any more
 
-    await page.evaluate(() => { (window as unknown as { __hid: boolean }).__hid = true; });
-    const hiddenAt = srv.alertGets;
-    await page.clock.fastForward(130_000);
-    await page.waitForTimeout(500);
-    expect(srv.alertGets).toBe(hiddenAt);
+    await page.evaluate(() => { (window as unknown as { __hid: boolean }).__hid = true; document.dispatchEvent(new Event('visibilitychange')); });
+    await page.evaluate(() => { (window as unknown as { __hid: boolean }).__hid = false; document.dispatchEvent(new Event('visibilitychange')); });
+    await page.waitForTimeout(300);
+    expect(srv.alertGets).toBe(first); // coming back to the tab does not refetch
+
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect.poll(() => srv.alertGets).toBeGreaterThan(first);
   });
 });
 

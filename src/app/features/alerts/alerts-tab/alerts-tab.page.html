@@ -48,6 +48,10 @@
         }
       </div>
     </div>
+    <button type="button" class="btn btn-secondary !h-8" title="Reload the alert queue" (click)="reload()">
+      <lucide-icon [img]="icons.refresh" class="h-4 w-4" aria-hidden="true"></lucide-icon>
+      Refresh
+    </button>
     <button type="button" class="btn btn-secondary !h-8" role="switch" [attr.aria-checked]="soundOn()" title="A short beep when a new critical alert arrives" (click)="toggleSound()">
       <lucide-icon [img]="soundOn() ? icons.on : icons.off" class="h-4 w-4" aria-hidden="true"></lucide-icon>
       Sound: {{ soundOn() ? 'On' : 'Off' }}

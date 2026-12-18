@@ -3,7 +3,7 @@ import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { CircleCheck, ClipboardPlus, LucideAngularModule, MapPin, OctagonAlert, Search, TriangleAlert, Volume2, VolumeX } from 'lucide-angular';
+import { CircleCheck, ClipboardPlus, LucideAngularModule, MapPin, OctagonAlert, RefreshCw, Search, TriangleAlert, Volume2, VolumeX } from 'lucide-angular';
 import { combineLatest, debounceTime, distinctUntilChanged, catchError, from, map, mergeMap, of, startWith, Subject, switchMap, toArray } from 'rxjs';
 import { DopAlertPopups, PopupMode } from '../../../data/dop-alert-popups.service';
 import { DopAlertSound } from '../../../data/dop-alert-sound.service';
@@ -21,7 +21,6 @@ const FETCH_SIZE = 200; // highest-priority rows first (server sorts open+critic
 /** Bulk acknowledge sends this many requests at a time. */
 const ACK_CONCURRENCY = 5;
 /** A visible tab re-reads the queue this often. */
-const POLL_MS = 60_000;
 const POPUP_MODES: { id: PopupMode; label: string }[] = [
   { id: 'critical', label: 'Critical only' },
   { id: 'all', label: 'All' },
@@ -58,7 +57,7 @@ export class AlertsTabPage {
   protected readonly rowH = ROW_H;
   protected readonly noneSelected: ReadonlySet<string> = new Set();
   protected readonly label = ALERT_LABEL;
-  protected readonly icons = { crit: OctagonAlert, warn: TriangleAlert, search: Search, map: MapPin, incident: ClipboardPlus, on: Volume2, off: VolumeX, done: CircleCheck };
+  protected readonly icons = { crit: OctagonAlert, warn: TriangleAlert, search: Search, map: MapPin, incident: ClipboardPlus, on: Volume2, off: VolumeX, done: CircleCheck, refresh: RefreshCw };
   protected readonly popupModes = POPUP_MODES;
   protected readonly statusOptions = STATUS_OPTIONS;
   protected readonly severityOptions = SEVERITY_OPTIONS;
@@ -125,8 +124,7 @@ export class AlertsTabPage {
     });
 
     const clock = setInterval(() => this.now.set(this.feed.now()), 1000);
-    const poll = setInterval(() => { if (!document.hidden) this.reload$.next(); }, POLL_MS);
-    inject(DestroyRef).onDestroy(() => { clearInterval(clock); clearInterval(poll); });
+    inject(DestroyRef).onDestroy(() => clearInterval(clock));
 
     const search$ = toObservable(this.search).pipe(debounceTime(250), distinctUntilChanged());
     const query$ = combineLatest([toObservable(this.status), toObservable(this.severity), toObservable(this.type), search$, toObservable(this.dateRange), this.scope.circle$]).pipe(
@@ -142,7 +140,7 @@ export class AlertsTabPage {
       }))
     );
 
-    // Alerts load when this page opens, when a filter changes and on Refresh; a visible tab also re-reads every POLL_MS.
+    // Alerts load when this page opens, when a filter changes and on Refresh. No background polling.
     combineLatest([query$, this.reload$.pipe(startWith(undefined))])
       .pipe(
         switchMap(([q]) => loadable(this.feed.alerts(q), this.state().data)),

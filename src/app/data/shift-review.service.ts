@@ -6,7 +6,6 @@ import { DopFeed } from './dop-feed';
 import { LogEntry } from './dop.models';
 
 export const STATUS_REVIEW_INTERVAL_MS = 30 * 60_000;
-const RESYNC_TICKS = 4; // x 30 s
 
 @Injectable({ providedIn: 'root' })
 export class ShiftReviewService {
@@ -83,12 +82,10 @@ export class ShiftReviewService {
         this.loaded.set(true);
       });
 
-    let ticks = 0;
+    // Local clock only: the 30-min reminder is computed from lastReviewAt + now(); no API call in the background.
     const timer = setInterval(() => {
       if (!this.canReadShift()) return; // logged out / no Shift permission: no work, no polling
       this.now.set(this.feed.now());
-      // every 2 minutes re-read the server so another operator's review or a shift rollover is picked up
-      if (++ticks % RESYNC_TICKS === 0 && !document.hidden) this.refresh();
     }, 30_000);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
   }

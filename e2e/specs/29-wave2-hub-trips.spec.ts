@@ -102,24 +102,38 @@ test.describe('hub board', () => {
     await expect(page.getByText('Not closed')).toHaveCount(1); // only KA-UNCLOSED; KA-OK has the flag false
     await expect(page.locator('tr', { hasText: 'KA-UNCLOSED' }).getByText('Not closed')).toBeVisible();
     await expect(page.getByText('Plan –').first()).toBeVisible();
-    await expect(page.getByText('refreshes by itself')).toBeVisible();
+    await expect(page.getByText('updates when you open it or press Refresh')).toBeVisible();
+    await expect(page.getByText('refreshes by itself')).toHaveCount(0);
     expect(api.errors).toEqual([]);
   });
 
-  test('auto-refresh polls while the tab is visible and pauses while it is hidden', async ({ page }) => {
-    const api = await live(page, ({ path }) => (path === '/dop/hubs/board' ? board() : undefined));
+  test('no background or tab-switch requests; tab switches reuse the cache and Refresh hits the server', async ({ page }) => {
+    const api = await live(page, ({ path }) => (path === '/dop/hubs/board' ? board() : path === '/dop/routes' ? [] : undefined));
     await page.clock.install();
     await page.goto('/trips');
     await expect(page.getByRole('columnheader', { name: /At the hub now/ })).toBeVisible();
-    const n0 = hits(api, 'GET', '/dop/hubs/board').length;
+    const boardGets = () => hits(api, 'GET', '/dop/hubs/board').length;
+    expect(boardGets()).toBe(1);
 
-    await page.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }));
-    await page.clock.runFor(100_000);
-    expect(hits(api, 'GET', '/dop/hubs/board').length).toBe(n0); // hidden: no polling
+    // Switching to another Hub & Trips tab and back within the cache window does not refetch the board.
+    await page.locator('a[href="/trips/routes"]').first().click();
+    await expect(page).toHaveURL(/\/trips\/routes/);
+    await page.locator('a[href="/trips"]').first().click();
+    await expect(page.getByRole('columnheader', { name: /At the hub now/ })).toBeVisible();
+    expect(boardGets()).toBe(1);
 
-    await page.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }));
-    await page.clock.runFor(50_000);
-    await expect.poll(() => hits(api, 'GET', '/dop/hubs/board').length).toBeGreaterThan(n0);
+    // Idle for 10 minutes, and the browser tab going hidden then visible: nothing fires on its own.
+    const total = api.calls.length;
+    await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
+    await page.clock.runFor(5 * 60_000);
+    await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); document.dispatchEvent(new Event('visibilitychange')); });
+    await page.clock.runFor(5 * 60_000);
+    await page.waitForTimeout(300);
+    expect(api.calls.length).toBe(total);
+
+    // Explicit Refresh always asks the server.
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect.poll(boardGets).toBe(2);
   });
 });
 

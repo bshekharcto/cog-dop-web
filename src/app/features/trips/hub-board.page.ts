@@ -3,7 +3,6 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  DestroyRef,
   inject,
   signal,
 } from '@angular/core';
@@ -32,11 +31,10 @@ import { HubSideComponent } from './hub-side.component';
 
 type Load = Loadable<HubBoardData>;
 const START: Load = { status: 'loading', data: null, error: '' };
-const AUTO_REFRESH_MS = 45_000;
 
 /**
  * Hub board: for one hub, who is there now, who is due next, who is late and who has left.
- * The board reloads by itself every minute while the tab is visible, and when the user presses Refresh.
+ * The board loads when opened, when the hub changes and when the user presses Refresh. No background polling.
  */
 @Component({
   selector: 'app-hub-board-page',
@@ -173,7 +171,7 @@ const AUTO_REFRESH_MS = 45_000;
           <p class="text-xs text-ink-muted">
             Timetable times, routes and drivers are master data. Expected times
             are live estimates from each vehicle's last reported position. The board
-            refreshes by itself about every 45 seconds while this tab is open.
+            updates when you open it or press Refresh.
           </p>
         </div>
       }
@@ -221,24 +219,12 @@ export class HubBoardPage {
     this.data() ? this.d().arrivals.length + this.d().departures.length : 0,
   );
 
-  constructor() {
-    // Poll only while the tab is visible; coming back to the tab refreshes at once.
-    const tick = (): void => {
-      if (!document.hidden && this.state().status !== 'loading') this.refresh();
-    };
-    const timer = setInterval(tick, AUTO_REFRESH_MS);
-    document.addEventListener('visibilitychange', tick);
-    inject(DestroyRef).onDestroy(() => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', tick);
-    });
-  }
-
   protected setHub(h: string): void {
     this.request.update((r) => ({ hub: h, n: r.n + 1 }));
   }
 
   protected refresh(): void {
+    this.feed.clearAnalyticsCache?.(); // explicit Refresh always hits the server
     this.request.update((r) => ({ hub: r.hub, n: r.n + 1 }));
   }
 }

@@ -3,7 +3,7 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { TextDialogComponent } from '../../devices/text-dialog.component';
 import { Download, LucideAngularModule, RefreshCw } from 'lucide-angular';
-import { combineLatest, map, switchMap } from 'rxjs';
+import { Subject, catchError, combineLatest, map, of, startWith, switchMap, take } from 'rxjs';
 import { downloadCsv, toCsv } from '../../../data/csv';
 import { DopFeed } from '../../../data/dop-feed';
 import { AuthService } from '../../../core/auth.service';
@@ -287,8 +287,12 @@ export class IncidentShiftLogPage {
   private readonly draftTexts = signal<Record<string, string>>({});
   protected readonly canAdd = computed(() => this.entryText().trim().length >= 3);
 
-  // Live stream (toSignal unsubscribes on destroy): a saved reason or a newly offline vehicle shows up on the next poll.
-  private readonly fleet = toSignal(this.feed.fleetSnapshots$, { initialValue: null });
+  // One fetch per open and after saving an offline reason: holding fleetSnapshots$ open would keep a background poll running.
+  private readonly fleetReload$ = new Subject<void>();
+  private readonly fleet = toSignal(
+    this.fleetReload$.pipe(startWith(undefined), switchMap(() => this.feed.fleetSnapshots$.pipe(take(1), catchError(() => of(null))))),
+    { initialValue: null }
+  );
   protected readonly vehicles = computed(() => (this.fleet()?.vehicles ?? []).map(v => v.regNo).sort());
 
   private last: ShiftView | null = null;
@@ -388,7 +392,7 @@ export class IncidentShiftLogPage {
       next: () => {
         this.reasonBusyId.set(null);
         this.setDraftText(v.id, '');
-        this.feed.refreshFleet?.();
+        this.fleetReload$.next();
         this.reload.update(n => n + 1);
         this.toast.success(`Offline reason recorded for ${v.regNo}`);
       },

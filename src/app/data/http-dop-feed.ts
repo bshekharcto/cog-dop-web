@@ -198,9 +198,10 @@ export class HttpDopFeed extends DopFeed {
 
   override clearAnalyticsCache(): void {
     this.analyticsCache.clear();
+    this.routesCache.clear();
   }
 
-  /** GET with a short per-circle+query cache; Refresh buttons call clearAnalyticsCache() first. */
+  /** GET with a short per-circle+query cache (30 s); Refresh buttons and writes call clearAnalyticsCache(). Not for live data. */
   private cachedGet<T>(path: string, params: HttpParams): Observable<T> {
     const key = `${this.dopScope.circle}|${path}?${params.toString()}`;
     const hit = this.analyticsCache.get(key);
@@ -339,7 +340,7 @@ export class HttpDopFeed extends DopFeed {
     if (q.from) params = params.set('from', q.from);
     if (q.to) params = params.set('to', q.to);
 
-    return this.http.get<TripList>(`${this.api}/dop/trips`, { params });
+    return this.cachedGet<TripList>('/dop/trips', params);
   }
 
   override trip(tripId: string): Observable<DopTrip | null> {
@@ -352,7 +353,7 @@ export class HttpDopFeed extends DopFeed {
 
   override hubBoard(hub: string): Observable<HubBoardData> {
     const params = this.withCircle(new HttpParams().set('hub', hub || ''));
-    return this.http.get<HubBoardData>(`${this.api}/dop/hubs/board`, { params });
+    return this.cachedGet<HubBoardData>('/dop/hubs/board', params);
   }
 
   // ---- 6. Device Health & Tickets -------------------------------------------
@@ -649,19 +650,19 @@ export class HttpDopFeed extends DopFeed {
       .set('minFreeKg', String(q.minFreeKg ?? 0));
     if (q.routeId) params = params.set('routeId', q.routeId);
     if (circle && circle !== 'all') params = params.set('circle', circle);
-    return this.http.get<AvailableList>(`${this.api}/dop/available-vehicles`, { params });
+    return this.cachedGet<AvailableList>('/dop/available-vehicles', params);
   }
 
   override shareRequests(): Observable<ShareRequest[]> {
-    return this.http.get<ShareRequest[]>(`${this.api}/dop/share-requests`);
+    return this.cachedGet<ShareRequest[]>('/dop/share-requests', new HttpParams());
   }
 
   override createShareRequest(input: NewShareRequest): Observable<ShareRequest> {
-    return this.http.post<ShareRequest>(`${this.api}/dop/share-requests`, input);
+    return this.http.post<ShareRequest>(`${this.api}/dop/share-requests`, input).pipe(tap(() => this.clearAnalyticsCache()));
   }
 
   override shareRequestAction(id: string, kind: ShareActionKind, text: string): Observable<ShareRequest> {
-    return this.http.post<ShareRequest>(`${this.api}/dop/share-requests/${id}/action`, { kind, text });
+    return this.http.post<ShareRequest>(`${this.api}/dop/share-requests/${id}/action`, { kind, text }).pipe(tap(() => this.clearAnalyticsCache()));
   }
 
   override createZone(input: NewZoneInput): Observable<ZoneInfo> {
@@ -673,35 +674,35 @@ export class HttpDopFeed extends DopFeed {
   }
 
   override createRoute(input: NewRouteInput): Observable<DopRoute> {
-    return this.http.post<DopRoute>(`${this.api}/dop/routes`, input).pipe(tap(() => this.routesCache.clear()));
+    return this.http.post<DopRoute>(`${this.api}/dop/routes`, input).pipe(tap(() => this.clearAnalyticsCache()));
   }
 
   override saveRouteStops(routeId: string, stops: NewRouteStopInput[]): Observable<DopRoute> {
     return this.http.put<DopRoute>(`${this.api}/dop/routes/${encodeURIComponent(routeId)}/stops`, stops).pipe(
-      tap(() => this.routesCache.clear())
+      tap(() => this.clearAnalyticsCache())
     );
   }
 
   override saveRoutePath(routeId: string, path: LatLng[], distanceKm: number): Observable<void> {
     return this.http.put<void>(`${this.api}/dop/routes/${encodeURIComponent(routeId)}/path`, { path, distanceKm }).pipe(
-      tap(() => this.routesCache.clear())
+      tap(() => this.clearAnalyticsCache())
     );
   }
 
   override createTrip(input: NewTripInput): Observable<DopTrip> {
-    return this.http.post<DopTrip>(`${this.api}/dop/trips`, input);
+    return this.http.post<DopTrip>(`${this.api}/dop/trips`, input).pipe(tap(() => this.clearAnalyticsCache()));
   }
 
   override updateTrip(tripId: string, patch: TripPatch): Observable<DopTrip> {
-    return this.http.put<DopTrip>(`${this.api}/dop/trips/${encodeURIComponent(tripId)}`, patch);
+    return this.http.put<DopTrip>(`${this.api}/dop/trips/${encodeURIComponent(tripId)}`, patch).pipe(tap(() => this.clearAnalyticsCache()));
   }
 
   override startTrip(tripId: string): Observable<DopTrip> {
-    return this.http.post<DopTrip>(`${this.api}/dop/trips/${encodeURIComponent(tripId)}/start`, {});
+    return this.http.post<DopTrip>(`${this.api}/dop/trips/${encodeURIComponent(tripId)}/start`, {}).pipe(tap(() => this.clearAnalyticsCache()));
   }
 
   override endTrip(tripId: string): Observable<DopTrip> {
-    return this.http.post<DopTrip>(`${this.api}/dop/trips/${encodeURIComponent(tripId)}/end`, {});
+    return this.http.post<DopTrip>(`${this.api}/dop/trips/${encodeURIComponent(tripId)}/end`, {}).pipe(tap(() => this.clearAnalyticsCache()));
   }
 }
 
