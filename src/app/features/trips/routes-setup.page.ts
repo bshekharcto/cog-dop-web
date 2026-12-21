@@ -31,9 +31,9 @@ interface DraftStop {
 
 const MIN_RADIUS_M = 50;
 const MAX_RADIUS_M = 5000;
-const PATH_TOLERANCE_M = 8;
-const MAX_PATH_POINTS = 2500;
-/** Full turn-by-turn road geometry (overview_path is simplified and cuts corners); drops repeated joins between steps, then Ramer-Douglas-Peucker thins it to ~8 m so curves stay exact and straight highways shrink (capped at 2,500 points). */
+const PATH_TOLERANCE_M = 2;
+const MAX_PATH_POINTS = 8000;
+/** Full turn-by-turn road geometry (overview_path is simplified and cuts corners); drops repeated joins between steps, then Ramer-Douglas-Peucker thins it to ~2 m so curves stay exact and straight highways shrink (capped at 8,000 points; the API accepts 20,000). */
 function fullPath(route: any): LatLng[] {
   const out: LatLng[] = [];
   for (const leg of route?.legs ?? []) for (const step of leg.steps ?? []) for (const p of step.path ?? []) {
