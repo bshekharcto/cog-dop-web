@@ -1,7 +1,9 @@
 import { Observable } from 'rxjs';
 import { DelayHeatQuery, DelayHeatmap, KpiQuery, KpiSet, ViolationHeatmap, ViolationQuery, ZoneInfo, ZoneMonitor } from './dashboard.models';
 import { DopSettings } from './dop-settings';
+import { LiveAlertEvent } from './boson-live-frames';
 import {
+  AckResult,
   AlertList,
   AlertQuery,
   BreakdownDispatch,
@@ -135,7 +137,14 @@ export abstract class DopFeed {
   // ---- alerts ---------------------------------------------------------------------------------------------
 
   abstract alerts(q: AlertQuery): Observable<AlertList>;
-  abstract acknowledge(alertId: string): Observable<void>;
+  /** First acknowledge wins: the result says when someone else had already acknowledged, and who. */
+  abstract acknowledge(alertId: string): Observable<AckResult>;
+  /**
+   * Critical alert changes pushed live (new SOS / tamper / power cut, acknowledged by someone, escalated, resolved), for
+   * vehicles this user can see, while the live socket is open (the Control Room). fleetLatest$ already reflects them;
+   * this stream is for messages such as "acknowledged by ops.one" and escalation cards.
+   */
+  readonly alertEvents$?: Observable<LiveAlertEvent>;
 
   // ---- trips --------------------------------------------------------------------------------------------------
 

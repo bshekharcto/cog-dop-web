@@ -246,9 +246,10 @@ export class VehicleDetailComponent {
       });
     this.busy.update(s => new Set(s).add(a.id));
     this.feed.acknowledge(a.id).subscribe({
-      next: () => {
+      next: res => {
         done();
-        this.toast.success('Acknowledged');
+        if (res.alreadyAcknowledged) this.toast.show(`Already acknowledged${res.acknowledgedBy ? ` by ${res.acknowledgedBy}` : ''}`, 'info');
+        else this.toast.success('Acknowledged');
         this.acknowledged.emit(a.id);
       },
       error: () => {

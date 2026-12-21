@@ -3,7 +3,8 @@ import { Injectable, inject } from '@angular/core';
 import { BehaviorSubject, EMPTY, Observable, ReplaySubject, Subject, catchError, distinctUntilChanged, filter, fromEvent, map, merge, of, scan, share, shareReplay, skip, switchMap, tap, timer } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { AvailableList, AvailableQuery, NewShareRequest, ShareActionKind, ShareRequest } from './available.models';
-import { BosonTrackingService, LiveTrackingUpdate } from './boson-tracking.service';
+import { applyAlertEvent, applyLocalAcknowledge } from './alert-live-events';
+import { BosonTrackingService, LiveAlertEvent, LiveTrackingUpdate } from './boson-tracking.service';
 import { DelayHeatQuery, DelayHeatmap, KpiQuery, KpiSet, ViolationHeatmap, ViolationQuery, ZoneInfo, ZoneMonitor } from './dashboard.models';
 import { DopFeed } from './dop-feed';
 import { DopScopeService } from './dop-scope.service';
@@ -11,6 +12,7 @@ import { DopSettings } from './dop-settings';
 import { MisTemplate } from './mis.models';
 import { ReportResult } from './report-defs';
 import {
+  AckResult,
   AlertList,
   AlertQuery,
   BreakdownDispatch,
@@ -218,7 +220,42 @@ export class HttpDopFeed extends DopFeed {
     this.refresh$.next();
   }
 
+  // ---- 1b. Live critical alerts (SOS / tamper / power cut) -------------------
+  //
+  // Events arrive on the same live socket as positions (Control Room). Each one is applied to BOTH fleet pictures
+  // (fleetLatest$, which the pop-ups and the bell read, and the Control Room's fleet$) without any call to Beta:
+  // a new alert pops up in about a second, and an alert someone acknowledged closes on every screen at once.
+
+  /** Changes to apply to the fleet pictures, in order. */
+  private readonly fleetPatch$ = new Subject<(s: FleetState) => FleetState>();
+
+  override readonly alertEvents$: Observable<LiveAlertEvent> = this.boson.alertEvents$;
+
+  private patchFleet(fn: (s: FleetState) => FleetState): void {
+    const current = this.latest.value;
+    if (current) {
+      const next = fn(current);
+      if (next !== current) this.latest.next(next);
+    }
+    this.fleetPatch$.next(fn);
+  }
+
+  constructor() {
+    super();
+    this.boson.alertEvents$.subscribe(e => this.patchFleet(s => applyAlertEvent(s, e, this.now())));
+    // Events sent while the socket was down are not replayed: after a reconnect, one poll brings the alert list up to
+    // date. Not on the first open: the screen polled when it opened.
+    this.boson.liveOpen$
+      .pipe(
+        scan((opens, open) => (open ? opens + 1 : opens), 0),
+        distinctUntilChanged(),
+        filter(opens => opens >= 2)
+      )
+      .subscribe(() => this.refreshFleet());
+  }
+
   override readonly fleet$: Observable<FleetState> = merge(
+    this.fleetPatch$.pipe(map(fn => ({ kind: 'patch' as const, fn }))),
     this.snapshots$.pipe(map((state) => ({ kind: 'snapshot' as const, state }))),
     // Between polls the browser marks vehicles that went quiet as offline; the next poll confirms or corrects it.
     timer(OFFLINE_CHECK_MS, OFFLINE_CHECK_MS).pipe(map(() => ({ kind: 'tick' as const }))),
@@ -228,11 +265,15 @@ export class HttpDopFeed extends DopFeed {
     )
   ).pipe(
     scan<
-      { kind: 'snapshot'; state: FleetState } | { kind: 'tick' } | { kind: 'live'; updates: LiveTrackingUpdate[] },
+      | { kind: 'snapshot'; state: FleetState }
+      | { kind: 'tick' }
+      | { kind: 'live'; updates: LiveTrackingUpdate[] }
+      | { kind: 'patch'; fn: (s: FleetState) => FleetState },
       FleetState | null
     >((current, ev) => {
       if (ev.kind === 'snapshot') return mergeSnapshot(current, ev.state);
       if (!current) return null;
+      if (ev.kind === 'patch') return ev.fn(current);
       if (ev.kind === 'tick') return recountExact(markQuietOffline(current, this.now()));
       return applyLiveBatch(current, ev.updates, this.now()); // server-synced clock: a wrong PC clock must not drop live packets
     }, null),
@@ -288,8 +329,14 @@ export class HttpDopFeed extends DopFeed {
     return this.http.get<AlertList>(`${this.api}/dop/alerts`, { params });
   }
 
-  override acknowledge(alertId: string): Observable<void> {
-    return this.http.post<void>(`${this.api}/dop/alerts/${alertId}/ack`, {});
+  override acknowledge(alertId: string): Observable<AckResult> {
+    return this.http
+      .post<{ alreadyAcknowledged?: boolean | null; acknowledgedBy?: string | null } | null>(`${this.api}/dop/alerts/${alertId}/ack`, {})
+      .pipe(
+        map(res => ({ alreadyAcknowledged: res?.alreadyAcknowledged === true, acknowledgedBy: res?.acknowledgedBy ?? null })),
+        // Either way the alert no longer waits for a person: close its pop-up and drop the bell count now, not at the next poll.
+        tap(() => this.patchFleet(s => applyLocalAcknowledge(s, alertId)))
+      );
   }
 
   // ---- 4. Incidents ---------------------------------------------------------

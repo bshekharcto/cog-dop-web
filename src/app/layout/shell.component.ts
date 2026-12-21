@@ -4,6 +4,7 @@ import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } fro
 import { filter, map } from 'rxjs';
 import { Bell, ChevronDown, CircleHelp, LogOut, LucideAngularModule, Menu, Moon, PanelLeftClose, PanelLeftOpen, ShieldCheck, Sun, User, X } from 'lucide-angular';
 import { AuthService } from '../core/auth.service';
+import { DopFeed } from '../data/dop-feed';
 import { ThemeService } from '../core/theme.service';
 import { NAV, titleFor } from '../core/nav';
 import { AlertPopupsComponent } from '../shared/alert-popups/alert-popups.component';
@@ -60,6 +61,16 @@ export class ShellComponent {
   );
   protected readonly title = computed(() => titleFor(this.url()));
   protected readonly isControlRoom = computed(() => (this.url() || '').includes('control-room'));
+
+  /**
+   * Bell count: open alerts (not yet acknowledged) in the newest fleet picture any screen already fetched, kept
+   * current by live alert events in the Control Room. Passive: never makes a request of its own.
+   */
+  private readonly latestFleet = toSignal(inject(DopFeed).fleetLatest$, { initialValue: null });
+  protected readonly bell = computed(() => {
+    const a = this.latestFleet()?.alerts;
+    return { open: a?.open ?? 0, critical: a?.critical ?? 0 };
+  });
 
   constructor() {
     const mq = typeof matchMedia === 'function' ? matchMedia('(min-width: 1024px)') : null;
