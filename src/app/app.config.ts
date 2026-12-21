@@ -77,6 +77,8 @@ class RoutingDopFeed extends DopFeed {
 
   override readonly liveConnected$ = this.mode$.pipe(switchMap(mode => (mode === 'live' ? this.http.liveConnected$ : of(false))));
 
+  override readonly alertEvents$ = this.mode$.pipe(switchMap(mode => (mode === 'live' ? this.http.alertEvents$ : EMPTY)));
+
   override readonly feedError$ = this.mode$.pipe(switchMap(mode => (mode === 'live' ? this.http.feedError$ : of(false))));
   override refreshFleet = () => this.active().refreshFleet?.();
   override freshFleet = (maxAgeMs: number) => this.active().freshFleet?.(maxAgeMs) ?? null;

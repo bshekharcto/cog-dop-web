@@ -123,9 +123,14 @@
           </button>
 
           <a routerLink="/alerts"
-            class="flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-ink-2 transition-colors hover:border-line hover:bg-canvas hover:text-ink"
-            aria-label="Alerts" title="Alerts">
+            class="relative flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-ink-2 transition-colors hover:border-line hover:bg-canvas hover:text-ink"
+            [attr.aria-label]="bell().open ? 'Alerts, ' + bell().open + ' open' + (bell().critical ? ', ' + bell().critical + ' critical' : '') : 'Alerts'"
+            [title]="bell().open ? bell().open + ' open alerts' : 'Alerts'">
             <lucide-icon [img]="icons.bell" class="h-[18px] w-[18px]" aria-hidden="true"></lucide-icon>
+            @if (bell().open > 0) {
+              <span class="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none text-white"
+                [class]="bell().critical > 0 ? 'bg-bad' : 'bg-warn'" aria-hidden="true">{{ bell().open > 99 ? '99+' : bell().open }}</span>
+            }
           </a>
 
           @if (user(); as u) {

@@ -1,4 +1,4 @@
-import { ALERT_LABEL, AlertList, AlertQuery, AlertSeverity, AlertType, ConnectionState, ContactList, ContactQuery, ContactRole, DeviceList, DeviceQuery, DopAlert, DopContact, DopDevice, DopIncident, DopRoute, DopSnapshot, DopStop, DopTicket, DopTrack, DopTrip, DopVehicle, EventSeverity, FleetState, HubBoardData, INCIDENT_LABEL, IncidentAction, IncidentActionKind, IncidentList, IncidentQuery, IncidentStatus, IncidentType, InstallRequest, LatLng, LogEntry, NewIncident, NewRouteInput, NewRouteStopInput, NewTicket, NewTripInput, NewZoneInput, Page, PageQuery, ReportData, ReportQuery, RouteDetail, RouteSettingsChange, STATUS_LABEL, ShiftView, SlaSummary, TICKET_LABEL, TicketAction, TicketActionKind, TicketList, TicketQuery, TicketStatus, TicketType, TrackEvent, TrackPoint, TripFacts, TripList, TripPatch, TripQuery, TripStop, VehicleStatus } from './dop.models';
+import { ALERT_LABEL, AckResult, AlertList, AlertQuery, AlertSeverity, AlertType, ConnectionState, ContactList, ContactQuery, ContactRole, DeviceList, DeviceQuery, DopAlert, DopContact, DopDevice, DopIncident, DopRoute, DopSnapshot, DopStop, DopTicket, DopTrack, DopTrip, DopVehicle, EventSeverity, FleetState, HubBoardData, INCIDENT_LABEL, IncidentAction, IncidentActionKind, IncidentList, IncidentQuery, IncidentStatus, IncidentType, InstallRequest, LatLng, LogEntry, NewIncident, NewRouteInput, NewRouteStopInput, NewTicket, NewTripInput, NewZoneInput, Page, PageQuery, ReportData, ReportQuery, RouteDetail, RouteSettingsChange, STATUS_LABEL, ShiftView, SlaSummary, TICKET_LABEL, TicketAction, TicketActionKind, TicketList, TicketQuery, TicketStatus, TicketType, TrackEvent, TrackPoint, TripFacts, TripList, TripPatch, TripQuery, TripStop, VehicleStatus } from './dop.models';
 import { AvailableList, AvailableQuery, AvailableStatus, AvailableVehicle, NewShareRequest, ShareActionKind, ShareRequest, ShareStatus } from './available.models';
 import { DopSettings, dopSettings, dopSettings as currentSettings, saveDopSettings } from './dop-settings';
 import { DashDriver, DashPeriod, DelayCell, DelayHeatQuery, DelayHeatmap, KpiQuery, KpiSet, SkippedCheckpoint, TouchpointRow, VIOLATION_TYPES, ViolationHeatmap, ViolationQuery, ZoneEvent, ZoneInfo, ZoneMonitor } from './dashboard.models';
@@ -3930,10 +3930,11 @@ private cached<T>(key: string, ttlMs: number, work: () => T): T {
     });
   }
 
-  acknowledge(alertId: string): Observable<void> {
+  acknowledge(alertId: string): Observable<AckResult> {
     return this.reply(() => {
       this.doAcknowledge(alertId);
       this.stale();
+      return { alreadyAcknowledged: false };
     }, 150);
   }
 

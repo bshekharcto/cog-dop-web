@@ -5,6 +5,7 @@ import { LucideAngularModule, OctagonAlert, TriangleAlert, X } from 'lucide-angu
 import { AuthService } from '../../core/auth.service';
 import { DopAlertPopups } from '../../data/dop-alert-popups.service';
 import { DopAlertSound } from '../../data/dop-alert-sound.service';
+import { LiveAlertEvent } from '../../data/boson-live-frames';
 import { DopFeed } from '../../data/dop-feed';
 import { agoText } from '../../data/dop-format';
 import { ALERT_LABEL, DopAlert, FleetState } from '../../data/dop.models';
@@ -17,6 +18,8 @@ interface Popup {
   total: number;
   /** Mouse over it or keyboard focus inside it: the timer waits. */
   paused: boolean;
+  /** Set when this card is shown again because nobody acknowledged in time and the alert moved up a level. */
+  escalatedLevel?: number;
 }
 
 /** Alerts already shown (or already open when the first screen loaded). */
@@ -32,6 +35,8 @@ const WARNING_MS = 12_000;
 /** An alert older than this is not "new" any more. */
 const FRESH_MS = 3 * 60_000;
 const TICK_MS = 200;
+/** A card closed by someone else's acknowledge is remembered this long, to say who did it when their event arrives. */
+const CLOSED_MEMORY_MS = 10_000;
 
 /**
  * Pop-ups for new alerts, placed once in the app shell. They come from the unacknowledged alerts
@@ -54,7 +59,7 @@ const TICK_MS = 200;
             (mouseenter)="pause(p, true)" (mouseleave)="pause(p, false)" (focusin)="pause(p, true)" (focusout)="pause(p, false)">
             <div class="flex items-center gap-2">
               <lucide-icon [img]="p.alert.severity === 'critical' ? icons.crit : icons.warn" class="h-4 w-4 shrink-0" [class]="p.alert.severity === 'critical' ? 'text-bad' : 'text-warn'" aria-hidden="true"></lucide-icon>
-              <span class="text-xs font-semibold uppercase tracking-wide" [class]="p.alert.severity === 'critical' ? 'text-bad' : 'text-warn'">{{ p.alert.severity === 'critical' ? 'Critical' : 'Warning' }}</span>
+              <span class="text-xs font-semibold uppercase tracking-wide" [class]="p.alert.severity === 'critical' ? 'text-bad' : 'text-warn'">{{ p.alert.severity === 'critical' ? 'Critical' : 'Warning' }}@if (p.escalatedLevel) { · Escalated to level {{ p.escalatedLevel }} }</span>
               <span class="ml-auto text-xs text-ink-muted">{{ ago(p) }}</span>
             </div>
             <p class="mt-1 text-sm font-semibold text-ink">{{ label[p.alert.type] }}</p>
@@ -91,6 +96,12 @@ export class AlertPopupsComponent {
   protected readonly items = signal<Popup[]>([]);
   protected readonly busy = signal<ReadonlySet<string>>(new Set());
   private readonly now = signal(this.feed.now());
+  /** The newest fleet picture seen, to find the alert an escalation event is about. */
+  private lastFleet: FleetState | null = null;
+  /** Alerts this browser acknowledged itself: their live "acknowledged" event needs no message. */
+  private readonly mine = new Set<string>();
+  /** Cards closed because the alert left the unacknowledged list (someone acknowledged it), with when. */
+  private readonly closedAt = new Map<string, { alert: DopAlert; at: number }>();
 
   protected readonly shown = computed(() => this.items().slice(0, MAX_VISIBLE));
   protected readonly more = computed(() => Math.max(0, this.items().length - MAX_VISIBLE));
@@ -100,6 +111,9 @@ export class AlertPopupsComponent {
     this.feed.fleetLatest$.pipe(takeUntilDestroyed()).subscribe(f => f && this.onFleet(f));
     // a change of mode removes the cards that are no longer allowed
     this.popups.mode$.pipe(takeUntilDestroyed()).subscribe(() => this.items.update(a => a.filter(p => this.popups.allows(p.alert.severity))));
+    // Live alert events (Control Room socket). The fleet picture is already updated when they arrive (the feed applies
+    // them first), so new alerts and closed ones are handled by onFleet; these only add escalation cards and messages.
+    this.feed.alertEvents$?.pipe(takeUntilDestroyed()).subscribe(e => this.onAlertEvent(e));
     const clock = setInterval(() => this.tick(), TICK_MS);
     inject(DestroyRef).onDestroy(() => clearInterval(clock));
   }
@@ -111,6 +125,7 @@ export class AlertPopupsComponent {
   }
 
   private onFleet(f: FleetState): void {
+    this.lastFleet = f;
     this.now.set(this.feed.now());
     const open = f.alerts.unacknowledged;
 
@@ -124,6 +139,8 @@ export class AlertPopupsComponent {
 
     // Drop pop-ups for alerts acknowledged somewhere else.
     const openIds = new Set(open.map(a => a.id));
+    const at = Date.now();
+    for (const p of this.items()) if (!openIds.has(p.alert.id)) this.closedAt.set(p.alert.id, { alert: p.alert, at });
     let next = this.items().filter(p => openIds.has(p.alert.id));
 
     // Oldest first, so the newest ends up on top.
@@ -135,6 +152,34 @@ export class AlertPopupsComponent {
       if (a.severity === 'critical') this.sound.play();
     }
     this.items.set(next);
+  }
+
+  private onAlertEvent(e: LiveAlertEvent): void {
+    const id = String(e.alertId);
+    const at = Date.now();
+    for (const [k, v] of this.closedAt) if (at - v.at > CLOSED_MEMORY_MS) this.closedAt.delete(k);
+
+    if (e.type === 'ALERT_ESCALATED') {
+      // Shown again even if dismissed before: nobody acknowledged in time. Who must act at each level is the
+      // escalation policy's job; every screen that sees the vehicle gets the card.
+      const alert = this.lastFleet?.alerts.unacknowledged.find(a => a.id === id);
+      if (!alert || !this.popups.allows(alert.severity)) return;
+      seen.add(id);
+      const total = alert.severity === 'critical' ? CRITICAL_MS : WARNING_MS;
+      const card: Popup = { alert, left: total, total, paused: false, escalatedLevel: e.level };
+      this.items.update(a => [card, ...a.filter(p => p.alert.id !== id)].slice(0, MAX_KEPT));
+      if (alert.severity === 'critical') this.sound.play();
+      return;
+    }
+
+    if (e.type === 'ALERT_UPDATED' || e.type === 'ALERT_RESOLVED') {
+      const closed = this.closedAt.get(id);
+      this.closedAt.delete(id);
+      if (!closed || this.mine.has(id)) return; // no card was open here, or this browser did it
+      const who = e.acknowledgedBy ? ` by ${e.acknowledgedBy}` : '';
+      const what = e.type === 'ALERT_RESOLVED' ? 'resolved' : 'acknowledged';
+      this.toast.show(`${ALERT_LABEL[closed.alert.type]} · ${closed.alert.regNo} ${what}${who}`, 'info');
+    }
   }
 
   protected ago(p: Popup): string {
@@ -156,15 +201,21 @@ export class AlertPopupsComponent {
   protected acknowledge(p: Popup): void {
     const id = p.alert.id;
     this.busy.update(b => new Set(b).add(id));
+    this.mine.add(id);
     const finish = (): void => this.busy.update(b => new Set([...b].filter(x => x !== id)));
     this.feed.acknowledge(id).subscribe({
-      next: () => {
+      next: res => {
         finish();
         this.dismiss(p);
-        this.toast.success('Acknowledged');
+        if (res.alreadyAcknowledged) {
+          this.toast.show(`Already acknowledged${res.acknowledgedBy ? ` by ${res.acknowledgedBy}` : ''}`, 'info');
+        } else {
+          this.toast.success('Acknowledged');
+        }
       },
       error: () => {
         finish();
+        this.mine.delete(id);
         this.toast.error(`The ${ALERT_LABEL[p.alert.type]} alert of ${p.alert.regNo} was not acknowledged. Try again.`);
       },
     });

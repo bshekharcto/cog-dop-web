@@ -222,9 +222,10 @@ export class AlertsTabPage {
   protected acknowledge(a: DopAlert): void {
     this.busy.update(b => new Set(b).add(a.id));
     this.feed.acknowledge(a.id).subscribe({
-      next: () => {
+      next: res => {
         this.done([a.id]);
-        this.toast.success('Acknowledged');
+        if (res.alreadyAcknowledged) this.toast.show(`Already acknowledged${res.acknowledgedBy ? ` by ${res.acknowledgedBy}` : ''}`, 'info');
+        else this.toast.success('Acknowledged');
         this.reload();
       },
       error: () => {

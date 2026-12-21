@@ -255,6 +255,16 @@ export interface DopAlert {
   driverPhone?: string | null;
 }
 
+/**
+ * Answer to an acknowledge. The first click on an alert wins (the server decides, atomically); a later or simultaneous
+ * click still succeeds but changes nothing, and says who got there first.
+ */
+export interface AckResult {
+  alreadyAcknowledged: boolean;
+  /** Who acknowledged first (the winner), when the server says. */
+  acknowledgedBy?: string | null;
+}
+
 export type IncidentType =
   | 'SOS'
   | 'TAMPER'

@@ -1,23 +1,11 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, NgZone, inject } from '@angular/core';
-import { BehaviorSubject, EMPTY, Observable, Subscription, distinctUntilChanged } from 'rxjs';
+import { BehaviorSubject, EMPTY, Observable, Subject, Subscription, distinctUntilChanged } from 'rxjs';
 import { environment } from '../../environments/environment';
+import { LiveAlertEvent, LiveTrackingUpdate, parseFrame } from './boson-live-frames';
 import { browserStore, pickBosonWsUrl } from './boson-ws-url';
 
-export interface LiveTrackingUpdate {
-  imei: string;
-  /** null when the packet carried no GPS fix: the device is alive, but its position is unchanged. */
-  lat: number | null;
-  lon: number | null;
-  speed: number | null;
-  heading: number | null;
-  ts: string | null;
-  ignition: boolean;
-  /** running / idle / halted as decided by Boson with Beta's rule. Absent on older packets and when the packet had no speed. */
-  status?: 'running' | 'idle' | 'halted';
-  /** Boson announced this vehicle went quiet (no packet for 15 minutes). Position, speed and ignition are not meaningful. */
-  offline?: boolean;
-}
+export type { LiveAlertEvent, LiveTrackingUpdate } from './boson-live-frames';
 
 interface HandshakeResponse {
   ticket: string;
@@ -36,46 +24,23 @@ const LIVE_FLUSH_MS = 500;
 /** A tab hidden this long closes its socket (frees a Boson connection); it reconnects the moment the tab is visible again. */
 const HIDDEN_DISCONNECT_MS = 3 * 60_000;
 
-function parseUpdate(msg: unknown): LiveTrackingUpdate | null {
-  const m = msg as Record<string, unknown> | null;
-  if (typeof m?.['imei'] !== 'string') return null;
-  if (m['type'] === 'offline') {
-    return { imei: m['imei'], lat: null, lon: null, speed: null, heading: null, ts: typeof m['ts'] === 'string' ? m['ts'] : null, ignition: false, offline: true };
-  }
-  // A packet without a usable fix still proves the device is online: keep it, with no position.
-  const hasFix =
-    typeof m['lat'] === 'number' && Number.isFinite(m['lat']) && typeof m['lon'] === 'number' && Number.isFinite(m['lon']);
-  return {
-    imei: m['imei'],
-    lat: hasFix ? (m['lat'] as number) : null,
-    lon: hasFix ? (m['lon'] as number) : null,
-    speed: typeof m['speed'] === 'number' && Number.isFinite(m['speed']) ? m['speed'] : null,
-    heading: typeof m['heading'] === 'number' && Number.isFinite(m['heading']) ? m['heading'] : null,
-    ts: typeof m['ts'] === 'string' ? m['ts'] : null,
-    ignition: Boolean(m['ignition']),
-    ...(m['status'] === 'running' || m['status'] === 'idle' || m['status'] === 'halted' ? { status: m['status'] } : {}),
-  };
-}
-
-/** A frame is one update object, or an array of them. Pings and malformed entries yield nothing. */
-function parseFrame(data: string): LiveTrackingUpdate[] {
-  const msg = JSON.parse(data);
-  if (Array.isArray(msg)) {
-    return msg.map(parseUpdate).filter((u): u is LiveTrackingUpdate => u !== null);
-  }
-  if (msg?.type === 'ping') return [];
-  const u = parseUpdate(msg);
-  return u ? [u] : [];
-}
-
 @Injectable({ providedIn: 'root' })
 export class BosonTrackingService {
   private readonly http = inject(HttpClient);
   private readonly zone = inject(NgZone);
   private readonly open$ = new BehaviorSubject(false);
+  private readonly alertsSubject = new Subject<LiveAlertEvent>();
 
   /** True while the fleet WebSocket is open. The fleet poll slows down while it is, since positions arrive live. */
   readonly liveOpen$: Observable<boolean> = this.open$.pipe(distinctUntilChanged());
+
+  /**
+   * Critical alert events (SOS / tamper / power cut: new, acknowledged, escalated, resolved) for vehicles this
+   * user can see, while the fleet socket is open. Emitted at once and inside the Angular zone (a handful a
+   * minute). After a reconnect the alert list must be re-fetched from Beta once: events sent while the socket
+   * was down are not replayed.
+   */
+  readonly alertEvents$: Observable<LiveAlertEvent> = this.alertsSubject.asObservable();
 
   /**
    * Opens one fleet-wide Boson WebSocket using short-lived Beta handshake tickets.
@@ -203,7 +168,10 @@ export class BosonTrackingService {
               socket.onmessage = (event) => {
                 if (stopped || typeof event.data !== 'string') return;
                 try {
-                  for (const u of parseFrame(event.data)) enqueue(u);
+                  const frame = parseFrame(event.data);
+                  for (const u of frame.updates) enqueue(u);
+                  // Alerts skip the position batching: a pop-up must not wait for the next flush.
+                  if (frame.alerts.length) this.zone.run(() => frame.alerts.forEach((a) => this.alertsSubject.next(a)));
                 } catch {
                   // Ignore malformed frames so one bad packet never kills the stream.
                 }
