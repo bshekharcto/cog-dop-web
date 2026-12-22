@@ -30,7 +30,7 @@ export interface TruckOpts {
   status?: string;
   /** Colour of the 4-sided signal arcs around a truck with an open alert. */
   alert?: string;
-  /** Shows a soft blue pulse ring around the selected truck (unless it already has alert arcs). */
+  /** Selected truck is drawn slightly larger (regNo pill is shown by the map). */
   selected?: boolean;
 }
 
@@ -42,7 +42,7 @@ const arc = (r: number, at: number): string => {
 
 /**
  * Top-down India Post box truck (exact b901e10 geometry), nose pointing up.
- * Alerted trucks show 4-sided pulsing signal arcs (SMIL, needs a non-optimized marker); selected trucks show a soft blue pulse ring.
+ * Alerted trucks show 4-sided pulsing signal arcs (SMIL, needs a non-optimized marker).
  */
 export function truckSvg(o: TruckOpts = {}): string {
   const stops = o.status
@@ -55,16 +55,8 @@ export function truckSvg(o: TruckOpts = {}): string {
     return `<g>${still ? '' : `<animate attributeName="opacity" values="1;.18;1" dur="1.15s" begin="${begin}" repeatCount="indefinite"/>`}` +
       `<path d="${d}" stroke="#fff" stroke-width="4.2" stroke-opacity="0.92"/><path d="${d}" stroke="${o.alert}" stroke-width="2.3"/></g>`;
   };
-  const selectedRing = o.selected && !o.alert
-    ? still
-      ? `<circle cx="20" cy="20" r="18" fill="none" stroke="#2563EB" stroke-width="2" stroke-opacity=".7"/>`
-      : `<circle cx="20" cy="20" r="15" fill="none" stroke="#2563EB" stroke-width="2.2">` +
-        `<animate attributeName="r" values="15;21" dur="1.6s" repeatCount="indefinite"/>` +
-        `<animate attributeName="opacity" values=".75;0" dur="1.6s" repeatCount="indefinite"/>` +
-        `</circle><circle cx="20" cy="20" r="15.5" fill="none" stroke="#fff" stroke-width="1.5" stroke-opacity=".7"/>`
-    : '';
-  // Leave room round the truck for the alert arcs or expanding pulse ring; truckIcon() scales so the truck keeps its size.
-  const [box, size] = o.alert ? ['-7 -7 54 54', 54] : o.selected ? ['-3 -3 46 46', 46] : ['0 0 40 40', 40];
+  // Leave room round the truck for the alert arcs; truckIcon() scales so the truck keeps its size.
+  const [box, size] = o.alert ? ['-7 -7 54 54', 54] : ['0 0 40 40', 40];
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" width="${size}" height="${size}">` +
     `<defs>` +
@@ -72,7 +64,6 @@ export function truckSvg(o: TruckOpts = {}): string {
     `<linearGradient id="c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c0}"/><stop offset="1" stop-color="${c1}"/></linearGradient>` +
     `<filter id="b" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.3"/></filter>` +
     `</defs>` +
-    selectedRing +
     (o.alert ? `<g fill="none" stroke-linecap="round">${signal(20, '0s')}${signal(25, '.35s')}</g>` : '') +
     `<g transform="rotate(${Math.round(o.heading ?? 0)} 20 20)">` +
     `<ellipse cx="21.2" cy="21.8" rx="9.6" ry="17.6" fill="#000" opacity=".3" filter="url(#b)"/>` +
@@ -95,7 +86,7 @@ const cache = new Map<string, any>();
 /** A google.maps.Marker icon (rotated per 15° bucket and cached, so 300 trucks stay cheap). */
 export function truckIcon(o: TruckOpts = {}, size = 34): any {
   const heading = (Math.round((o.heading ?? 0) / 15) * 15 + 360) % 360;
-  const pad = o.alert ? 54 / 40 : o.selected ? 46 / 40 : 1;
+  const pad = o.alert ? 54 / 40 : 1;
   const px = Math.round(size * (o.selected ? 1.25 : 1) * pad);
   const key = `${heading}|${o.status ?? ''}|${o.alert ?? ''}|${!!o.selected}|${px}`;
   let icon = cache.get(key);
