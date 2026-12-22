@@ -48,7 +48,7 @@ test.describe('Step 7: null-safe vehicle health and 403 copy (mocked API)', () =
     await page.goto('/control-room');
     await page.getByText('HR55AP1522').first().click();
     const drawer = page.locator('body');
-    await expect(drawer.getByText('Vehicle voltage')).toBeVisible();
+    await expect(drawer.getByText('Vehicle voltage')).toHaveCount(0);
     await expect(drawer.getByText('0.00 V')).toHaveCount(0);
     await expect(drawer.getByText('0.0 V')).toHaveCount(0);
     await expect(drawer.getByText(/\(weak\)/)).toHaveCount(0);
@@ -60,7 +60,7 @@ test.describe('Step 7: null-safe vehicle health and 403 copy (mocked API)', () =
     const errs = await open(page, vehicle({ internalBatteryV: 0, mainBatteryV: 13.1, gpsFix: true, satellites: 12, gsmSignal: 0 }));
     await page.goto('/control-room');
     await page.getByText('HR55AP1522').first().click();
-    await expect(page.getByText('13.1 V')).toBeVisible();
+    await expect(page.getByText('13.1 V')).toHaveCount(0);
     await expect(page.getByText('Fix, 12 satellites')).toBeVisible();
     await expect(page.getByText('0.00 V')).toHaveCount(0);
     await expect(page.getByText(/0 of 31/)).toHaveCount(0);

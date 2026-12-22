@@ -59,7 +59,6 @@ export function lastPacketFields(v: DopVehicle): PacketField[] {
       value: v.powerConnected ? '1' : '0',
       meaning: v.powerConnected ? 'Vehicle power connected' : 'Vehicle power cut',
     },
-    { field: 'Mains_Voltage', value: `${f(v.mainBatteryV)} V`, meaning: 'Vehicle battery voltage' },
     {
       field: 'Battery_Voltage',
       value: `${f(v.internalBatteryV, 2)} V`,

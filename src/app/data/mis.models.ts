@@ -155,7 +155,6 @@ export const MIS_SOURCES: MisSourceDef[] = [
       f('vehicleType', 'Vehicle type', { group: true }),
       f('imei', 'Device IMEI'),
       f('status', 'Status now', { group: true }),
-      f('mainBatteryV', 'Vehicle battery (V)', { numeric: true }),
       f('internalBatteryV', 'Device battery (V)', { numeric: true }),
     ],
     measures: { count: '' },
