@@ -13,6 +13,7 @@ import { Loadable, loadable } from '../../data/dop-load';
 import { ALERT_LABEL, DopAlert, DopTrip, DopVehicle, OFFLINE_REASON_CATEGORIES, OfflineReason, STATUS_LABEL, VehicleStatus } from '../../data/dop.models';
 import { BadgeComponent, Tone, ToastService } from '../../ui';
 import { StopTimelineComponent } from '../stop-timeline/stop-timeline.component';
+import { VehiclePhotosComponent } from '../vehicle-photos/vehicle-photos.component';
 import { errText } from '../../data/dop-format';
 
 interface Fact {
@@ -42,7 +43,7 @@ const TRIP_REFRESH_MS = 5 * 60_000;
 @Component({
   selector: 'app-vehicle-detail',
   standalone: true,
-  imports: [DecimalPipe, FormsModule, RouterLink, LucideAngularModule, BadgeComponent, StopTimelineComponent],
+  imports: [DecimalPipe, FormsModule, RouterLink, LucideAngularModule, BadgeComponent, StopTimelineComponent, VehiclePhotosComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex h-full min-h-0 flex-col bg-surface' },
   templateUrl: './vehicle-detail.component.html',
@@ -135,7 +136,6 @@ export class VehicleDetailComponent {
       return [
         { label: 'Ignition', text: NR, tone: '' },
         { label: 'Vehicle power', text: NR, tone: '' },
-        { label: 'Vehicle voltage', text: NR, tone: '' },
         { label: 'Internal battery', text: NR, tone: '' },
         { label: 'GPS', text: 'No GPS fix', tone: 'bad' },
         { label: 'GSM signal', text: NR, tone: '' },
@@ -145,16 +145,15 @@ export class VehicleDetailComponent {
     }
     // null/undefined = the device did not report it; 0 internal battery or 0 GSM cannot come from a device that just sent a packet
     const NR = 'Not reported';
-    const main = reading(v.mainBatteryV);
     const internal = reading(v.internalBatteryV, true);
+    const power = v.powerConnected as boolean | null | undefined;
     const gsm = reading(v.gsmSignal, true);
     const sats = reading(v.satellites);
     const fix = v.gpsFix as boolean | null | undefined;
     const weak = gsm !== null && gsm < WEAK_SIGNAL;
     return [
       { label: 'Ignition', text: v.ignition ? 'On' : 'Off', tone: '' },
-      { label: 'Vehicle power', text: v.powerConnected ? 'Connected' : 'Cut', tone: v.powerConnected ? '' : 'bad' },
-      { label: 'Vehicle voltage', text: main === null ? NR : `${main.toFixed(1)} V`, tone: '' },
+      { label: 'Vehicle power', text: power == null ? NR : power ? 'On' : 'Off, on backup battery', tone: power === false ? 'bad' : '' },
       { label: 'Internal battery', text: internal === null ? NR : `${internal.toFixed(2)} V`, tone: '' },
       { label: 'GPS', text: fix == null ? NR : `${fix ? 'Fix' : 'No fix'}${sats === null ? '' : `, ${sats} satellites`}`, tone: fix === false ? 'bad' : '' },
       { label: 'GSM signal', text: gsm === null ? NR : `${gsm} of ${MAX_SIGNAL}${weak ? ' (weak)' : ''}`, tone: weak ? 'warn' : '' },

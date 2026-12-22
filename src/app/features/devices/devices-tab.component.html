@@ -101,8 +101,7 @@
                   <td class="px-3 py-3">
                     @if (d.powerConnected === undefined) { <span class="text-xs text-ink-muted">{{ notReported }}</span> }
                     @else {
-                      <p class="text-xs font-medium" [class]="d.powerConnected ? 'text-ink-2' : 'text-bad'">{{ d.powerConnected ? 'Connected' : 'Cut' }}</p>
-                      <p class="text-xs text-ink-muted">{{ volts(d.mainVoltage) }}</p>
+                      <p class="text-xs font-medium" [class]="d.powerConnected ? 'text-ink-2' : 'text-bad'">{{ d.powerConnected ? 'On' : 'Off, on backup battery' }}</p>
                     }
                   </td>
                   <td class="px-3 py-3"><dop-meter kind="signal" [value]="d.gsmSignal" /></td>

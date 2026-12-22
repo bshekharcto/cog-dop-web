@@ -10,12 +10,13 @@ import { NOT_REPORTED } from './device-meta';
 import { HealthMeterComponent } from './health-meter.component';
 import { LevelBadgeComponent } from './level-badge.component';
 import { loadQuery } from './load-query';
+import { VehiclePhotosComponent } from '../../shared/vehicle-photos/vehicle-photos.component';
 
 /** One device: why it is flagged, its readings, and the last packet field by field. */
 @Component({
   selector: 'dop-device-drawer',
   standalone: true,
-  imports: [DrawerComponent, EmptyStateComponent, HealthMeterComponent, LevelBadgeComponent],
+  imports: [DrawerComponent, EmptyStateComponent, HealthMeterComponent, LevelBadgeComponent, VehiclePhotosComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ui-drawer [open]="device() !== null" (openChange)="!$event && closed.emit()" [title]="device()?.regNo ?? ''" width="560px">
@@ -46,7 +47,6 @@ import { loadQuery } from './load-query';
               <div><dt class="text-xs text-ink-muted">Internal battery</dt><dd class="mt-1"><dop-meter kind="battery" [value]="d.internalBatteryV" /></dd></div>
               <div><dt class="text-xs text-ink-muted">Network signal</dt><dd class="mt-1"><dop-meter kind="signal" [value]="d.gsmSignal" /></dd></div>
               <div><dt class="text-xs text-ink-muted">Vehicle power</dt><dd class="mt-1 text-ink">{{ power(d) }}</dd></div>
-              <div><dt class="text-xs text-ink-muted">Vehicle battery</dt><dd class="mt-1 text-ink">{{ d.mainVoltage === undefined ? none : d.mainVoltage.toFixed(1) + ' V' }}</dd></div>
               <div><dt class="text-xs text-ink-muted">GPS</dt><dd class="mt-1 text-ink">{{ gps(d) }}</dd></div>
               <div><dt class="text-xs text-ink-muted">Ignition</dt><dd class="mt-1 text-ink">{{ d.ignition === undefined ? none : d.ignition ? 'On' : 'Off' }}</dd></div>
               <div><dt class="text-xs text-ink-muted">Tamper</dt><dd class="mt-1 text-ink">{{ tamper(d) ? 'Alert raised' : 'No alert' }}</dd></div>
@@ -56,6 +56,8 @@ import { loadQuery } from './load-query';
             </dl>
             <p class="mt-1 text-xs text-ink-muted">Signal is on a 0 to {{ max }} scale. Battery is the device's own backup battery, in volts.</p>
           </section>
+
+          <app-vehicle-photos [vehicleId]="d.vehicleId" [editable]="canWrite()" />
 
           <section>
             <h3 class="mb-2 text-sm font-semibold text-ink">Latest packet</h3>
@@ -119,7 +121,7 @@ export class DeviceDrawerComponent {
     return agoText(epoch, this.feed.now());
   }
   protected power(d: DopDevice): string {
-    return d.powerConnected === undefined ? NOT_REPORTED : d.powerConnected ? 'Connected' : 'Cut';
+    return d.powerConnected === undefined ? NOT_REPORTED : d.powerConnected ? 'On' : 'Off, on backup battery';
   }
   protected gps(d: DopDevice): string {
     if (d.gpsFix === undefined) return NOT_REPORTED;

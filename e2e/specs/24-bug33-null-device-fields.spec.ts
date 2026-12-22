@@ -49,9 +49,9 @@ test.describe('BUG-33 null device fields from the live API', () => {
   test('a device whose power was not reported shows "Not reported", not a red "Cut"; reported values still show', async ({ page }) => {
     const errors = await live(page);
     await expect(tr(page, 'QA-NULL-0001')).toContainText('Not reported');
-    await expect(tr(page, 'QA-NULL-0001')).not.toContainText('Cut');
-    await expect(tr(page, 'QA-CONN-0002')).toContainText('Connected');
-    await expect(tr(page, 'QA-CUT-0003')).toContainText('Cut');
+    await expect(tr(page, 'QA-NULL-0001')).not.toContainText('Off, on backup battery');
+    await expect(tr(page, 'QA-CONN-0002')).toContainText('On');
+    await expect(tr(page, 'QA-CUT-0003')).toContainText('Off, on backup battery');
     await page.screenshot({ path: 'qa-evidence/bug33-null-power.png' });
     expect(errors).toEqual([]);
   });
@@ -64,7 +64,7 @@ test.describe('BUG-33 null device fields from the live API', () => {
     expect(errors, 'opening the drawer must not throw').toEqual([]);
     await expect(drawer).toContainText('QA-NOVOLT-0004');
     await expect(drawer.locator('dt:has-text("Ignition") + dd')).toHaveText('Not reported');
-    await expect(drawer.locator('dt:has-text("Vehicle battery") + dd')).toHaveText('Not reported');
+    await expect(drawer.locator('dt:has-text("Vehicle battery")')).toHaveCount(0);
     await page.screenshot({ path: 'qa-evidence/bug33-null-drawer.png' });
     expect(errors).toEqual([]);
   });

@@ -161,9 +161,6 @@ export class DevicesTabComponent {
   protected ago(epoch: number): string {
     return agoText(epoch, this.feed.now());
   }
-  protected volts(v: number | undefined): string {
-    return v === undefined ? NOT_REPORTED : `${v.toFixed(1)} V`;
-  }
   protected retry(): void {
     this.reload.update(n => n + 1);
   }
