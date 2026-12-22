@@ -309,7 +309,8 @@ export class FleetMapComponent {
     this.lastUpdate = [list, levels, selectedId, isFocused];
     const activeIds = new Set<string>();
     const zoom = this.map?.getZoom?.() ?? 5;
-    const iconSize = truckSizeForZoom(zoom);
+    const plottedCount = list.reduce((n, v) => n + (v.position ? 1 : 0), 0);
+    const iconSize = truckSizeForZoom(zoom, plottedCount);
 
     this.zone.runOutsideAngular(() => {
       for (const v of list) {
