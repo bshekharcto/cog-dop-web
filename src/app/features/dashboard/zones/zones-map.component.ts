@@ -1,10 +1,10 @@
 // Declare google namespace for typescript without strict npm types package
 declare const google: any;
 
-import { truckIcon, truckSizeForZoom } from '../../../ui/truck-icon';
+import { TRUCK_STATUS_COLOR, truckIcon, truckSizeForZoom } from '../../../ui/truck-icon';
+import { VehicleStatus } from '../../../data/dop.models';
 import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { ZoneInfo } from '../../../data/dashboard.models';
-import { DOP_STATUS_COLORS } from '../../../data/dop-palette';
 import { MapComponent } from '../../../ui';
 import { circleRing, ZONE_COLOR } from './zone-format';
 
@@ -81,7 +81,7 @@ export class ZonesMapComponent {
       this.clearVehicles();
       this.info ??= new google.maps.InfoWindow();
       for (const v of vehicles) {
-        const truck = { heading: v.heading ?? 0, status: v.status === 'offline' ? DOP_STATUS_COLORS.neutral.solid : DOP_STATUS_COLORS.info.solid };
+        const truck = { heading: v.heading ?? 0, status: TRUCK_STATUS_COLOR[v.status as VehicleStatus] ?? TRUCK_STATUS_COLOR.halted };
         const marker = new google.maps.Marker({
           map: m,
           position: v.position,

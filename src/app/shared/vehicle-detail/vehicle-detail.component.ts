@@ -25,7 +25,7 @@ interface Fact {
 type Packet = { field: string; value: string; meaning: string }[];
 
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-export const STATUS_TONE: Record<VehicleStatus, Tone> = { running: 'good', idle: 'warn', halted: 'info', offline: 'bad' };
+export const STATUS_TONE: Record<VehicleStatus, Tone> = { running: 'good', idle: 'warn', halted: 'info', offline: 'neutral' };
 
 /**
  * The vehicle panel of the control room: who and where, open alerts (acknowledge here), the driver,

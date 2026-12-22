@@ -15,19 +15,11 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import { DOP_STATUS_COLORS } from '../../data/dop-palette';
-import { DopRoute, DopVehicle, VehicleStatus } from '../../data/dop.models';
+import { DopRoute, DopVehicle } from '../../data/dop.models';
 import { MapType, mapViewOptions } from '../../ui/map-styles';
-import { truckIcon, truckSizeForZoom } from '../../ui/truck-icon';
+import { TRUCK_STATUS_COLOR, truckIcon, truckSizeForZoom } from '../../ui/truck-icon';
 
 export type AlertLevel = 'critical' | 'warning';
-
-const STATUS_COLOR: Record<VehicleStatus, string> = {
-  running: DOP_STATUS_COLORS.good.solid,  // #17744a
-  idle: DOP_STATUS_COLORS.warn.solid,    // #a35200
-  halted: DOP_STATUS_COLORS.info.solid,  // #1d57a8
-  offline: DOP_STATUS_COLORS.bad.solid,  // #c4162a
-};
 
 interface MarkerEntry {
   marker: any;
@@ -326,7 +318,7 @@ export class FleetMapComponent {
         const alert = levels.get(v.id);
         const isSelected = v.id === selectedId;
         const { lat, lng } = v.position;
-        const color = STATUS_COLOR[v.status] || '#17744a';
+        const color = TRUCK_STATUS_COLOR[v.status] || TRUCK_STATUS_COLOR.running;
         const known = this.markers.get(v.id);
         const rotate = v.status === 'running' || !known ? v.heading : known.heading; // stopped trucks keep their last heading
         const sig = `${v.regNo}|${v.status}|${rotate}|${alert ?? ''}|${isSelected}|${isFocused}${isFocused ? `|${v.speedKmph}` : ''}|${iconSize}`;
@@ -335,7 +327,7 @@ export class FleetMapComponent {
         const entry = this.markers.get(v.id);
         if (!entry) {
           const newPos = { lat, lng };
-          const marker = new google.maps.Marker({ map: this.map, position: newPos, icon: this.vehicleIcon(v, color, alert, isSelected, isFocused, rotate, iconSize), label: this.vehicleLabel(v, isSelected), zIndex, title: `${v.regNo} (${v.status.toUpperCase()})` });
+          const marker = new google.maps.Marker({ map: this.map, position: newPos, icon: this.vehicleIcon(v, color, alert, isSelected, isFocused, rotate, iconSize), label: this.vehicleLabel(v, isSelected), zIndex, optimized: !alert, title: `${v.regNo} (${v.status.toUpperCase()})` });
           marker.addListener('click', () => this.zone.run(() => this.vehicleSelect.emit(v.id)));
           this.markers.set(v.id, { marker, position: newPos, rendered: { lat, lng, sig }, heading: rotate, bucket: -1 });
           continue;
@@ -354,12 +346,12 @@ export class FleetMapComponent {
         const from = entry.rendered;
         entry.rendered = { lat, lng, sig };
         if (gliding) {
-          entry.marker.setOptions({ label: this.vehicleLabel(v, isSelected), zIndex });
+          entry.marker.setOptions({ label: this.vehicleLabel(v, isSelected), zIndex, optimized: !alert });
           this.glide(entry, from, { lat, lng }, rotate, v.routeId, h => this.vehicleIcon(v, color, alert, isSelected, isFocused, h, iconSize));
         } else {
           if (moved) { this.stopGlide(entry); entry.movedAt = undefined; entry.avgGapMs = undefined; entry.marker.setPosition(entry.position); if (this.followTarget(entry) && Date.now() - this.lastZoomAt > ZOOM_QUIET_MS) this.map.setCenter(entry.position); }
           if (from.sig !== sig || moved) {
-            entry.marker.setOptions({ icon: this.vehicleIcon(v, color, alert, isSelected, isFocused, this.glides.has(entry) ? entry.heading : rotate, iconSize), label: this.vehicleLabel(v, isSelected), zIndex });
+            entry.marker.setOptions({ icon: this.vehicleIcon(v, color, alert, isSelected, isFocused, this.glides.has(entry) ? entry.heading : rotate, iconSize), label: this.vehicleLabel(v, isSelected), zIndex, optimized: !alert });
             if (!this.glides.has(entry)) entry.heading = rotate;
           }
         }
@@ -498,7 +490,7 @@ export class FleetMapComponent {
 
   private vehicleIcon(v: DopVehicle, color: string, alert: AlertLevel | undefined, isSelected: boolean, isFocused: boolean, heading: number, size: number): object {
     return truckIcon(
-      { heading, status: color, alert: alert === 'critical' ? '#c4162a' : alert === 'warning' ? '#a35200' : undefined, selected: isSelected },
+      { heading, status: color, alert: alert === 'critical' ? '#e11d2e' : alert === 'warning' ? '#f59e0b' : undefined, selected: isSelected },
       size * (isFocused ? 1.25 : 1)
     );
   }
