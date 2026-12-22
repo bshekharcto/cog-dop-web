@@ -13,7 +13,6 @@ import { Loadable, loadable } from '../../data/dop-load';
 import { ALERT_LABEL, DopAlert, DopTrip, DopVehicle, OFFLINE_REASON_CATEGORIES, OfflineReason, STATUS_LABEL, VehicleStatus } from '../../data/dop.models';
 import { BadgeComponent, Tone, ToastService } from '../../ui';
 import { StopTimelineComponent } from '../stop-timeline/stop-timeline.component';
-import { VehiclePhotosComponent } from '../vehicle-photos/vehicle-photos.component';
 import { errText } from '../../data/dop-format';
 
 interface Fact {
@@ -25,7 +24,7 @@ interface Fact {
 type Packet = { field: string; value: string; meaning: string }[];
 
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-export const STATUS_TONE: Record<VehicleStatus, Tone> = { running: 'good', idle: 'warn', halted: 'info', offline: 'neutral' };
+export const STATUS_TONE: Record<VehicleStatus, Tone> = { running: 'good', idle: 'warn', halted: 'info', offline: 'bad' };
 
 /**
  * The vehicle panel of the control room: who and where, open alerts (acknowledge here), the driver,
@@ -43,7 +42,7 @@ const TRIP_REFRESH_MS = 5 * 60_000;
 @Component({
   selector: 'app-vehicle-detail',
   standalone: true,
-  imports: [DecimalPipe, FormsModule, RouterLink, LucideAngularModule, BadgeComponent, StopTimelineComponent, VehiclePhotosComponent],
+  imports: [DecimalPipe, FormsModule, RouterLink, LucideAngularModule, BadgeComponent, StopTimelineComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex h-full min-h-0 flex-col bg-surface' },
   templateUrl: './vehicle-detail.component.html',

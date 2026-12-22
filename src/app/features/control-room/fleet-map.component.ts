@@ -490,7 +490,7 @@ export class FleetMapComponent {
 
   private vehicleIcon(v: DopVehicle, color: string, alert: AlertLevel | undefined, isSelected: boolean, isFocused: boolean, heading: number, size: number): object {
     return truckIcon(
-      { heading, status: color, alert: alert === 'critical' ? '#e11d2e' : alert === 'warning' ? '#f59e0b' : undefined, selected: isSelected },
+      { heading, status: color, alert: alert ? '#e11d2e' : undefined, selected: isSelected },
       size * (isFocused ? 1.25 : 1)
     );
   }
