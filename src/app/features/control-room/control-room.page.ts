@@ -17,7 +17,7 @@ type StatusFilter = VehicleStatus | 'all';
 
 const STATUSES: VehicleStatus[] = ['running', 'idle', 'halted', 'offline'];
 /** What needs a person first: silent devices, then stopped vehicles. */
-const ATTENTION: Record<VehicleStatus, number> = { offline: 0, halted: 1, idle: 2, running: 3 };
+const LIST_ORDER: Record<VehicleStatus, number> = { running: 0, idle: 1, halted: 2, offline: 3 };
 const alertRank = (l: AlertLevel | undefined): number => (l === 'critical' ? 0 : l === 'warning' ? 1 : 2);
 
 function readFlag(key: string, fallback: boolean): boolean {
@@ -133,7 +133,7 @@ export class ControlRoomPage {
   });
   protected readonly alertVehicles = computed(() => this.levels().size);
 
-  /** The vehicles that pass the filters, most urgent first. The map draws all of them, the list scrolls through them. */
+  /** The vehicles that pass the filters: running, idle, halted, offline; alerted ones first within each. The map draws all of them, the list scrolls through them. */
   protected readonly filtered = computed<DopVehicle[]>(() => {
     const f = this.fleet();
     if (!f) return [];
@@ -144,7 +144,7 @@ export class ControlRoomPage {
     const lv = this.levels();
     return f.vehicles
       .filter(v => (st === 'all' || v.status === st) && (!rid || v.routeId === rid) && (!only || lv.has(v.id)) && (!q || `${v.regNo} ${v.routeName} ${v.driverName}`.toLowerCase().includes(q)))
-      .sort((a, b) => alertRank(lv.get(a.id)) - alertRank(lv.get(b.id)) || ATTENTION[a.status] - ATTENTION[b.status] || a.regNo.localeCompare(b.regNo));
+      .sort((a, b) => LIST_ORDER[a.status] - LIST_ORDER[b.status] || alertRank(lv.get(a.id)) - alertRank(lv.get(b.id)) || a.regNo.localeCompare(b.regNo));
   });
 
   protected readonly selected = computed<DopVehicle | null>(() => {
