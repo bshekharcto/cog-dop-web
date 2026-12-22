@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, linkedSignal, HostListener, inject, NgZone, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { Bell, Crosshair, Layers, List, LucideAngularModule, Maximize, Minimize, Minus, Plus, RefreshCw, Search, TriangleAlert, X } from 'lucide-angular';
+import { ActivatedRoute, Router } from '@angular/router';
+import { ChevronLeft, ChevronRight, Crosshair, Layers, LucideAngularModule, Maximize, Minimize, Minus, Plus, RefreshCw, Search, TriangleAlert, X } from 'lucide-angular';
 import { BehaviorSubject, catchError, EMPTY, map, of, switchMap, tap, timer } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { DopFeed } from '../../data/dop-feed';
@@ -45,7 +45,7 @@ function saveFlag(key: string, on: boolean): void {
   selector: 'app-control-room',
   standalone: true,
   host: { class: 'block w-full h-full min-h-0 flex-1 flex flex-col' },
-  imports: [RouterLink, LucideAngularModule, SelectComponent, EmptyStateComponent, FleetMapComponent, VehicleListComponent, VehicleDetailComponent],
+  imports: [LucideAngularModule, SelectComponent, EmptyStateComponent, FleetMapComponent, VehicleListComponent, VehicleDetailComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './control-room.page.html',
 })
@@ -59,7 +59,7 @@ export class ControlRoomPage {
   protected readonly fleetMap = viewChild<FleetMapComponent>('fleetMap');
   protected readonly mapType = signal<'hybrid' | 'roadmap'>('roadmap');
 
-  protected readonly icons = { follow: Crosshair, bell: Bell, layers: Layers, list: List, fit: Maximize, search: Search, warn: TriangleAlert, x: X, fullscreen: Maximize, exitFullscreen: Minimize, plus: Plus, minus: Minus, refresh: RefreshCw };
+  protected readonly icons = { follow: Crosshair, chevronLeft: ChevronLeft, chevronRight: ChevronRight, layers: Layers, fit: Maximize, search: Search, warn: TriangleAlert, x: X, fullscreen: Maximize, exitFullscreen: Minimize, plus: Plus, minus: Minus, refresh: RefreshCw };
   protected readonly statuses = STATUSES;
   protected readonly statusLabel = STATUS_LABEL;
   protected readonly dot = STATUS_DOT;
@@ -122,14 +122,6 @@ export class ControlRoomPage {
     const m = new Map<string, AlertLevel>();
     for (const a of this.openAlerts()) if (m.get(a.vehicleId) !== 'critical') m.set(a.vehicleId, a.severity);
     return m;
-  });
-  protected readonly alertCounts = computed(() => {
-    const f = this.fleet();
-    if (!f) return { open: 0, critical: 0 };
-    const all = f.alerts.unacknowledged;
-    const hidden = all.length - this.openAlerts().length;
-    const ackedCritical = all.filter(a => this.acked().has(a.id) && a.severity === 'critical').length;
-    return { open: Math.max(0, f.alerts.open - hidden), critical: Math.max(0, f.alerts.critical - ackedCritical) };
   });
   protected readonly alertVehicles = computed(() => this.levels().size);
 
@@ -236,13 +228,6 @@ export class ControlRoomPage {
   protected fitAll(): void {
     if (this.selectedId()) this.select(null);
     this.fitN.update(n => n + 1);
-  }
-
-  /** From a vehicle back to the list of all vehicles. */
-  protected backToList(): void {
-    this.select(null);
-    this.listOpen.set(true);
-    this.fitAll();
   }
 
   protected toggleList(): void {

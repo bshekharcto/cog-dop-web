@@ -86,7 +86,7 @@ export class ZonesMapComponent {
           map: m,
           position: v.position,
           title: `${v.regNo} (${v.status})`,
-          icon: truckIcon(truck, truckSizeForZoom(m.getZoom() ?? 4)),
+          icon: truckIcon(truck, truckSizeForZoom(m.getZoom() ?? 4, vehicles.length)),
           zIndex: 5,
         });
         marker.addListener('click', () => {
@@ -98,7 +98,7 @@ export class ZonesMapComponent {
       }
       // Trucks shrink at national zoom and grow as you zoom in.
       google.maps.event.clearListeners(m, 'zoom_changed');
-      m.addListener('zoom_changed', () => this.vehicleMarkers.forEach(mk => mk.setIcon(truckIcon(mk.get('truck'), truckSizeForZoom(m.getZoom())))));
+      m.addListener('zoom_changed', () => this.vehicleMarkers.forEach(mk => mk.setIcon(truckIcon(mk.get('truck'), truckSizeForZoom(m.getZoom(), vehicles.length)))));
       if (!this.fitted && (this.zones().length || vehicles.length)) {
         this.fitBounds(m);
         this.fitted = true;

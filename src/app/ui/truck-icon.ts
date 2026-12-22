@@ -111,7 +111,9 @@ export function truckIcon(o: TruckOpts = {}, size = 34): any {
   return icon;
 }
 
-/** Icon size by map zoom: small at national scale so 300 trucks do not smother the map, full size up close. */
-export function truckSizeForZoom(zoom: number): number {
+/** Icon size by map zoom and plotted fleet count: larger when few trucks are shown, compact at 300-truck scale. */
+export function truckSizeForZoom(zoom: number, count = 150): number {
+  if (count <= 30) return zoom <= 6 ? 26 : zoom <= 9 ? 34 : 42;
+  if (count <= 120) return zoom <= 6 ? 20 : zoom <= 9 ? 30 : 40;
   return zoom <= 6 ? 16 : zoom <= 9 ? 28 : 40;
 }
