@@ -1,14 +1,13 @@
 declare const google: any;
 
-import { DOP_STATUS_COLORS } from '../data/dop-palette';
 import { VehicleStatus } from '../data/dop.models';
 
 /** Truck body colour per status. Offline is grey so that red is left for alerts. */
 export const TRUCK_STATUS_COLOR: Record<VehicleStatus, string> = {
-  running: DOP_STATUS_COLORS.good.solid,
-  idle: '#D97706',
-  halted: DOP_STATUS_COLORS.info.solid,
-  offline: DOP_STATUS_COLORS.neutral.solid,
+  running: '#22C55E',
+  idle: '#F59E0B',
+  halted: '#3B82F6',
+  offline: '#9CA3AF',
 };
 
 const darker = (hex: string): string => '#' + [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * 0.75).toString(16).padStart(2, '0')).join('');
@@ -37,10 +36,8 @@ export function truckSvg(o: TruckOpts = {}): string {
     `<defs>` +
     `<linearGradient id="r" x1="0" x2="1"><stop offset="0" stop-color="${r0}"/><stop offset=".5" stop-color="${r1}"/><stop offset="1" stop-color="${r0}"/></linearGradient>` +
     `<linearGradient id="c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c0}"/><stop offset="1" stop-color="${c1}"/></linearGradient>` +
-    `<radialGradient id="g"><stop offset=".45" stop-color="#2563EB" stop-opacity=".32"/><stop offset="1" stop-color="#2563EB" stop-opacity="0"/></radialGradient>` +
     `<filter id="b" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.3"/></filter>` +
     `</defs>` +
-    (o.selected ? `<circle cx="20" cy="20" r="19" fill="url(#g)"/><circle cx="20" cy="20" r="18.6" fill="none" stroke="#111827" stroke-width="1.4"/>` : '') +
     `<g transform="rotate(${Math.round(o.heading ?? 0)} 20 20)">` +
     `<g>${shake}` +
     `<ellipse cx="21.2" cy="21.8" rx="9.6" ry="17.6" fill="#000" opacity=".3" filter="url(#b)"/>` +
