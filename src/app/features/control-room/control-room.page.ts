@@ -116,6 +116,9 @@ export class ControlRoomPage {
   /** Auto-follow the selected vehicle; on whenever a vehicle gets selected, off when deselected or the user drags the map. */
   protected readonly following = linkedSignal(() => !!this.selectedId());
 
+  /** The details panel can be tucked away while the vehicle stays selected and followed. */
+  protected readonly detailOpen = linkedSignal(() => !!this.selectedId());
+
   /** Open alerts of the picture, minus the ones acknowledged here (the next poll catches up). */
   private readonly openAlerts = computed<DopAlert[]>(() => (this.fleet()?.alerts.unacknowledged ?? []).filter(a => !this.acked().has(a.id)));
   protected readonly levels = computed(() => {
@@ -223,6 +226,8 @@ export class ControlRoomPage {
   protected select(id: string | null): void {
     void this.router.navigate([], { relativeTo: this.route, queryParams: { vehicle: id }, queryParamsHandling: 'merge', replaceUrl: true });
     if (id && this.narrow()) this.listOpen.set(false);
+    // Clicking the already-selected truck brings a hidden panel back.
+    if (id) this.detailOpen.set(true);
   }
 
   protected fitAll(): void {
