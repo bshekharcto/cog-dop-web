@@ -104,7 +104,7 @@
     }
 
     <!-- Vehicle Details Panel with Floating Header -->
-    @if (selectedId()) {
+    @if (selectedId() && detailOpen()) {
       <aside class="absolute inset-y-0 left-0 z-30 w-full max-w-[420px] border-r border-line bg-surface shadow-pop lg:static lg:w-[400px] lg:max-w-none lg:shrink-0 lg:shadow-none" aria-label="Vehicle">
         @if (selected(); as v) {
           <app-vehicle-detail [vehicle]="v" [alerts]="selectedAlerts()" (closed)="select(null)" (acknowledged)="onAcknowledged($event)">
@@ -114,6 +114,10 @@
               [title]="following() ? 'Stop following this vehicle' : 'Follow this vehicle'">
               <lucide-icon [img]="icons.follow" class="h-3.5 w-3.5"></lucide-icon>
               <span>{{ following() ? 'Following' : 'Follow' }}</span>
+            </button>
+            <!-- On narrow screens the panel covers the edge handle. -->
+            <button type="button" (click)="detailOpen.set(false)" class="flex h-7 w-7 items-center justify-center rounded-lg text-ink hover:bg-canvas lg:hidden" aria-label="Hide vehicle details" title="Hide vehicle details">
+              <lucide-icon [img]="icons.chevronLeft" class="h-4 w-4"></lucide-icon>
             </button>
           </app-vehicle-detail>
         } @else if (fleet()) {
@@ -135,7 +139,15 @@
         [isFocusedView]="isFocusedView()" [mapType]="mapType()" [fitKey]="fitKey()" [pollSeconds]="feed.pollSeconds" [padRight]="0" [following]="following()" (followPause)="following.set(false)" (vehicleSelect)="select($event)" />
 
       <!-- Edge handle tab attached to the fleet drawer (Google Maps style) -->
-      @if (!selectedId()) {
+      @if (selectedId()) {
+        <button type="button" (click)="detailOpen.set(!detailOpen())"
+          class="absolute left-0 top-1/2 z-10 -translate-y-1/2 flex h-14 w-5 items-center justify-center rounded-r-lg border border-l-0 border-line bg-surface/95 text-ink-2 shadow-card backdrop-blur-sm transition-colors hover:bg-canvas hover:text-ink"
+          [attr.aria-label]="detailOpen() ? 'Hide vehicle details' : 'Show vehicle details'"
+          [attr.aria-expanded]="detailOpen()"
+          [title]="detailOpen() ? 'Hide vehicle details' : 'Show vehicle details'">
+          <lucide-icon [img]="detailOpen() ? icons.chevronLeft : icons.chevronRight" class="h-3.5 w-3.5"></lucide-icon>
+        </button>
+      } @else {
         <button type="button" (click)="toggleList()"
           class="absolute left-0 top-1/2 z-10 -translate-y-1/2 flex h-14 w-5 items-center justify-center rounded-r-lg border border-l-0 border-line bg-surface/95 text-ink-2 shadow-card backdrop-blur-sm transition-colors hover:bg-canvas hover:text-ink"
           [attr.aria-label]="listOpen() ? 'Hide fleet' : 'Show fleet (' + filtered().length + ')'"
