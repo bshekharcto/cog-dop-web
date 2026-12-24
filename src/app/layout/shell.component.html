@@ -138,7 +138,7 @@
             <div #profileMenu class="relative ml-1">
               <button
                 type="button"
-                (click)="menuOpen.set(!menuOpen())"
+                (click)="toggleMenu()"
                 class="flex h-9 w-9 items-center justify-center rounded-full bg-red-wash text-xs font-bold leading-none text-red transition-shadow hover:ring-2 hover:ring-red/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red/40"
                 [title]="u.userName"
                 [attr.aria-label]="u.userName + ' account menu'"
@@ -158,6 +158,19 @@
                     </div>
                   </div>
 
+                  @let p = alertPref();
+                    <fieldset class="border-b border-line px-4 py-3">
+                      <legend class="sr-only">Alert notifications</legend>
+                      <p class="mb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-muted">Alert notifications</p>
+                      <div class="flex flex-wrap gap-x-4 gap-y-1.5">
+                        @for (c of alertChannels; track c.key) {
+                          <label class="flex cursor-pointer items-center gap-1.5 text-sm text-ink">
+                            <input type="checkbox" class="h-4 w-4 accent-red" [checked]="p[c.key]" (change)="setChannel(c.key, $any($event.target).checked)" />
+                            {{ c.label }}
+                          </label>
+                        }
+                      </div>
+                    </fieldset>
                   <div class="py-1">
                     <a routerLink="/help" (click)="menuOpen.set(false)" role="menuitem"
                       class="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-canvas">
