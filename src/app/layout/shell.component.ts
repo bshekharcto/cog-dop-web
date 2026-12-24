@@ -54,11 +54,12 @@ export class ShellComponent {
   protected readonly menuOpen = signal(false);
   private readonly alertPrefs = inject(AlertPreferencesService);
   private readonly toast = inject(ToastService);
-  /** Own Email / SMS / WhatsApp switches. Loaded once, the first time the menu opens (null until then or if it failed). */
+  /** Own Email / SMS / WhatsApp / Pop-ups switches. Loaded once, the first time the menu opens (null until then or if it failed). */
   protected readonly alertPref = signal<AlertPref>(ALL_OFF);
   private alertPrefLoaded = false;
+  private readonly boson = inject(BosonTrackingService);
   protected readonly alertChannels = [
-    { key: 'emailEnabled', label: 'Email' }, { key: 'smsEnabled', label: 'SMS' }, { key: 'whatsappEnabled', label: 'WhatsApp' },
+    { key: 'emailEnabled', label: 'Email' }, { key: 'smsEnabled', label: 'SMS' }, { key: 'whatsappEnabled', label: 'WhatsApp' }, { key: 'popupEnabled', label: 'Pop-ups' },
   ] as const;
   private readonly profileMenu = viewChild<ElementRef<HTMLElement>>('profileMenu');
   protected readonly icons = { sun: Sun, moon: Moon, bell: Bell, help: CircleHelp, privacy: ShieldCheck, logout: LogOut, menu: Menu, close: X, collapse: PanelLeftClose, expand: PanelLeftOpen, user: User, chevron: ChevronDown };
@@ -86,11 +87,10 @@ export class ShellComponent {
   constructor() {
     // Live alerts (pop-ups, bell, Alerts table) on every screen: one alerts-only socket, no positions. The Control Room
     // swaps it for the full stream while open. Not for the demo; logout or leaving the shell closes it.
-    const boson = inject(BosonTrackingService);
     effect(onCleanup => {
       if (!this.auth.isAuthenticated() || this.auth.isDemoSession()) return;
-      boson.startAlerts();
-      onCleanup(() => boson.stopAlerts());
+      this.boson.startAlerts();
+      onCleanup(() => this.boson.stopAlerts());
     });
     const mq = typeof matchMedia === 'function' ? matchMedia('(min-width: 1024px)') : null;
     if (mq) {
@@ -126,7 +126,10 @@ export class ShellComponent {
     const before = this.alertPref();
     this.alertPref.set({ ...before, [key]: on });
     this.alertPrefs.saveMine({ ...before, [key]: on }).subscribe({
-      next: () => this.toast.success('Alert notifications saved.'),
+      next: () => {
+        this.toast.success('Alert notifications saved.');
+        if (key === 'popupEnabled') this.boson.refreshAlerts();
+      },
       error: () => { this.alertPref.set(before); this.toast.error('Could not save alert notifications.'); },
     });
   }

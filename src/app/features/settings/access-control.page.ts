@@ -257,7 +257,7 @@ const MODULE_DESCRIPTIONS: Record<string, string> = {
                         <ui-badge [tone]="u.isActive ? 'good' : 'neutral'">{{ u.isActive ? 'Active' : 'Disabled' }}</ui-badge>
                       </td>
                       <td class="px-3 py-3">
-                        <div class="flex gap-3 text-xs text-ink-2">
+                        <div class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-2">
                           @for (c of alertChannels; track c.key) {
                             <label class="flex items-center gap-1" [class.cursor-pointer]="canEditPrefs()">
                               <input type="checkbox" class="h-3.5 w-3.5 accent-red" [checked]="prefOf(u.id)[c.key]" [disabled]="!canEditPrefs()"
@@ -408,11 +408,11 @@ export class AccessControlPage {
   private readonly toast = inject(ToastService);
   private readonly alertPrefs = inject(AlertPreferencesService);
 
-  /** Email / SMS / WhatsApp switches per user id; a user not in the map has all three ON. Read-only without User WRITE. */
+  /** Email / SMS / WhatsApp / Pop-ups switches per user id; a user not in the map has all OFF. Read-only without User WRITE. */
   protected readonly prefs = signal<Record<number, AlertPref>>({});
   protected readonly canEditPrefs = computed(() => this.auth.isDemoSession() || this.auth.hasPermission('User', 'WRITE'));
   protected readonly alertChannels = [
-    { key: 'emailEnabled', label: 'Email' }, { key: 'smsEnabled', label: 'SMS' }, { key: 'whatsappEnabled', label: 'WhatsApp' },
+    { key: 'emailEnabled', label: 'Email' }, { key: 'smsEnabled', label: 'SMS' }, { key: 'whatsappEnabled', label: 'WhatsApp' }, { key: 'popupEnabled', label: 'Pop-ups' },
   ] as const;
 
   protected readonly icons = {

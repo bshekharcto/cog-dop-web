@@ -35,12 +35,12 @@ describe('AlertPreferencesService', () => {
   it('hands the screen the inside of the { body } envelope', () => {
     let got: unknown;
     svc.getMine().subscribe(p => (got = p));
-    http.expectOne(`${base}/me`).flush({ body: { userId: 7, emailEnabled: true, smsEnabled: false, whatsappEnabled: true } });
-    expect(got).toEqual({ userId: 7, emailEnabled: true, smsEnabled: false, whatsappEnabled: true });
+    http.expectOne(`${base}/me`).flush({ body: { userId: 7, emailEnabled: true, smsEnabled: false, whatsappEnabled: true, popupEnabled: true } });
+    expect(got).toEqual({ userId: 7, emailEnabled: true, smsEnabled: false, whatsappEnabled: true, popupEnabled: true });
   });
 
   it('sends a whole preference to the own and the per-user endpoints', () => {
-    const pref = { emailEnabled: false, smsEnabled: true, whatsappEnabled: true };
+    const pref = { emailEnabled: false, smsEnabled: true, whatsappEnabled: true, popupEnabled: true };
     svc.saveMine(pref).subscribe();
     const mine = http.expectOne(`${base}/me`);
     expect(mine.request.method).toBe('PUT');

@@ -89,6 +89,24 @@ describe('BosonTrackingService live modes', () => {
     expect(alerts.length).toBe(0); // and no throw
   });
 
+  it('refreshAlerts re-runs the handshake: Pop-ups ON opens the socket, OFF closes it', () => {
+    svc.startAlerts();
+    handshake(0);
+    expect(FakeWs.all.length).toBe(0);
+    svc.refreshAlerts();
+    handshake(1);
+    expect(openSockets().length).toBe(1);
+    svc.refreshAlerts();
+    expect(openSockets().length).toBe(0);
+    handshake(0);
+    expect(openSockets().length).toBe(0);
+  });
+
+  it('refreshAlerts does nothing when alerts were never started (demo)', () => {
+    svc.refreshAlerts();
+    http.expectNone(handshakeUrl);
+  });
+
   it('stopAlerts closes the socket and resets the level', () => {
     svc.startAlerts();
     handshake(3);
