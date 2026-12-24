@@ -253,6 +253,8 @@ export interface DopAlert {
   routeName?: string;
   driverName?: string;
   driverPhone?: string | null;
+  /** Escalation level the alert is at (1 = not escalated; absent from older servers). */
+  escalationLevel?: number;
 }
 
 /**

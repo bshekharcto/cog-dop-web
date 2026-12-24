@@ -139,6 +139,7 @@ class RoutingDopFeed extends DopFeed {
   override dataRequests = () => this.active().dataRequests();
   override deliveryRules = () => this.active().deliveryRules();
   override saveDeliveryRules = (r: Parameters<DopFeed['saveDeliveryRules']>[0]) => this.active().saveDeliveryRules(r);
+  override escalationSettings = () => this.active().escalationSettings();
   override availableVehicles = (q: Parameters<DopFeed['availableVehicles']>[0]) => this.active().availableVehicles(q);
   override shareRequests = () => this.active().shareRequests();
   override createShareRequest = (input: Parameters<DopFeed['createShareRequest']>[0]) => this.active().createShareRequest(input);

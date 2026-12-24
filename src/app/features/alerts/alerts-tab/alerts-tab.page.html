@@ -110,6 +110,9 @@
                   <lucide-icon [img]="a.severity === 'critical' ? icons.crit : icons.warn" class="mr-1 inline h-3.5 w-3.5" aria-hidden="true"></lucide-icon>{{ a.severity === 'critical' ? 'Critical' : 'Warning' }}
                 </ui-badge>
                 <span class="truncate font-medium" [class.text-ink]="isOpen(a)">{{ label[a.type] }}</span>
+                @if ((a.escalationLevel ?? 1) >= 2) {
+                  <ui-badge tone="bad" [dot]="false" [attr.title]="'Nobody acknowledged in time: moved to level ' + a.escalationLevel">Escalated L{{ a.escalationLevel }}</ui-badge>
+                }
               </span>
               <span class="min-w-0">
                 <span class="block truncate font-semibold" [class.text-ink]="isOpen(a)">{{ a.regNo }}</span>

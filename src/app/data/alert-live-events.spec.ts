@@ -1,5 +1,5 @@
 import { LiveAlertEvent } from './boson-live-frames';
-import { MAX_UNACKNOWLEDGED, applyAlertEvent, applyLocalAcknowledge } from './alert-live-events';
+import { MAX_UNACKNOWLEDGED, alertVisibleAtLevel, applyAlertEvent, applyLocalAcknowledge } from './alert-live-events';
 import { DopAlert, DopVehicle, FleetState } from './dop.models';
 
 const vehicle = (id: string, imei: string): DopVehicle =>
@@ -48,7 +48,16 @@ describe('applyAlertEvent', () => {
     expect(applyAlertEvent(base, ev('ALERT_NEW', 1, { imei: '999' }), 0)).toBe(base);
     const once = applyAlertEvent(base, ev('ALERT_NEW', 1), 0);
     expect(applyAlertEvent(once, ev('ALERT_NEW', 1), 0)).toBe(once);
-    expect(applyAlertEvent(once, ev('ALERT_ESCALATED', 1, { level: 2 }), 0)).toBe(once);
+  });
+
+  it('ALERT_ESCALATED for an alert already shown updates its level without counting it again', () => {
+    const once = applyAlertEvent(fleet(), ev('ALERT_NEW', 1, { level: 1 }), 0);
+    const up = applyAlertEvent(once, ev('ALERT_ESCALATED', 1, { level: 2 }), 0);
+    expect(up).not.toBe(once);
+    expect(up.alerts.unacknowledged.map(a => [a.id, a.escalationLevel])).toEqual([['1', 2]]);
+    expect(up.alerts.open).toBe(once.alerts.open);
+    expect(up.alerts.critical).toBe(once.alerts.critical);
+    expect(applyAlertEvent(up, ev('ALERT_ESCALATED', 1, { level: 2 }), 0)).toBe(up); // repeat: nothing changes
   });
 
   it('ALERT_ESCALATED for an alert raised before this page loaded adds it', () => {
@@ -81,6 +90,37 @@ describe('applyAlertEvent', () => {
     const s = applyAlertEvent(fleet(), ev('ALERT_NEW', 3, { alertType: 'OVER_SPEED' }), 0);
     expect(s.alerts.critical).toBe(0);
     expect(s.alerts.unacknowledged[0].severity).toBe('warning');
+  });
+});
+
+describe('alert level (escalation)', () => {
+  it('a level-2 user does not get a level-1 alert, and gets it once it escalates to level 2', () => {
+    const base = fleet();
+    expect(applyAlertEvent(base, ev('ALERT_NEW', 1, { level: 1 }), 0, 2)).toBe(base);
+    expect(applyAlertEvent(base, ev('ALERT_NEW', 1), 0, 2)).toBe(base); // no level = level 1
+    const s = applyAlertEvent(base, ev('ALERT_ESCALATED', 1, { level: 2 }), 0, 2);
+    expect(s.alerts.unacknowledged.map(a => [a.id, a.escalationLevel])).toEqual([['1', 2]]);
+    expect(s.alerts.open).toBe(1);
+  });
+
+  it('a user without a level (0) gets no new or escalated alerts', () => {
+    const base = fleet();
+    expect(applyAlertEvent(base, ev('ALERT_NEW', 1, { level: 3 }), 0, 0)).toBe(base);
+    expect(applyAlertEvent(base, ev('ALERT_ESCALATED', 1, { level: 3 }), 0, 0)).toBe(base);
+  });
+
+  it('acknowledged and resolved still close an alert whatever the level', () => {
+    const base = fleet([alert('1')]);
+    expect(applyAlertEvent(base, ev('ALERT_UPDATED', 1), 0, 3).alerts.unacknowledged).toEqual([]);
+    expect(applyAlertEvent(base, ev('ALERT_RESOLVED', 1), 0, 0).alerts.unacknowledged).toEqual([]);
+  });
+
+  it('alertVisibleAtLevel', () => {
+    expect(alertVisibleAtLevel(undefined, 1)).toBeTrue();
+    expect(alertVisibleAtLevel(1, 2)).toBeFalse();
+    expect(alertVisibleAtLevel(3, 2)).toBeTrue();
+    expect(alertVisibleAtLevel(0, 1)).toBeTrue();
+    expect(alertVisibleAtLevel(3, 0)).toBeFalse();
   });
 });
 

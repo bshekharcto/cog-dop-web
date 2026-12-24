@@ -48,7 +48,7 @@ import {
 } from './dop.models';
 import { ReportResult } from './report-defs';
 import { MisTemplate } from './mis.models';
-import { AuditList, AuditQuery, ConsentList, ConsentQuery, ConsentRecord, DataRequest, DeliveryRules, PrivacySettings } from './settings.models';
+import { AuditList, AuditQuery, ConsentList, ConsentQuery, ConsentRecord, DataRequest, DeliveryRules, EscalationRule, PrivacySettings } from './settings.models';
 import { AvailableList, AvailableQuery, NewShareRequest, ShareActionKind, ShareRequest } from './available.models';
 
 /**
@@ -237,6 +237,8 @@ export abstract class DopFeed {
   /** Who gets which alert by SMS, WhatsApp and email, and when an alert moves up a level. */
   abstract deliveryRules(): Observable<DeliveryRules>;
   abstract saveDeliveryRules(r: DeliveryRules): Observable<DeliveryRules>;
+  /** The client's escalation rules (empty = alerts are not escalated by level). Read only. */
+  abstract escalationSettings(): Observable<EscalationRule[]>;
   /** Vehicles that are empty or under-used on a leg, for sharing with third party logistics customers. */
   abstract availableVehicles(q: AvailableQuery): Observable<AvailableList>;
   abstract shareRequests(): Observable<ShareRequest[]>;

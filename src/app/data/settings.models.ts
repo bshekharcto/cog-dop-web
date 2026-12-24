@@ -125,6 +125,21 @@ export interface Recipient {
   email: string;
 }
 
+/**
+ * One escalation rule of the client (Beta escalation_setting): `afterMinutes` after an alert of `alertType` opens it is
+ * at `level`, and users with role `roleId` get it. Read only in the app; set up by the platform team.
+ * `alertType` DEFAULT applies to every type without its own rows.
+ */
+export interface EscalationRule {
+  id: number;
+  alertType: string;
+  level: number;
+  afterMinutes: number;
+  roleId: number | null;
+  roleLabel: string;
+  channels: string;
+}
+
 export interface DeliveryRules {
   /** The channels used at level 1, 2 and 3 (the dashboard is always on). One set per level, the same for every alert type. */
   channels: Record<DeliveryLevel, DeliveryChannels>;

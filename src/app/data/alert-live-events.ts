@@ -7,6 +7,9 @@
  *    react within about a second instead of at the next poll (up to 2 minutes while live).
  *  - ALERT_UPDATED (someone acknowledged) / ALERT_RESOLVED: the alert leaves `unacknowledged`, so every pop-up for it
  *    closes on every screen, and `open` / `critical` drop by one.
+ *  - Escalation: a new or escalated alert below this user's alert level (see BosonTrackingService.alertNotifyLevel) is
+ *    ignored; Boson already filters it, this is the second check. An ESCALATED event for an alert already in the list
+ *    updates its level (the "Escalated L2" badge).
  *
  * Counts change only when this picture knew the alert was open (it was in `unacknowledged`), so a repeated or late
  * event can never count twice. The next poll is still the truth and corrects anything (Beta sends at most the newest
@@ -26,6 +29,12 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set([
 
 export function alertSeverityOf(type: string | undefined): AlertSeverity {
   return type && CRITICAL_TYPES.has(type) ? 'critical' : 'warning';
+}
+
+/** True when a new / escalated alert at `level` is for a user whose alert level is `notifyLevel` (0 = none). */
+export function alertVisibleAtLevel(level: number | undefined, notifyLevel: number): boolean {
+  if (notifyLevel <= 0) return false;
+  return Math.max(1, level ?? 1) >= notifyLevel;
 }
 
 /** The alert as the pop-up needs it, from the event and the vehicle this user already sees. null when not one of theirs. */
@@ -48,17 +57,23 @@ export function alertFromEvent(state: FleetState, e: LiveAlertEvent, now: number
     ackDeadline: severity === 'critical' ? raisedAt : raisedAt + 5 * 60_000,
     acknowledgedAt: null,
     routeName: vehicle.routeName || undefined,
+    ...(e.level !== undefined ? { escalationLevel: e.level } : {}),
   };
 }
 
 /** The fleet picture after one alert event. Returns the same object when nothing changes. */
-export function applyAlertEvent(state: FleetState, e: LiveAlertEvent, now: number): FleetState {
+export function applyAlertEvent(state: FleetState, e: LiveAlertEvent, now: number, notifyLevel = 1): FleetState {
   const id = String(e.alertId);
   const list = state.alerts.unacknowledged;
   const known = list.find(a => a.id === id);
 
   if (e.type === 'ALERT_NEW' || e.type === 'ALERT_ESCALATED') {
-    if (known) return state;
+    if (!alertVisibleAtLevel(e.level, notifyLevel)) return state;
+    if (known) {
+      if (e.type !== 'ALERT_ESCALATED' || e.level === undefined || e.level === known.escalationLevel) return state;
+      const updated = { ...known, escalationLevel: e.level };
+      return { ...state, alerts: { ...state.alerts, unacknowledged: list.map(a => (a.id === id ? updated : a)) } };
+    }
     const alert = alertFromEvent(state, e, now);
     if (!alert) return state;
     return {

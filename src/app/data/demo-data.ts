@@ -5,7 +5,7 @@ import { DashDriver, DashPeriod, DelayCell, DelayHeatQuery, DelayHeatmap, KpiQue
 import { REPORTS, ReportCell, ReportColumn, ReportResult, dateTimeText, dayText, reportById, shiftOf } from './report-defs';
 import { MIS_MEASURE_LABEL, MisMeasure, MisTemplate, emptyMisFilters, misErrors, misSource } from './mis.models';
 import { incidentTimers, levelName, policyFor } from './dop-incident-rules';
-import { AUDIT_ACTION_LABEL, AuditAction, AuditEntry, AuditList, AuditQuery, ConsentList, ConsentQuery, ConsentRecord, ConsentStatus, DataRequest, DeliveryChannels, DeliveryLevel, DeliveryRules, PrivacySettings } from './settings.models';
+import { AUDIT_ACTION_LABEL, AuditAction, AuditEntry, AuditList, AuditQuery, ConsentList, ConsentQuery, ConsentRecord, ConsentStatus, DataRequest, DeliveryChannels, DeliveryLevel, DeliveryRules, EscalationRule, PrivacySettings } from './settings.models';
 import { AuthService } from '../core/auth.service';
 import { Injectable, OnDestroy, inject } from '@angular/core';
 import { BehaviorSubject, Observable, Subject, Subscription, defer, delay, filter, map, merge, of, shareReplay, skip, throwError, timer } from 'rxjs';
@@ -4696,6 +4696,9 @@ private buildContacts(snap: DopSnapshot): DopContact[] {
   }
   saveDeliveryRules(r: DeliveryRules): Observable<DeliveryRules> {
     return this.reply(() => mockSaveDelivery(r), 200);
+  }
+  escalationSettings(): Observable<EscalationRule[]> {
+    return this.reply(() => [], 80); // demo: one level timer for every alert (the delivery rules)
   }
   availableVehicles(q: AvailableQuery): Observable<AvailableList> {
     return this.reply(() => mockAvailable(this.world().trips, this.world().vehicles, q, this.now()), 200);
