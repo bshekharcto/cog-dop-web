@@ -1,9 +1,10 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { Bell, ChevronDown, CircleHelp, LogOut, LucideAngularModule, Menu, Moon, PanelLeftClose, PanelLeftOpen, ShieldCheck, Sun, User, X } from 'lucide-angular';
 import { AuthService } from '../core/auth.service';
+import { BosonTrackingService } from '../data/boson-tracking.service';
 import { DopFeed } from '../data/dop-feed';
 import { ThemeService } from '../core/theme.service';
 import { NAV, titleFor } from '../core/nav';
@@ -73,6 +74,14 @@ export class ShellComponent {
   });
 
   constructor() {
+    // Live alerts (pop-ups, bell, Alerts table) on every screen: one alerts-only socket, no positions. The Control Room
+    // swaps it for the full stream while open. Not for the demo; logout or leaving the shell closes it.
+    const boson = inject(BosonTrackingService);
+    effect(onCleanup => {
+      if (!this.auth.isAuthenticated() || this.auth.isDemoSession()) return;
+      boson.startAlerts();
+      onCleanup(() => boson.stopAlerts());
+    });
     const mq = typeof matchMedia === 'function' ? matchMedia('(min-width: 1024px)') : null;
     if (mq) {
       const on = (e: MediaQueryListEvent) => this.desktop.set(e.matches);

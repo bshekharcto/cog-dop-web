@@ -26,6 +26,9 @@ const LIVE_FLUSH_MS = 500;
 /** A tab hidden this long closes its socket (frees a Boson connection); it reconnects the moment the tab is visible again. */
 const HIDDEN_DISCONNECT_MS = 3 * 60_000;
 
+/** 'all' = positions + alerts (Control Room); 'alerts' = alerts only (`&mode=alerts`, every other screen, no GPS traffic). */
+export type LiveMode = 'all' | 'alerts';
+
 @Injectable({ providedIn: 'root' })
 export class BosonTrackingService {
   private readonly http = inject(HttpClient);
@@ -55,12 +58,61 @@ export class BosonTrackingService {
     return this.notifyLevel;
   }
 
+  // At most ONE socket per tab: the Control Room's 'all' stream replaces the alerts-only one while it is subscribed.
+  private alertsWanted = false;
+  /** This user's level is 0 (no alert pop-ups): no alerts-only socket is held open for them. */
+  private alertsOff = false;
+  private fleetSubs = 0;
+  private alertsSub: Subscription | null = null;
+
+  /** Keeps an alerts-only socket open on every screen (call once per authenticated, non-demo session). */
+  startAlerts(): void {
+    this.alertsWanted = true;
+    this.syncAlerts();
+  }
+
+  /** Closes the alerts-only socket (logout, shell destroyed) and forgets this user's level. */
+  stopAlerts(): void {
+    this.alertsWanted = false;
+    this.alertsOff = false;
+    this.notifyLevel = 1;
+    this.syncAlerts();
+  }
+
+  private syncAlerts(): void {
+    const want = this.alertsWanted && !this.alertsOff && this.fleetSubs === 0;
+    if (want && !this.alertsSub) {
+      this.alertsSub = this.stream('alerts').subscribe({ complete: () => (this.alertsSub = null) });
+    } else if (!want && this.alertsSub) {
+      this.alertsSub.unsubscribe();
+      this.alertsSub = null;
+    }
+  }
+
   /**
-   * Opens one fleet-wide Boson WebSocket using short-lived Beta handshake tickets.
+   * Opens one fleet-wide Boson WebSocket (positions + alerts) using short-lived Beta handshake tickets.
    * Emits batches: every LIVE_FLUSH_MS, the newest packet of each IMEI received since the last batch.
+   * While subscribed it replaces the alerts-only socket; when the last subscriber leaves, that one comes back.
    */
   connectFleetTracking(): Observable<LiveTrackingUpdate[]> {
+    return new Observable<LiveTrackingUpdate[]>((observer) => {
+      this.fleetSubs++;
+      this.syncAlerts(); // close the alerts-only socket before the full one opens
+      const sub = this.stream('all').subscribe(observer);
+      return () => {
+        sub.unsubscribe();
+        this.fleetSubs--;
+        this.syncAlerts();
+      };
+    });
+  }
+
+  private stream(mode: LiveMode): Observable<LiveTrackingUpdate[]> {
     if (!environment.bosonWsUrl) return EMPTY;
+    // Only the full stream drives liveOpen$ (it slows the fleet poll, which an alerts-only socket must not do).
+    const setOpen = (v: boolean) => {
+      if (mode === 'all') this.open$.next(v);
+    };
     return new Observable<LiveTrackingUpdate[]>((observer) => {
       let stopped = false;
       let ws: WebSocket | null = null;
@@ -121,7 +173,7 @@ export class BosonTrackingService {
               handshakeSub?.unsubscribe();
               handshakeSub = null;
               closeSocketQuietly();
-              this.open$.next(false);
+              setOpen(false);
             }, HIDDEN_DISCONNECT_MS);
           }
           return;
@@ -158,6 +210,11 @@ export class BosonTrackingService {
               if (stopped || !res?.ticket) return;
               const level = res.alertNotifyLevel;
               this.notifyLevel = typeof level === 'number' && Number.isInteger(level) && level >= 0 ? level : 1;
+              if (mode === 'alerts' && this.notifyLevel === 0) {
+                this.alertsOff = true; // nothing to show this user: do not hold a socket open
+                observer.complete();
+                return;
+              }
               // Ticket is a small, constant-size JWT ({sub, jti, exp}) — the IMEI
               // list is registered with Boson out-of-band by Beta, keyed by jti,
               // so it never has to ride along in this URL. See boson's
@@ -169,7 +226,7 @@ export class BosonTrackingService {
                 : pickBosonWsUrl(environment, browserStore());
               let opened = false;
               const socket = this.zone.runOutsideAngular(
-                () => new WebSocket(`${target.url}?ticket=${encodeURIComponent(res.ticket)}`)
+                () => new WebSocket(`${target.url}?ticket=${encodeURIComponent(res.ticket)}${mode === 'alerts' ? '&mode=alerts' : ''}`)
               );
               ws = socket;
 
@@ -177,14 +234,14 @@ export class BosonTrackingService {
                 opened = true;
                 if (target.isNew) newHostFailures = 0;
                 backoffMs = 1_000;
-                if (ws === socket) this.open$.next(true);
+                if (ws === socket) setOpen(true);
               };
 
               socket.onmessage = (event) => {
                 if (stopped || typeof event.data !== 'string') return;
                 try {
                   const frame = parseFrame(event.data);
-                  for (const u of frame.updates) enqueue(u);
+                  if (mode === 'all') for (const u of frame.updates) enqueue(u); // an older Boson ignores mode=alerts and still sends positions
                   // Alerts skip the position batching: a pop-up must not wait for the next flush.
                   if (frame.alerts.length) this.zone.run(() => frame.alerts.forEach((a) => this.alertsSubject.next(a)));
                 } catch {
@@ -199,7 +256,7 @@ export class BosonTrackingService {
               socket.onclose = (ev) => {
                 if (ws === socket) {
                   ws = null;
-                  this.open$.next(false);
+                  setOpen(false);
                 }
                 if (stopped) return;
                 if (!opened && target.isNew && ++newHostFailures >= NEW_HOST_MAX_FAILURES) forceOriginalHost = true;
@@ -236,7 +293,7 @@ export class BosonTrackingService {
         // Replace sockets that survived a network drop half-open once connectivity returns.
         if (ws && (sawOffline || ws.readyState !== WebSocket.OPEN)) {
           closeSocketQuietly();
-          this.open$.next(false);
+          setOpen(false);
         }
         sawOffline = false;
         if (ws?.readyState === WebSocket.OPEN || ws?.readyState === WebSocket.CONNECTING) return;
@@ -266,7 +323,7 @@ export class BosonTrackingService {
         handshakeSub?.unsubscribe();
         handshakeSub = null;
         closeSocketQuietly();
-        this.open$.next(false);
+        setOpen(false);
       };
     });
   }
