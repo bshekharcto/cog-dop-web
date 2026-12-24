@@ -158,7 +158,7 @@
                     </div>
                   </div>
 
-                  @if (alertPref(); as p) {
+                  @let p = alertPref();
                     <fieldset class="border-b border-line px-4 py-3">
                       <legend class="sr-only">Alert notifications</legend>
                       <p class="mb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-muted">Alert notifications</p>
@@ -171,7 +171,6 @@
                         }
                       </div>
                     </fieldset>
-                  }
                   <div class="py-1">
                     <a routerLink="/help" (click)="menuOpen.set(false)" role="menuitem"
                       class="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-canvas">

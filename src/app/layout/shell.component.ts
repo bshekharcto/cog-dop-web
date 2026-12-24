@@ -4,7 +4,7 @@ import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } fro
 import { filter, map } from 'rxjs';
 import { Bell, ChevronDown, CircleHelp, LogOut, LucideAngularModule, Menu, Moon, PanelLeftClose, PanelLeftOpen, ShieldCheck, Sun, User, X } from 'lucide-angular';
 import { AuthService } from '../core/auth.service';
-import { AlertPreferencesService, AlertPref } from '../data/alert-preferences.service';
+import { AlertPreferencesService, AlertPref, ALL_OFF } from '../data/alert-preferences.service';
 import { BosonTrackingService } from '../data/boson-tracking.service';
 import { DopFeed } from '../data/dop-feed';
 import { ThemeService } from '../core/theme.service';
@@ -55,7 +55,8 @@ export class ShellComponent {
   private readonly alertPrefs = inject(AlertPreferencesService);
   private readonly toast = inject(ToastService);
   /** Own Email / SMS / WhatsApp switches. Loaded once, the first time the menu opens (null until then or if it failed). */
-  protected readonly alertPref = signal<AlertPref | null>(null);
+  protected readonly alertPref = signal<AlertPref>(ALL_OFF);
+  private alertPrefLoaded = false;
   protected readonly alertChannels = [
     { key: 'emailEnabled', label: 'Email' }, { key: 'smsEnabled', label: 'SMS' }, { key: 'whatsappEnabled', label: 'WhatsApp' },
   ] as const;
@@ -114,13 +115,15 @@ export class ShellComponent {
 
   protected toggleMenu(): void {
     this.menuOpen.update(o => !o);
-    if (this.menuOpen() && !this.alertPref()) this.alertPrefs.getMine().subscribe({ next: p => this.alertPref.set(p), error: () => undefined });
+    if (this.menuOpen() && !this.alertPrefLoaded) {
+      this.alertPrefLoaded = true;
+      this.alertPrefs.getMine().subscribe(p => this.alertPref.set(p)); // a failed load already arrives as all-off
+    }
   }
 
   /** Saves at once; a failed save puts the switch back. */
   protected setChannel(key: keyof AlertPref, on: boolean): void {
     const before = this.alertPref();
-    if (!before) return;
     this.alertPref.set({ ...before, [key]: on });
     this.alertPrefs.saveMine({ ...before, [key]: on }).subscribe({
       next: () => this.toast.success('Alert notifications saved.'),

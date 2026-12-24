@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { Observable, of } from 'rxjs';
+import { catchError, Observable, of } from 'rxjs';
 import { AuthService } from '../core/auth.service';
 import { environment } from '../../environments/environment';
 
@@ -13,8 +13,8 @@ export interface UserAlertPref extends AlertPref {
   userId: number;
 }
 
-/** A user without a saved row gets every channel (same rule as cog-core-api and cog-cortex). */
-export const ALL_ON: AlertPref = { emailEnabled: true, smsEnabled: true, whatsappEnabled: true };
+/** Opt-in: a user without a saved row gets no channel (same rule as cog-core-api and cog-cortex). */
+export const ALL_OFF: AlertPref = { emailEnabled: false, smsEnabled: false, whatsappEnabled: false };
 
 const KEY = 'dop.alertPreferences';
 interface DemoStore { me?: AlertPref; users?: Record<string, AlertPref> }
@@ -27,8 +27,9 @@ export class AlertPreferencesService {
   private readonly api = `${environment.apiUrl}/alert-preferences`;
 
   getMine(): Observable<AlertPref> {
-    if (this.auth.isDemoSession()) return of(this.demo().me ?? ALL_ON);
-    return this.http.get<AlertPref>(`${this.api}/me`);
+    if (this.auth.isDemoSession()) return of(this.demo().me ?? ALL_OFF);
+    // endpoint not deployed / failing: show every switch off instead of breaking the shell
+    return this.http.get<AlertPref>(`${this.api}/me`).pipe(catchError(() => of(ALL_OFF)));
   }
 
   saveMine(pref: AlertPref): Observable<AlertPref> {
@@ -36,12 +37,12 @@ export class AlertPreferencesService {
     return this.http.put<AlertPref>(`${this.api}/me`, pref);
   }
 
-  /** Users of the caller's client; a user missing from the list has all three ON. */
+  /** Users of the caller's client; a user missing from the list has all three OFF. */
   getUsers(): Observable<UserAlertPref[]> {
     if (this.auth.isDemoSession()) {
       return of(Object.entries(this.demo().users ?? {}).map(([id, p]) => ({ userId: Number(id), ...p })));
     }
-    return this.http.get<UserAlertPref[]>(`${this.api}/users`);
+    return this.http.get<UserAlertPref[]>(`${this.api}/users`).pipe(catchError(() => of([] as UserAlertPref[])));
   }
 
   saveUser(userId: number, pref: AlertPref): Observable<UserAlertPref> {

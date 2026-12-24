@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { Building2, KeyRound, LucideAngularModule, Pencil, Plus, Save, Search, Shield, ShieldCheck, Trash2, UserCheck, UserPlus, Users } from 'lucide-angular';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
-import { AlertPref, AlertPreferencesService, ALL_ON } from '../../data/alert-preferences.service';
+import { AlertPref, AlertPreferencesService, ALL_OFF } from '../../data/alert-preferences.service';
 import { TextDialogComponent } from '../devices/text-dialog.component';
 import { BadgeComponent, CardComponent, DrawerComponent, EmptyStateComponent, KpiComponent, ToastService } from '../../ui';
 import { AccessControlService, AccessLevel, AccessRole, AccessSite, AccessUser, SubModuleAccessRow } from './access-control.service';
@@ -491,7 +491,7 @@ export class AccessControlPage {
   }
 
   protected prefOf(userId: number): AlertPref {
-    return this.prefs()[userId] ?? ALL_ON;
+    return this.prefs()[userId] ?? ALL_OFF;
   }
 
   /** Saves at once; a failed save puts the switch back. */
@@ -520,7 +520,7 @@ export class AccessControlPage {
       this.roles.set(roles);
       this.users.set(users);
       this.sites.set(sites);
-      // not awaited: a failed lookup only leaves every switch ON, it must not block the page
+      // not awaited: a failed lookup only leaves every switch OFF, it must not block the page
       this.alertPrefs.getUsers().subscribe({
         next: list => this.prefs.set(Object.fromEntries(list.map(p => [p.userId, p]))),
         error: () => undefined,
