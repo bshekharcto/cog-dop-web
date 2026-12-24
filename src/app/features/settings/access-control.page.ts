@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { Building2, KeyRound, LucideAngularModule, Pencil, Plus, Save, Search, Shield, ShieldCheck, Trash2, UserCheck, UserPlus, Users } from 'lucide-angular';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
+import { AlertPref, AlertPreferencesService, ALL_ON } from '../../data/alert-preferences.service';
 import { TextDialogComponent } from '../devices/text-dialog.component';
 import { BadgeComponent, CardComponent, DrawerComponent, EmptyStateComponent, KpiComponent, ToastService } from '../../ui';
 import { AccessControlService, AccessLevel, AccessRole, AccessSite, AccessUser, SubModuleAccessRow } from './access-control.service';
@@ -212,7 +213,7 @@ const MODULE_DESCRIPTIONS: Record<string, string> = {
             <ui-empty [icon]="icons.users" title="No users match" text="Try clearing the search or role filter, or add a new account." />
           } @else {
             <div class="ui-scroll max-h-[34rem] overflow-auto">
-              <table class="w-full min-w-[820px] text-sm">
+              <table class="w-full min-w-[980px] text-sm">
                 <thead class="sticky top-0 z-10">
                   <tr class="border-b border-line bg-canvas text-left text-xs font-semibold uppercase tracking-wide text-ink-muted">
                     <th scope="col" class="px-4 py-2.5">User</th>
@@ -220,6 +221,7 @@ const MODULE_DESCRIPTIONS: Record<string, string> = {
                     <th scope="col" class="px-3 py-2.5">Circle / Site scope</th>
                     <th scope="col" class="px-3 py-2.5">Last login</th>
                     <th scope="col" class="px-3 py-2.5">Status</th>
+                    <th scope="col" class="px-3 py-2.5">Alert notifications</th>
                     <th scope="col" class="px-4 py-2.5 text-right">Actions</th>
                   </tr>
                 </thead>
@@ -253,6 +255,17 @@ const MODULE_DESCRIPTIONS: Record<string, string> = {
                       </td>
                       <td class="px-3 py-3">
                         <ui-badge [tone]="u.isActive ? 'good' : 'neutral'">{{ u.isActive ? 'Active' : 'Disabled' }}</ui-badge>
+                      </td>
+                      <td class="px-3 py-3">
+                        <div class="flex gap-3 text-xs text-ink-2">
+                          @for (c of alertChannels; track c.key) {
+                            <label class="flex items-center gap-1" [class.cursor-pointer]="canEditPrefs()">
+                              <input type="checkbox" class="h-3.5 w-3.5 accent-red" [checked]="prefOf(u.id)[c.key]" [disabled]="!canEditPrefs()"
+                                [attr.aria-label]="c.label + ' alerts for ' + u.userName" (change)="setPref(u, c.key, $any($event.target).checked)" />
+                              {{ c.label }}
+                            </label>
+                          }
+                        </div>
                       </td>
                       <td class="px-4 py-3 text-right whitespace-nowrap">
                         <button type="button" class="btn btn-secondary !h-8 px-2.5 text-xs mr-1.5" (click)="openEditUser(u)">Edit access</button>
@@ -393,6 +406,14 @@ export class AccessControlPage {
   private readonly svc = inject(AccessControlService);
   private readonly auth = inject(AuthService);
   private readonly toast = inject(ToastService);
+  private readonly alertPrefs = inject(AlertPreferencesService);
+
+  /** Email / SMS / WhatsApp switches per user id; a user not in the map has all three ON. Read-only without User WRITE. */
+  protected readonly prefs = signal<Record<number, AlertPref>>({});
+  protected readonly canEditPrefs = computed(() => this.auth.isDemoSession() || this.auth.hasPermission('User', 'WRITE'));
+  protected readonly alertChannels = [
+    { key: 'emailEnabled', label: 'Email' }, { key: 'smsEnabled', label: 'SMS' }, { key: 'whatsappEnabled', label: 'WhatsApp' },
+  ] as const;
 
   protected readonly icons = {
     users: Users, userCheck: UserCheck, userPlus: UserPlus, shield: Shield, shieldCheck: ShieldCheck,
@@ -469,6 +490,25 @@ export class AccessControlPage {
     }, { allowSignalWrites: true });
   }
 
+  protected prefOf(userId: number): AlertPref {
+    return this.prefs()[userId] ?? ALL_ON;
+  }
+
+  /** Saves at once; a failed save puts the switch back. */
+  protected setPref(u: AccessUser, key: keyof AlertPref, on: boolean): void {
+    if (!this.canEditPrefs()) return;
+    const before = this.prefOf(u.id);
+    const next = { ...before, [key]: on };
+    this.prefs.update(m => ({ ...m, [u.id]: next }));
+    this.alertPrefs.saveUser(u.id, next).subscribe({
+      next: () => this.toast.success(`Alert notifications saved for ${u.userName}.`),
+      error: () => {
+        this.prefs.update(m => ({ ...m, [u.id]: before }));
+        this.toast.error(`Could not save alert notifications for ${u.userName}.`);
+      },
+    });
+  }
+
   private async loadAll(): Promise<void> {
     this.loadingRoles.set(true);
     try {
@@ -480,6 +520,11 @@ export class AccessControlPage {
       this.roles.set(roles);
       this.users.set(users);
       this.sites.set(sites);
+      // not awaited: a failed lookup only leaves every switch ON, it must not block the page
+      this.alertPrefs.getUsers().subscribe({
+        next: list => this.prefs.set(Object.fromEntries(list.map(p => [p.userId, p]))),
+        error: () => undefined,
+      });
       if (roles.length > 0 && !this.selectedRoleId()) {
         this.selectedRoleId.set(roles[0].roleId);
       }

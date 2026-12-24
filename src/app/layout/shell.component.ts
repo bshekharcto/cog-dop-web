@@ -4,6 +4,7 @@ import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } fro
 import { filter, map } from 'rxjs';
 import { Bell, ChevronDown, CircleHelp, LogOut, LucideAngularModule, Menu, Moon, PanelLeftClose, PanelLeftOpen, ShieldCheck, Sun, User, X } from 'lucide-angular';
 import { AuthService } from '../core/auth.service';
+import { AlertPreferencesService, AlertPref } from '../data/alert-preferences.service';
 import { BosonTrackingService } from '../data/boson-tracking.service';
 import { DopFeed } from '../data/dop-feed';
 import { ThemeService } from '../core/theme.service';
@@ -11,6 +12,7 @@ import { NAV, titleFor } from '../core/nav';
 import { AlertPopupsComponent } from '../shared/alert-popups/alert-popups.component';
 import { ShiftReviewPromptComponent } from '../shared/shift-review-prompt/shift-review-prompt.component';
 import { LangSwitchComponent } from '../ui/lang-switch.component';
+import { ToastService } from '../ui/toast';
 import { TooltipDirective } from '../ui/tooltip.directive';
 
 @Component({
@@ -50,6 +52,13 @@ export class ShellComponent {
 
   protected readonly canViewPrivacy = computed(() => this.auth.canAccessPath('settings/privacy'));
   protected readonly menuOpen = signal(false);
+  private readonly alertPrefs = inject(AlertPreferencesService);
+  private readonly toast = inject(ToastService);
+  /** Own Email / SMS / WhatsApp switches. Loaded once, the first time the menu opens (null until then or if it failed). */
+  protected readonly alertPref = signal<AlertPref | null>(null);
+  protected readonly alertChannels = [
+    { key: 'emailEnabled', label: 'Email' }, { key: 'smsEnabled', label: 'SMS' }, { key: 'whatsappEnabled', label: 'WhatsApp' },
+  ] as const;
   private readonly profileMenu = viewChild<ElementRef<HTMLElement>>('profileMenu');
   protected readonly icons = { sun: Sun, moon: Moon, bell: Bell, help: CircleHelp, privacy: ShieldCheck, logout: LogOut, menu: Menu, close: X, collapse: PanelLeftClose, expand: PanelLeftOpen, user: User, chevron: ChevronDown };
 
@@ -101,6 +110,22 @@ export class ShellComponent {
     if (!host || !(event.target instanceof Node) || !host.contains(event.target)) {
       this.menuOpen.set(false);
     }
+  }
+
+  protected toggleMenu(): void {
+    this.menuOpen.update(o => !o);
+    if (this.menuOpen() && !this.alertPref()) this.alertPrefs.getMine().subscribe({ next: p => this.alertPref.set(p), error: () => undefined });
+  }
+
+  /** Saves at once; a failed save puts the switch back. */
+  protected setChannel(key: keyof AlertPref, on: boolean): void {
+    const before = this.alertPref();
+    if (!before) return;
+    this.alertPref.set({ ...before, [key]: on });
+    this.alertPrefs.saveMine({ ...before, [key]: on }).subscribe({
+      next: () => this.toast.success('Alert notifications saved.'),
+      error: () => { this.alertPref.set(before); this.toast.error('Could not save alert notifications.'); },
+    });
   }
 
   protected signOut(): void {
