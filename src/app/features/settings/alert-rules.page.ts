@@ -1,9 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { forkJoin } from 'rxjs';
+import { catchError, forkJoin, of } from 'rxjs';
 import { LucideAngularModule, Plus, Trash2 } from 'lucide-angular';
 import { DopFeed } from '../../data/dop-feed';
 import { DEFAULT_SETTINGS, DopSettings, SETTING_LIMITS } from '../../data/dop-settings';
-import { DELIVERY_LEVELS, DeliveryChannels, DeliveryLevel, DeliveryRules, Recipient } from '../../data/settings.models';
+import { ALERT_LABEL, AlertType } from '../../data/dop.models';
+import { DELIVERY_LEVELS, DeliveryChannels, DeliveryLevel, DeliveryRules, EscalationRule, Recipient } from '../../data/settings.models';
 import { CardComponent, EmptyStateComponent, ToastService } from '../../ui';
 import { NumFieldComponent } from './num-field.component';
 import { UnsavedBarComponent } from './unsaved-bar.component';
@@ -84,13 +85,44 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
           <p class="text-xs text-ink-muted">Night driving starts and ends at the same hour, so no hours are restricted.</p>
         }
 
+        @if (escalation().length) {
+          <ui-card title="Escalation levels" subtitle="An alert nobody acknowledges moves up a level at these times. Users with the role of a level get it as a pop-up and in the bell from then on. Set up for your organisation by Cognecto; read only here.">
+            <div class="overflow-x-auto">
+              <table class="w-full text-sm">
+                <thead>
+                  <tr class="text-left text-xs uppercase tracking-wide text-ink-muted">
+                    <th scope="col" class="py-2 pr-4 font-medium">Alert</th>
+                    <th scope="col" class="py-2 pr-4 font-medium">Level</th>
+                    <th scope="col" class="py-2 pr-4 font-medium">Moves up after</th>
+                    <th scope="col" class="py-2 font-medium">Who gets it</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (r of escalation(); track r.id) {
+                    <tr class="border-t border-line-soft">
+                      <td class="py-2 pr-4 text-ink">{{ typeLabel(r.alertType) }}</td>
+                      <td class="py-2 pr-4 text-ink">Level {{ r.level }}</td>
+                      <td class="py-2 pr-4 text-ink-2">{{ r.afterMinutes === 0 ? 'At once' : r.afterMinutes + ' min' }}</td>
+                      <td class="py-2 text-ink-2">{{ r.roleLabel || '-' }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </ui-card>
+        }
+
         <ui-card title="Who is told, and how" subtitle="One set of channels for each escalation level, the same for every alert type. The dashboard bell is always on.">
-          <div class="mb-5 grid gap-4 sm:grid-cols-2">
-            <app-num-field label="Move to level 2 after" unit="min" help="Minutes an alert waits before the floor manager is told."
-              [value]="delivery().level2AfterMin" [min]="1" [max]="600" [error]="deliveryErrors().l2" (changed)="setTimer('level2AfterMin', $event)" />
-            <app-num-field label="Move to level 3 after" unit="min" help="Minutes before the circle or MMS in-charge is told."
-              [value]="delivery().level3AfterMin" [min]="2" [max]="1440" [error]="deliveryErrors().l3" (changed)="setTimer('level3AfterMin', $event)" />
-          </div>
+          @if (!escalation().length) {
+            <div class="mb-5 grid gap-4 sm:grid-cols-2">
+              <app-num-field label="Move to level 2 after" unit="min" help="Minutes an alert waits before the floor manager is told."
+                [value]="delivery().level2AfterMin" [min]="1" [max]="600" [error]="deliveryErrors().l2" (changed)="setTimer('level2AfterMin', $event)" />
+              <app-num-field label="Move to level 3 after" unit="min" help="Minutes before the circle or MMS in-charge is told."
+                [value]="delivery().level3AfterMin" [min]="2" [max]="1440" [error]="deliveryErrors().l3" (changed)="setTimer('level3AfterMin', $event)" />
+            </div>
+          } @else {
+            <p class="mb-5 text-sm text-ink-muted">When an alert moves up is set by the escalation levels above.</p>
+          }
           <div class="grid gap-4 lg:grid-cols-3">
             @for (lv of levels; track lv.id) {
               <section class="rounded-lg border border-line p-4" [attr.aria-label]="'Level ' + lv.id + ' ' + lv.label">
@@ -147,6 +179,8 @@ export class AlertRulesPage {
   readonly levels = DELIVERY_LEVELS;
   readonly icons = { plus: Plus, trash: Trash2 };
 
+  /** The client's escalation rules (Beta escalation_setting). Empty = the level timers below apply. */
+  readonly escalation = signal<EscalationRule[]>([]);
   readonly loading = signal(true);
   readonly failed = signal(false);
   readonly saving = signal(false);
@@ -199,8 +233,11 @@ export class AlertRulesPage {
 
   private load(): void {
     this.loading.set(true);
-    forkJoin([this.feed.alertRules(), this.feed.deliveryRules()]).subscribe({
-      next: ([r, d]) => {
+    // Escalation rules are only shown: if they cannot be read, the rest of the page still works.
+    const escalation$ = this.feed.escalationSettings().pipe(catchError(() => of<EscalationRule[]>([])));
+    forkJoin([this.feed.alertRules(), this.feed.deliveryRules(), escalation$]).subscribe({
+      next: ([r, d, e]) => {
+        this.escalation.set(e ?? []);
         this.apply(r, d);
         this.loading.set(false);
       },
@@ -209,6 +246,11 @@ export class AlertRulesPage {
         this.loading.set(false);
       },
     });
+  }
+
+  protected typeLabel(alertType: string): string {
+    if (alertType === 'DEFAULT') return 'All other alerts';
+    return ALERT_LABEL[alertType as AlertType] ?? alertType;
   }
 
   private apply(r: DopSettings, d: DeliveryRules): void {

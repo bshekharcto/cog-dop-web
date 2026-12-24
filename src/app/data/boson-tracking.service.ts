@@ -10,6 +10,8 @@ export type { LiveAlertEvent, LiveTrackingUpdate } from './boson-live-frames';
 interface HandshakeResponse {
   ticket: string;
   expiresInSeconds: number;
+  /** This user's alert level (escalation): 0 = no alert pop-ups, 1 = every alert, n = alerts at level n or above. */
+  alertNotifyLevel?: number;
 }
 
 /** Close codes emitted by Boson's `/ws/live` that require minting a fresh ticket. */
@@ -41,6 +43,17 @@ export class BosonTrackingService {
    * was down are not replayed.
    */
   readonly alertEvents$: Observable<LiveAlertEvent> = this.alertsSubject.asObservable();
+
+  private notifyLevel = 1;
+
+  /**
+   * This user's alert level, from the last tracking handshake (Beta works it out from the user's roles and the
+   * client's escalation rules). Boson already filters new and escalated alerts by it; the feed checks it again.
+   * 1 (every alert) until a handshake says otherwise, and for every client without escalation rules.
+   */
+  get alertNotifyLevel(): number {
+    return this.notifyLevel;
+  }
 
   /**
    * Opens one fleet-wide Boson WebSocket using short-lived Beta handshake tickets.
@@ -143,6 +156,8 @@ export class BosonTrackingService {
           .subscribe({
             next: (res) => {
               if (stopped || !res?.ticket) return;
+              const level = res.alertNotifyLevel;
+              this.notifyLevel = typeof level === 'number' && Number.isInteger(level) && level >= 0 ? level : 1;
               // Ticket is a small, constant-size JWT ({sub, jti, exp}) — the IMEI
               // list is registered with Boson out-of-band by Beta, keyed by jti,
               // so it never has to ride along in this URL. See boson's

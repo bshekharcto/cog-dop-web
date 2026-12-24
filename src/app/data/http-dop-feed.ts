@@ -57,7 +57,7 @@ import {
   TripQuery,
   VehicleStatus,
 } from './dop.models';
-import { AuditList, AuditQuery, ConsentList, ConsentQuery, ConsentRecord, DataRequest, DeliveryRules, PrivacySettings } from './settings.models';
+import { AuditList, AuditQuery, ConsentList, ConsentQuery, ConsentRecord, DataRequest, DeliveryRules, EscalationRule, PrivacySettings } from './settings.models';
 
 /** Fleet poll interval without a live connection (matches Cortex 1-minute DynamoDB sync). */
 const BASE_POLL_S = 60;
@@ -242,7 +242,7 @@ export class HttpDopFeed extends DopFeed {
 
   constructor() {
     super();
-    this.boson.alertEvents$.subscribe(e => this.patchFleet(s => applyAlertEvent(s, e, this.now())));
+    this.boson.alertEvents$.subscribe(e => this.patchFleet(s => applyAlertEvent(s, e, this.now(), this.boson.alertNotifyLevel)));
     // Events sent while the socket was down are not replayed: after a reconnect, one poll brings the alert list up to
     // date. Not on the first open: the screen polled when it opened.
     this.boson.liveOpen$
@@ -687,6 +687,10 @@ export class HttpDopFeed extends DopFeed {
 
   override saveDeliveryRules(r: DeliveryRules): Observable<DeliveryRules> {
     return this.http.put<DeliveryRules>(`${this.api}/dop/settings/delivery-rules`, r);
+  }
+
+  override escalationSettings(): Observable<EscalationRule[]> {
+    return this.http.get<EscalationRule[]>(`${this.api}/dop/settings/escalation-settings`);
   }
 
   override availableVehicles(q: AvailableQuery): Observable<AvailableList> {

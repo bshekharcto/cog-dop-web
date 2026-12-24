@@ -160,8 +160,8 @@ export class AlertPopupsComponent {
     for (const [k, v] of this.closedAt) if (at - v.at > CLOSED_MEMORY_MS) this.closedAt.delete(k);
 
     if (e.type === 'ALERT_ESCALATED') {
-      // Shown again even if dismissed before: nobody acknowledged in time. Who must act at each level is the
-      // escalation policy's job; every screen that sees the vehicle gets the card.
+      // Shown again even if dismissed before: nobody acknowledged in time. Only users at or below the new level get
+      // here (Boson and the feed filter by the user's alert level), so the next level sees it for the first time.
       const alert = this.lastFleet?.alerts.unacknowledged.find(a => a.id === id);
       if (!alert || !this.popups.allows(alert.severity)) return;
       seen.add(id);
