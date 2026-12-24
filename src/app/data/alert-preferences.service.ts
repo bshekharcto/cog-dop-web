@@ -8,18 +8,20 @@ export interface AlertPref {
   emailEnabled: boolean;
   smsEnabled: boolean;
   whatsappEnabled: boolean;
+  /** Live pop-ups, bell badge and the alerts socket (core-api applies it only to clients with escalation rules). */
+  popupEnabled: boolean;
 }
 export interface UserAlertPref extends AlertPref {
   userId: number;
 }
 
 /** Opt-in: a user without a saved row gets no channel (same rule as cog-core-api and cog-cortex). */
-export const ALL_OFF: AlertPref = { emailEnabled: false, smsEnabled: false, whatsappEnabled: false };
+export const ALL_OFF: AlertPref = { emailEnabled: false, smsEnabled: false, whatsappEnabled: false, popupEnabled: false };
 
 const KEY = 'dop.alertPreferences';
 interface DemoStore { me?: AlertPref; users?: Record<string, AlertPref> }
 
-/** Per-user Email / SMS / WhatsApp alert switches. cog-core-api answers are already unwrapped by envelopeInterceptor. */
+/** Per-user Email / SMS / WhatsApp / Pop-ups alert switches. cog-core-api answers are already unwrapped by envelopeInterceptor. */
 @Injectable({ providedIn: 'root' })
 export class AlertPreferencesService {
   private readonly http = inject(HttpClient);
@@ -37,7 +39,7 @@ export class AlertPreferencesService {
     return this.http.put<AlertPref>(`${this.api}/me`, pref);
   }
 
-  /** Users of the caller's client; a user missing from the list has all three OFF. */
+  /** Users of the caller's client; a user missing from the list has all OFF. */
   getUsers(): Observable<UserAlertPref[]> {
     if (this.auth.isDemoSession()) {
       return of(Object.entries(this.demo().users ?? {}).map(([id, p]) => ({ userId: Number(id), ...p })));

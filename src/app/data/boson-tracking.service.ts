@@ -71,6 +71,15 @@ export class BosonTrackingService {
     this.syncAlerts();
   }
 
+  /** The user changed their pop-up switch: re-run the handshake so the new level applies without a page reload. */
+  refreshAlerts(): void {
+    if (!this.alertsWanted) return;
+    this.alertsOff = false;
+    this.alertsSub?.unsubscribe();
+    this.alertsSub = null;
+    this.syncAlerts();
+  }
+
   /** Closes the alerts-only socket (logout, shell destroyed) and forgets this user's level. */
   stopAlerts(): void {
     this.alertsWanted = false;
