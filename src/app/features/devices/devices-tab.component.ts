@@ -52,6 +52,7 @@ export class DevicesTabComponent {
 
   protected readonly levels: { id: DeviceQuery['level']; label: string }[] = [
     { id: 'all', label: 'All' },
+    { id: 'installed', label: 'Installed' },
     { id: 'critical', label: 'Critical' },
     { id: 'warning', label: 'Warning' },
     { id: 'ok', label: 'Healthy' },

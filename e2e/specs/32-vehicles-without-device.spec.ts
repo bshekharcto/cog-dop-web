@@ -33,8 +33,10 @@ test('a vehicle without a device is hidden in the Control Room and listed in Dev
       });
     }
     if (path === '/api/dop/health') {
+      // Mirrors the server: 'installed' leaves out vehicles with no device.
+      const installed = new URL(route.request().url()).searchParams.get('level') === 'installed';
       return body({
-        rows: [device('1', 'HR55AP1522', '863917087590403', 'ok'), device('2', 'GJ01NODEV1', '', 'unassigned')],
+        rows: [device('1', 'HR55AP1522', '863917087590403', 'ok'), ...(installed ? [] : [device('2', 'GJ01NODEV1', '', 'unassigned')])],
         total: 2, page: 0, size: 25, counts: { total: 2, ok: 1, warning: 0, critical: 0, noTicket: 0 },
       });
     }
@@ -58,5 +60,10 @@ test('a vehicle without a device is hidden in the Control Room and listed in Dev
   const row = page.locator('dop-devices-tab tbody tr', { hasText: 'GJ01NODEV1' });
   await expect(row).toContainText('Not installed');
   await page.screenshot({ path: 'test-results/32-devices.png' });
+
+  await page.getByRole('button', { name: 'Installed', exact: true }).or(page.getByRole('tab', { name: 'Installed', exact: true })).click();
+  await expect(row).toHaveCount(0);
+  await expect(page.locator('dop-devices-tab tbody tr', { hasText: 'HR55AP1522' })).toBeVisible();
+  await page.screenshot({ path: 'test-results/32-devices-installed.png' });
   expect(errors).toEqual([]);
 });
