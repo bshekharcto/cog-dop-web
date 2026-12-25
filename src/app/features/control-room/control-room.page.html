@@ -9,7 +9,10 @@
 
   <!-- Command Header: High-Density Executive Telemetry Bar (Always visible in normal & full screen!) -->
   <div class="flex flex-wrap items-center gap-2 rounded-xl border border-line/80 bg-surface/95 px-3 py-1.5 shadow-xs backdrop-blur-md shrink-0">
-    <div class="w-36"><ui-select label="Circle" [options]="circleOptions()" [value]="circle()" (valueChange)="scope.set($event)" /></div>
+    <!-- The app header holds the circle picker; Full View covers the header, so it needs its own. -->
+    @if (isFullscreen()) {
+      <div class="w-36"><ui-select label="Circle" [options]="circleOptions()" [value]="circle()" (valueChange)="scope.set($event)" /></div>
+    }
     <div class="w-44"><ui-select label="Route" placeholder="All routes" [options]="routeOptions()" [(value)]="routeId" [clearable]="true" /></div>
 
     <div class="h-6 w-px bg-line/80 mx-1 hidden sm:block"></div>

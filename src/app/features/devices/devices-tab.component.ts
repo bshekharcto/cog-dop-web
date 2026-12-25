@@ -59,10 +59,6 @@ export class DevicesTabComponent {
     { id: 'no-ticket', label: 'Needs ticket' },
   ];
 
-  protected readonly circleOptions = computed<Opt[]>(() => [
-    ...(this.scope.canSeeAll ? [{ value: 'all', label: 'All circles' }] : []),
-    ...this.scope.circles.map(c => ({ value: c, label: c })),
-  ]);
   private readonly routes = toSignal(this.feed.routes().pipe(catchError(() => of([]))), { initialValue: [] });
   protected readonly routeOptions = computed<Opt[]>(() => this.routes().map(r => ({ value: r.id, label: r.name })));
   protected readonly typeOptions: Opt[] = (Object.keys(TICKET_LABEL) as TicketType[]).map(t => ({ value: t, label: TICKET_LABEL[t] }));
@@ -108,10 +104,6 @@ export class DevicesTabComponent {
   protected setRoute(v: string): void {
     this.routeId.set(v);
     this.page.set(1);
-  }
-  protected setCircle(v: string): void {
-    this.page.set(1);
-    this.scope.set(v || 'all');
   }
   protected onSearch(e: Event): void {
     this.search.set((e.target as HTMLInputElement).value);

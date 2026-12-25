@@ -10,9 +10,6 @@
 
   <!-- Filters -->
   <div class="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface p-3 shadow-card">
-    <div class="w-full sm:w-48">
-      <ui-select label="Circle" [options]="circleOptions()" [value]="scope.circle" (valueChange)="setCircle($event)" />
-    </div>
     <div class="w-full sm:w-56">
       <ui-select label="Route" [options]="routeOptions()" [value]="routeId()" (valueChange)="setRoute($event)" placeholder="All routes" [clearable]="true" />
     </div>

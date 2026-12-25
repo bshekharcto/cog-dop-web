@@ -40,9 +40,6 @@ const PERIODS: Opt[] = [
             <app-download-menu [disabled]="!canDownload()" (chosen)="download($event)" />
           </div>
           <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Filters">
-            @if (circleOptions().length > 1) {
-              <ui-select class="w-44" label="Circle" placeholder="All circles" [clearable]="true" [options]="circleOptions()" [value]="circle()" (valueChange)="setCircle($event)" />
-            }
             <ui-select class="w-56" label="Route" placeholder="All routes" [clearable]="true" [options]="routeOptions()" [value]="routeId()" (valueChange)="routeId.set($event)" />
             <ui-select class="w-44" label="Vehicle" placeholder="All vehicles" [clearable]="true" [options]="vehicleOptions()" [value]="regNo()" (valueChange)="regNo.set($event)" />
             <ui-select class="w-48" label="Zone or hub" placeholder="All zones" [clearable]="true" [options]="zoneOptions()" [value]="zone()" (valueChange)="zone.set($event)" />
@@ -136,8 +133,6 @@ export class ReportViewPage {
     this.customRange.set(r);
   }
 
-  protected readonly circleOptions = computed<Opt[]>(() => this.scope.circles.map(c => ({ value: c, label: c })));
-
   private readonly routes = toSignal(
     this.scope.circle$.pipe(switchMap(() => this.feed.routes().pipe(catchError(() => of([]))))),
     { initialValue: [] }
@@ -197,13 +192,6 @@ export class ReportViewPage {
         if (l.status === 'ready' && l.data) this.asOf.set(Date.now());
         this.state.set(l);
       });
-  }
-
-  protected setCircle(c: string): void {
-    this.routeId.set('');
-    this.regNo.set('');
-    this.zone.set('');
-    this.scope.set(c || 'all');
   }
 
   protected retry(): void {

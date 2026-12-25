@@ -28,11 +28,8 @@
         <input type="search" class="input !pl-9" placeholder="Find by registration, driver or route" [value]="search()" (input)="setSearch($event)" autocomplete="off" />
       </label>
     </div>
-    <div [class]="circleOptions().length > 1 ? 'grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3' : 'grid grid-cols-1 gap-2.5 sm:grid-cols-2'">
+    <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
       <ui-select label="Alert type" placeholder="All types" [options]="typeOptions" [value]="type()" (valueChange)="type.set($event)" [clearable]="true" />
-      @if (circleOptions().length > 1) {
-        <ui-select label="Circle" placeholder="All circles" [options]="circleOptions()" [value]="circle() === 'all' ? '' : circle()" (valueChange)="setCircle($event)" [clearable]="true" />
-      }
       <ui-date-range [from]="dateRange().from" [to]="dateRange().to" (rangeChange)="dateRange.set($event)" placeholder="Selective dates..." />
     </div>
   </div>
