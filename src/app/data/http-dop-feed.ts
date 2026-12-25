@@ -172,6 +172,8 @@ export class HttpDopFeed extends DopFeed {
     switchMap(() => {
       const circle = this.dopScope.circle;
       return this.http.get<FleetState>(`${this.api}/dop/fleet`, { params: this.withCircle() }).pipe(
+        // a vehicle with no device yet belongs only in Device Health
+        map(state => recountExact({ ...state, vehicles: state.vehicles.filter(v => !!v.deviceImei?.trim()) })),
         tap(state => {
           this.lastPollAt = Date.now();
           this.latestCircle = circle;
