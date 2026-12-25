@@ -4305,7 +4305,7 @@ private sampleLog(from: number, now: number): LogEntry[] {
       });
       const rank = { critical: 0, warning: 1, ok: 2, unassigned: 3 };
       const rows = all
-        .filter(d => (q.level === 'all' || (q.level === 'no-ticket' ? d.canRaiseTicket : d.level === q.level)) && (!q.routeId || snap.vehicles.find(v => v.id === d.vehicleId)?.routeId === q.routeId) && this.matches([d.regNo, d.imei, d.routeName, d.circle], q.q))
+        .filter(d => (q.level === 'all' || (q.level === 'no-ticket' ? d.canRaiseTicket : q.level === 'installed' ? d.level !== 'unassigned' : d.level === q.level)) && (!q.routeId || snap.vehicles.find(v => v.id === d.vehicleId)?.routeId === q.routeId) && this.matches([d.regNo, d.imei, d.routeName, d.circle], q.q))
         .sort((a, b) => rank[a.level] - rank[b.level] || a.regNo.localeCompare(b.regNo));
       return {
         ...this.slice(rows, q),

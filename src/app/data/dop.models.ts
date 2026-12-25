@@ -703,7 +703,7 @@ export interface DopDevice {
   canRaiseTicket: boolean;
 }
 export interface DeviceQuery extends PageQuery {
-  level: 'all' | HealthLevel | 'no-ticket';
+  level: 'all' | 'installed' | HealthLevel | 'no-ticket';
   routeId: string;
   q: string;
 }
