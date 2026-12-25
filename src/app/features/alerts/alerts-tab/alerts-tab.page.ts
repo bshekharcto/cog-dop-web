@@ -69,11 +69,6 @@ export class AlertsTabPage {
   protected readonly type = signal('');
   protected readonly search = signal('');
   protected readonly dateRange = signal<DateRange>({ from: '', to: '' });
-  protected readonly circle = toSignal(this.scope.circle$, { initialValue: this.scope.circle });
-  protected readonly circleOptions = computed<Opt[]>(() => {
-    this.circle();
-    return this.scope.circles.map(c => ({ value: c, label: c }));
-  });
 
   // pop-up and sound controls
   protected readonly popupMode = toSignal(this.popups.mode$, { initialValue: this.popups.mode });
@@ -172,10 +167,6 @@ export class AlertsTabPage {
     this.search.set('');
     this.focusRef.set('');
     this.dateRange.set({ from: '', to: '' }); // filtered() counts the dates, so the button must clear them too
-  }
-
-  protected setCircle(v: string): void {
-    this.scope.set(v || 'all');
   }
 
   protected setPopups(m: PopupMode): void {

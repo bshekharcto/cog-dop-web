@@ -62,7 +62,7 @@ test.describe('Phase 2B — Module 2: Dashboard (Overview, Heatmaps, Zones)', ()
     await page.locator('dash-period-select button[aria-label="Switch back to preset days"]').click();
 
     // Circle filter ui-select
-    const circleSelect = page.locator('app-dashboard-layout ui-select button').first();
+    const circleSelect = page.locator('header ui-select button').first();
     await circleSelect.click();
     const circleOptions = page.locator('.cdk-overlay-pane [role="option"]');
     await circleOptions.nth(1).click();
@@ -77,7 +77,7 @@ test.describe('Phase 2B — Module 2: Dashboard (Overview, Heatmaps, Zones)', ()
       expected: 'Selects specific circle and filters dashboard',
       actual: `Selected="${(await circleSelect.innerText()).trim()}"`,
       status: 'PASS',
-      evidence: '/dashboard app-dashboard-layout ui-select',
+      evidence: '/dashboard header ui-select',
     });
     // Reset circle back to All
     await circleSelect.click();

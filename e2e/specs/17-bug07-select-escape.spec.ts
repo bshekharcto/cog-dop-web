@@ -121,7 +121,7 @@ test.describe('BUG-07 Escape in a ui-select closes only the dropdown', () => {
     await page.locator('app-vehicle-list button').first().waitFor({ state: 'visible' });
     await page.locator('button:has-text("Full View")').click();
     await expect(page.locator('button:has-text("Exit Full")')).toBeVisible();
-    await page.locator('ui-select button[aria-label="Circle"]').click();
+    await page.locator('main ui-select button[aria-label="Circle"]').click();
     await expect(listbox(page)).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(listbox(page)).toHaveCount(0);

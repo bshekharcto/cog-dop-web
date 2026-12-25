@@ -83,7 +83,7 @@ test.describe('BUG-10 Clear filters resets the date range too', () => {
     await clearBtn(page).click();
     await expect(dateBtn(page)).toContainText(PLACEHOLDER);
     await expect(search(page)).toHaveValue('');
-    await expect(page.locator('ui-select button').first()).toContainText(/All types/);
+    await expect(page.locator('main ui-select button').first()).toContainText(/All types/);
     expect(await page.locator('div[aria-label="Status"] button[aria-pressed="true"]').textContent()).toBe(statusBefore); // not a filter: untouched
   });
 

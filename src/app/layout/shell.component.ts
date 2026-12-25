@@ -1,12 +1,13 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { filter, map } from 'rxjs';
+import { filter, map, scan, skip } from 'rxjs';
 import { Bell, ChevronDown, CircleHelp, LogOut, LucideAngularModule, Menu, Moon, PanelLeftClose, PanelLeftOpen, ShieldCheck, Sun, User, X } from 'lucide-angular';
 import { AuthService } from '../core/auth.service';
 import { AlertPreferencesService, AlertPref, ALL_OFF } from '../data/alert-preferences.service';
 import { BosonTrackingService } from '../data/boson-tracking.service';
 import { DopFeed } from '../data/dop-feed';
+import { DopScopeService } from '../data/dop-scope.service';
 import { ThemeService } from '../core/theme.service';
 import { NAV, titleFor } from '../core/nav';
 import { AlertPopupsComponent } from '../shared/alert-popups/alert-popups.component';
@@ -14,11 +15,15 @@ import { ShiftReviewPromptComponent } from '../shared/shift-review-prompt/shift-
 import { LangSwitchComponent } from '../ui/lang-switch.component';
 import { ToastService } from '../ui/toast';
 import { TooltipDirective } from '../ui/tooltip.directive';
+import { Opt, SelectComponent } from '../ui/select.component';
+
+/** Screens whose data follows the circle. Settings, Help, one trip's replay and report schedules do not. */
+const CIRCLE_SCOPED = /^\/(dashboard|control-room|trips|alerts|devices|reports)\b(?!\/(replay|schedules))/;
 
 @Component({
   selector: 'app-shell',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideAngularModule, AlertPopupsComponent, ShiftReviewPromptComponent, LangSwitchComponent, TooltipDirective],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideAngularModule, AlertPopupsComponent, ShiftReviewPromptComponent, LangSwitchComponent, TooltipDirective, SelectComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '(document:click)': 'onDocumentClick($event)',
@@ -73,6 +78,27 @@ export class ShellComponent {
   );
   protected readonly title = computed(() => titleFor(this.url()));
   protected readonly isControlRoom = computed(() => (this.url() || '').includes('control-room'));
+
+  protected readonly scope = inject(DopScopeService);
+  protected readonly circle = toSignal(this.scope.circle$, { initialValue: this.scope.circle });
+  protected readonly circleOptions = computed<Opt[]>(() => [
+    ...(this.scope.canSeeAll ? [{ value: 'all', label: 'All circles' }] : []),
+    ...this.scope.circles.map(c => ({ value: c, label: c })),
+  ]);
+  protected readonly circleScoped = computed(() => CIRCLE_SCOPED.test(this.url()));
+
+  /**
+   * A new circle rebuilds the open page, so no screen keeps the old circle's rows, page number or route filter.
+   * The Control Room is left alone: it follows the circle live and must stay in Full View.
+   */
+  protected readonly pageKey = toSignal(
+    this.scope.circle$.pipe(
+      skip(1),
+      filter(() => !this.isControlRoom()),
+      scan(n => n + 1, 0)
+    ),
+    { initialValue: 0 }
+  );
 
   /**
    * Bell count: open alerts (not yet acknowledged) in the newest fleet picture any screen already fetched, kept

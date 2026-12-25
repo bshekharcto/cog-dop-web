@@ -97,7 +97,8 @@ export class ControlRoomPage {
 
   // ---- filters -------------------------------------------------------------------------------
   protected readonly status = signal<StatusFilter>('all');
-  protected readonly routeId = signal('');
+  // a route belongs to one circle: a new circle clears it
+  protected readonly routeId = linkedSignal(() => (this.circle(), ''));
   protected readonly query = signal('');
   protected readonly alertsOnly = signal(false);
   private readonly fitN = signal(0);
