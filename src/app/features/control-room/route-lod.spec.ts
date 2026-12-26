@@ -1,4 +1,4 @@
-import { clusterPoints, intersectsBounds, routeBox, routeTierForZoom, stopDotStyle } from './fleet-map.component';
+import { clusterDonutSegments, clusterPoints, intersectsBounds, pushBreadcrumb, routeBox, routeTierForZoom, stopDotStyle } from './fleet-map.component';
 
 describe('routeTierForZoom', () => {
   it('thins routes far out, keeps them whole mid-zoom, full when close or focused', () => {
@@ -54,5 +54,36 @@ describe('clusterPoints', () => {
   it('separates nearby hub trucks once zoomed in closely', () => {
     const out = clusterPoints(trucks, 16, 42);
     expect(out.length).toBe(3);
+  });
+});
+
+describe('clusterDonutSegments', () => {
+  it('splits a mixed cluster proportionally and sums to 1', () => {
+    const segs = clusterDonutSegments({ running: 2, idle: 1, halted: 1, offline: 0 });
+    expect(segs.map(s => s.color)).toEqual(['#16A34A', '#D97706', '#2563EB']);
+    expect(segs.map(s => s.endFrac - s.startFrac)).toEqual([0.5, 0.25, 0.25]);
+    expect(segs[0].startFrac).toBe(0);
+    expect(segs[segs.length - 1].endFrac).toBe(1);
+  });
+
+  it('returns nothing for an empty cluster', () => {
+    expect(clusterDonutSegments({ running: 0, idle: 0, halted: 0, offline: 0 })).toEqual([]);
+  });
+});
+
+describe('pushBreadcrumb', () => {
+  const a = { lat: 28, lng: 77 };
+
+  it('skips a point that has not really moved and appends a distinct one', () => {
+    const t1 = pushBreadcrumb([], a);
+    expect(pushBreadcrumb(t1, { lat: 28.000001, lng: 77 })).toBe(t1);
+    expect(pushBreadcrumb(t1, { lat: 28.001, lng: 77 }).length).toBe(2);
+  });
+
+  it('keeps only the newest maxPoints', () => {
+    let t = [a];
+    for (let i = 1; i <= 5; i++) t = pushBreadcrumb(t, { lat: 28 + i * 0.001, lng: 77 }, 3);
+    expect(t.length).toBe(3);
+    expect(t[2].lat).toBeCloseTo(28.005);
   });
 });
