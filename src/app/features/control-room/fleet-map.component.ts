@@ -17,7 +17,7 @@ import {
 } from '@angular/core';
 import { Observable, Subject, take, takeUntil } from 'rxjs';
 import { DopRoute, DopVehicle, LatLng } from '../../data/dop.models';
-import { MapType, mapViewOptions } from '../../ui/map-styles';
+import { DOP_VECTOR_MAP_ID, MapType, mapViewOptions } from '../../ui/map-styles';
 import { TRUCK_STATUS_COLOR, truckIcon, truckSizeForZoom } from '../../ui/truck-icon';
 import { simplifyPath } from '../trips/path-simplify';
 
@@ -267,7 +267,7 @@ export class FleetMapComponent {
       this.drawRoutes(this.routes(), this.showRoutes(), this.showStops(), this.focusRouteId());
     });
 
-    // Map / Satellite, live (no mapId, so styles apply)
+    // Map / Satellite, live (cloud style applies via DOP_VECTOR_MAP_ID)
     effect(() => {
       const view = mapViewOptions(this.mapType());
       if (!this.mapReady() || !this.map) return;
@@ -302,6 +302,7 @@ export class FleetMapComponent {
     const mapOptions: any = {
       center: { lat: 20.5937, lng: 78.9629 }, // Center of India
       zoom: 5,
+      mapId: DOP_VECTOR_MAP_ID,
       ...mapViewOptions(this.mapType()),
       disableDefaultUI: true, // Hide ALL Google default buttons completely!
       zoomControl: false,

@@ -3,14 +3,14 @@ declare const google: any;
 
 import { afterNextRender, ChangeDetectionStrategy, Component, DestroyRef, effect, ElementRef, inject, input, NgZone, output, signal, viewChild } from '@angular/core';
 
-import { MapType, mapViewOptions } from './map-styles';
+import { DOP_VECTOR_MAP_ID, MapType, mapViewOptions } from './map-styles';
 
 export type { MapType };
 
 const MAX_SCRIPT_TRIES = 120;
 
 /**
- * The map: Google Maps with a Map / Satellite switch (no cloud mapId, so `styles` apply live). Give the parent a height.
+ * The map: Google Maps vector map with a Map / Satellite switch (cloud styled via DOP_VECTOR_MAP_ID). Give the parent a height.
  * When the map exists it emits the `google.maps.Map`: add your own markers, polylines and polygons.
  */
 @Component({
@@ -78,6 +78,7 @@ export class MapComponent {
         new google.maps.Map(this.host().nativeElement, {
           center: this.center(),
           zoom: this.zoom(),
+          mapId: DOP_VECTOR_MAP_ID,
           ...mapViewOptions(this.mapType()),
           disableDefaultUI: true,
           zoomControl: true,
