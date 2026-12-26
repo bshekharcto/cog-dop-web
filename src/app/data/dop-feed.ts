@@ -250,6 +250,8 @@ export abstract class DopFeed {
   abstract saveRouteStops(routeId: string, stops: NewRouteStopInput[]): Observable<DopRoute>;
   /** Replaces the stored road line of an existing route with a Google driving path. */
   abstract saveRoutePath(routeId: string, path: LatLng[], distanceKm: number): Observable<void>;
+  /** Full-resolution path of one route, fetched on demand by the map's close zoom levels. */
+  routePath?(routeId: string): Observable<LatLng[]>;
   abstract createTrip(input: NewTripInput): Observable<DopTrip>;
   abstract updateTrip(tripId: string, patch: TripPatch): Observable<DopTrip>;
   abstract startTrip(tripId: string): Observable<DopTrip>;
