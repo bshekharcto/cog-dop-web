@@ -15,9 +15,11 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import { DopRoute, DopVehicle } from '../../data/dop.models';
+import { Observable, Subject, take, takeUntil } from 'rxjs';
+import { DopRoute, DopVehicle, LatLng } from '../../data/dop.models';
 import { MapType, mapViewOptions } from '../../ui/map-styles';
 import { TRUCK_STATUS_COLOR, truckIcon, truckSizeForZoom } from '../../ui/truck-icon';
+import { simplifyPath } from '../trips/path-simplify';
 
 export type AlertLevel = 'critical' | 'warning';
 
@@ -72,19 +74,40 @@ type Pt = { lat: number; lng: number };
 const NEAR_DEG = 0.001; // about 100 m, a little over ROUTE_SNAP_M
 const boxes = new WeakMap<Pt[], [number, number, number, number]>();
 
-/** Cheap reject before a vertex-by-vertex snap: is p within the line's bounding box? */
-function nearLine(path: Pt[], p: Pt): boolean {
+/** Bounding box [minLat, maxLat, minLng, maxLng] of a line, cached per path array. */
+export function routeBox(path: Pt[]): [number, number, number, number] {
   let box = boxes.get(path);
   if (!box) {
     box = [90, -90, 180, -180];
     for (const q of path) box = [Math.min(box[0], q.lat), Math.max(box[1], q.lat), Math.min(box[2], q.lng), Math.max(box[3], q.lng)];
     boxes.set(path, box);
   }
+  return box;
+}
+
+/** True when a routeBox overlaps the view; a null view (map not settled yet) means everything is in view. */
+export function intersectsBounds(box: [number, number, number, number], bounds: { north: number; south: number; east: number; west: number } | null): boolean {
+  return !bounds || (box[0] <= bounds.north && box[1] >= bounds.south && box[2] <= bounds.east && box[3] >= bounds.west);
+}
+
+export type RouteTier = 'coarse' | 'overview' | 'full';
+
+/** How much of a route to draw: the full-resolution line only when zoomed in (or focused), a thinned one when zoomed far out. */
+export function routeTierForZoom(zoom: number, isFocus: boolean): RouteTier {
+  return isFocus || zoom >= 11 ? 'full' : zoom >= 8 ? 'overview' : 'coarse';
+}
+
+const COARSE_TOLERANCE_M = 1500;
+const MAX_PATH_FETCHES = 10;
+
+/** Cheap reject before a vertex-by-vertex snap: is p within the line's bounding box? */
+function nearLine(path: Pt[], p: Pt): boolean {
+  const box = routeBox(path);
   return p.lat >= box[0] - NEAR_DEG && p.lat <= box[1] + NEAR_DEG && p.lng >= box[2] - NEAR_DEG && p.lng <= box[3] + NEAR_DEG;
 }
 
 /** The route vertices a truck passes between two pings, or null when it is off-route or the arc is not a plausible bend. */
-function routeLeg(routes: DopRoute[], a: Pt, b: Pt, routeId?: string): Pt[] | null {
+function routeLeg(routes: DopRoute[], a: Pt, b: Pt, routeId: string | undefined, full: ReadonlyMap<string, Pt[]>): Pt[] | null {
   const k = 111_320 * Math.cos((a.lat * Math.PI) / 180);
   const xy = (p: Pt) => [p.lng * k, p.lat * 111_320];
   // Nearest point of a polyline to p: segment index, fraction along it, distance in metres.
@@ -105,7 +128,7 @@ function routeLeg(routes: DopRoute[], a: Pt, b: Pt, routeId?: string): Pt[] | nu
   // The vehicle's own route first: another route running alongside must not steer it.
   const ordered = routeId ? [...routes.filter((r) => r.id === routeId), ...routes.filter((r) => r.id !== routeId)] : routes;
   for (const r of ordered) {
-    const path = r.path?.length ? r.path : r.stops; // the same line drawRoutes draws
+    const path = full.get(r.id) ?? (r.path?.length ? r.path : r.stops); // the line drawn at close zoom
     // Scanning every vertex of every route on each ping froze the page.
     if (!path || path.length < 3 || !nearLine(path, a) || !nearLine(path, b)) continue;
     const sa = snap(path, a), sb = snap(path, b);
@@ -150,6 +173,8 @@ export class FleetMapComponent {
   readonly showRoutes = input(false);
   readonly showStops = input(false);
   readonly focusRouteId = input<string | null>(null);
+  /** Fetches one route's full-resolution path; without it the map keeps drawing the summary path at every zoom. */
+  readonly loadRoutePath = input<((routeId: string) => Observable<LatLng[]>) | null>(null);
   readonly isFocusedView = input(false);
   readonly mapType = input<MapType>('roadmap');
   readonly fitKey = input('');
@@ -168,7 +193,13 @@ export class FleetMapComponent {
   private readonly glides = new Map<MarkerEntry, GlideState>();
   private glideRaf: number | undefined;
   private lastGlideFrame = 0;
-  private polylines: any[] = [];
+  private readonly routePolylines = new Map<string, { polyline: any; tier: RouteTier; pathRef: Pt[]; color: string; isFocus: boolean }>();
+  private readonly coarsePaths = new WeakMap<Pt[], Pt[]>();
+  private readonly fullPaths = new Map<string, Pt[]>();
+  private readonly loadingPaths = new Set<string>();
+  private readonly failedPaths = new Set<string>(); // a 404/error is not retried on every idle
+  private readonly destroyed$ = new Subject<void>();
+  private routeArgs: { routes: DopRoute[]; showRoutes: boolean; focusId: string | null } = { routes: [], showRoutes: false, focusId: null };
   private stopMarkers: any[] = [];
   private geofenceCircles: any[] = [];
   private lastFitKey = '';
@@ -180,6 +211,7 @@ export class FleetMapComponent {
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
+      this.destroyed$.next();
       if (this.map && typeof google !== 'undefined' && google.maps?.event) {
         google.maps.event.clearInstanceListeners(this.map);
       }
@@ -286,6 +318,7 @@ export class FleetMapComponent {
       this.map.addListener('dragstart', () => this.zone.run(() => this.followPause.emit()));
       this.map.addListener('idle', () => {
         this.viewBounds = this.paddedBounds();
+        this.refreshPolylines();
         if (this.lastUpdate) this.updateVehicles(...this.lastUpdate);
       });
       setTimeout(() => {
@@ -430,7 +463,7 @@ export class FleetMapComponent {
     }
     entry.movedAt = wall;
     // On a route bend the truck follows the polyline vertices at constant speed and turns with each segment.
-    const leg = routeLeg(this.routes(), from, to, routeId);
+    const leg = routeLeg(this.routes(), from, to, routeId, this.fullPaths);
     const cum = [0];
     leg?.forEach((p, i) => i && cum.push(cum[i - 1] + this.metersBetween(leg[i - 1], p)));
     this.glides.set(entry, { entry, from, to, fromHeading, toHeading, turn, t0, duration, leg, cum, prev: t0, iconAt });
@@ -512,8 +545,10 @@ export class FleetMapComponent {
   }
 
   private drawRoutes(routes: DopRoute[], showRoutes: boolean, showStops: boolean, focusId: string | null): void {
-    this.clearRoutes();
-    if (!this.map || (!showRoutes && !showStops && !focusId)) return;
+    this.routeArgs = { routes, showRoutes, focusId };
+    this.refreshPolylines();
+    this.clearStops();
+    if (!this.map || (!showStops && !focusId)) return;
 
     this.zone.runOutsideAngular(() => {
       const seenFences = new Set<string>();
@@ -521,25 +556,6 @@ export class FleetMapComponent {
 
       for (const r of routes) {
         const isFocus = r.id === focusId;
-
-        // When a route is selected/focused (focusId), ONLY draw that route to avoid clutter!
-        // When no route is selected, draw all if showRoutes is enabled.
-        const shouldDrawRoute = focusId ? isFocus : showRoutes;
-
-        if (shouldDrawRoute) {
-          const pathCoords = (r.path?.length ? r.path : r.stops).map(p => ({ lat: p.lat, lng: p.lng }));
-          const routeColor = r.color || '#FFE600';
-          const polyline = new google.maps.Polyline({
-            path: pathCoords,
-            geodesic: true,
-            strokeColor: routeColor,
-            strokeOpacity: isFocus ? 1.0 : 0.95,
-            strokeWeight: isFocus ? 6.5 : 4.5,
-            map: this.map,
-            zIndex: isFocus ? 30 : 10,
-          });
-          this.polylines.push(polyline);
-        }
 
         // Stops & Geofences:
         // When a route is focused, ALWAYS draw its stops & geofences so the user clearly sees origin, transit hubs, and destination!
@@ -588,6 +604,88 @@ export class FleetMapComponent {
           }
         }
       }
+    });
+  }
+
+  /**
+   * Keeps one reusable polyline per route and only re-paths it when its tier or data changed. Runs on every inputs change
+   * and map idle: routes off screen are detached, far-out zoom draws a thinned line, close zoom the lazily fetched full path.
+   */
+  private refreshPolylines(): void {
+    if (!this.map) return;
+    const { routes, showRoutes, focusId } = this.routeArgs;
+    const zoom = this.map.getZoom?.() ?? 5;
+    const vb = this.viewBounds;
+    const view = vb ? { north: vb.getNorthEast().lat(), east: vb.getNorthEast().lng(), south: vb.getSouthWest().lat(), west: vb.getSouthWest().lng() } : null;
+    this.zone.runOutsideAngular(() => {
+      const ids = new Set<string>();
+      for (const r of routes) {
+        ids.add(r.id);
+        const isFocus = r.id === focusId;
+        const entry = this.routePolylines.get(r.id);
+        const basePath: Pt[] | undefined = r.path?.length ? r.path : r.stops;
+        const tier = routeTierForZoom(zoom, isFocus);
+        // Off-screen lines are only detached (cheap to re-attach); coarse lines are few points, so they stay.
+        const hidden = !(focusId ? isFocus : showRoutes) || !basePath || basePath.length < 2 || (!isFocus && tier !== 'coarse' && !intersectsBounds(routeBox(basePath), view));
+        if (hidden) {
+          entry?.polyline.setMap(null);
+          continue;
+        }
+        let target = basePath;
+        if (tier === 'coarse') {
+          target = this.coarsePaths.get(basePath) ?? simplifyPath(basePath, COARSE_TOLERANCE_M);
+          this.coarsePaths.set(basePath, target);
+        } else if (tier === 'full') {
+          target = this.fullPaths.get(r.id) ?? basePath;
+          this.fetchFullPath(r.id);
+        }
+        const color = r.color || '#FFE600';
+        if (!entry) {
+          const polyline = new google.maps.Polyline({
+            path: target,
+            geodesic: false,
+            clickable: false,
+            strokeColor: color,
+            strokeOpacity: isFocus ? 1.0 : 0.95,
+            strokeWeight: isFocus ? 6.5 : 4.5,
+            map: this.map,
+            zIndex: isFocus ? 30 : 10,
+          });
+          this.routePolylines.set(r.id, { polyline, tier, pathRef: target, color, isFocus });
+          continue;
+        }
+        if (entry.polyline.getMap() !== this.map) entry.polyline.setMap(this.map);
+        if (entry.pathRef !== target || entry.tier !== tier) entry.polyline.setPath(target);
+        if (entry.isFocus !== isFocus || entry.color !== color) {
+          entry.polyline.setOptions({ strokeColor: color, strokeOpacity: isFocus ? 1.0 : 0.95, strokeWeight: isFocus ? 6.5 : 4.5, zIndex: isFocus ? 30 : 10 });
+        }
+        Object.assign(entry, { tier, pathRef: target, color, isFocus });
+      }
+      for (const [id, entry] of this.routePolylines) {
+        if (!ids.has(id)) {
+          entry.polyline.setMap(null);
+          this.routePolylines.delete(id);
+        }
+      }
+    });
+  }
+
+  /** Loads a route's full path once (at most MAX_PATH_FETCHES in flight), then upgrades its polyline in place. */
+  private fetchFullPath(id: string): void {
+    const load = this.loadRoutePath();
+    if (!load || this.fullPaths.has(id) || this.loadingPaths.has(id) || this.failedPaths.has(id) || this.loadingPaths.size >= MAX_PATH_FETCHES) return;
+    this.loadingPaths.add(id);
+    load(id).pipe(take(1), takeUntil(this.destroyed$)).subscribe({
+      next: path => {
+        this.loadingPaths.delete(id);
+        if (path.length >= 2) this.fullPaths.set(id, path);
+        else this.failedPaths.add(id);
+        this.refreshPolylines();
+      },
+      error: () => {
+        this.loadingPaths.delete(id);
+        this.failedPaths.add(id);
+      },
     });
   }
 
@@ -645,12 +743,16 @@ export class FleetMapComponent {
     this.markers.clear();
   }
 
-  private clearRoutes(): void {
-    for (const p of this.polylines) p.setMap(null);
+  private clearStops(): void {
     for (const s of this.stopMarkers) s.setMap(null);
     for (const c of this.geofenceCircles) c.setMap(null);
-    this.polylines = [];
     this.stopMarkers = [];
     this.geofenceCircles = [];
+  }
+
+  private clearRoutes(): void {
+    for (const e of this.routePolylines.values()) e.polyline.setMap(null);
+    this.routePolylines.clear();
+    this.clearStops();
   }
 }

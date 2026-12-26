@@ -140,6 +140,7 @@ export class HttpDopFeed extends DopFeed {
   private latestCircle = '';
   private readonly analyticsCache = new Map<string, { at: number; data: unknown }>();
   private readonly routesCache = new Map<string, { at: number; data: DopRoute[] }>();
+  private readonly routePathCache = new Map<string, LatLng[]>();
 
   /**
    * Poll cadence. Positions arrive over the live WebSocket while it is open (only the Control Room holds one), so the
@@ -203,6 +204,15 @@ export class HttpDopFeed extends DopFeed {
   override clearAnalyticsCache(): void {
     this.analyticsCache.clear();
     this.routesCache.clear();
+    this.routePathCache.clear();
+  }
+
+  override routePath(routeId: string): Observable<LatLng[]> {
+    const hit = this.routePathCache.get(routeId);
+    if (hit) return of(hit);
+    return this.http
+      .get<LatLng[]>(`${this.api}/dop/routes/${encodeURIComponent(routeId)}/path`)
+      .pipe(tap(path => this.routePathCache.set(routeId, path)));
   }
 
   /** GET with a short per-circle+query cache (30 s); Refresh buttons and writes call clearAnalyticsCache(). Not for live data. */

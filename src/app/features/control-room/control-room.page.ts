@@ -52,6 +52,8 @@ function saveFlag(key: string, on: boolean): void {
 export class ControlRoomPage {
   protected readonly feed = inject(DopFeed);
   protected readonly scope = inject(DopScopeService);
+  /** Full route geometry for the map's close zoom; null when the feed (demo/mock) has none. */
+  protected readonly loadRoutePath = this.feed.routePath ? (id: string) => this.feed.routePath!(id) : null;
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly zone = inject(NgZone);
