@@ -137,7 +137,7 @@
 
     <!-- Map Canvas Area -->
     <div class="relative min-w-0 flex-1">
-      <app-fleet-map #fleetMap [vehicles]="filtered()" [alerts]="levels()" [selectedId]="selectedId()" [routes]="routes()" [loadRoutePath]="loadRoutePath"
+      <app-fleet-map #fleetMap [vehicles]="filtered()" [alerts]="levels()" [selectedId]="selectedId()" [routes]="routes()"
         [showVehicles]="showVehicles()" [showRoutes]="showRoutes()" [showStops]="showStops()" [focusRouteId]="focusRouteId()"
         [isFocusedView]="isFocusedView()" [mapType]="mapType()" [fitKey]="fitKey()" [pollSeconds]="feed.pollSeconds" [padRight]="0" [following]="following()" (followPause)="following.set(false)" (vehicleSelect)="select($event)" />
 
