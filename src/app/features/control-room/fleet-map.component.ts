@@ -16,6 +16,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { Observable, Subject, take, takeUntil } from 'rxjs';
+import { agoText } from '../../data/dop-format';
 import { DopRoute, DopVehicle, LatLng } from '../../data/dop.models';
 import { DOP_VECTOR_MAP_ID, MapType, mapViewOptions } from '../../ui/map-styles';
 import { TRUCK_STATUS_COLOR, truckIcon, truckSizeForZoom } from '../../ui/truck-icon';
@@ -24,7 +25,11 @@ import { simplifyPath } from '../trips/path-simplify';
 export type AlertLevel = 'critical' | 'warning';
 
 interface MarkerEntry {
+  id: string;
   marker: any;
+  /** Latest vehicle and alert, read by the hover card so listeners never need re-binding. */
+  vehicle: DopVehicle;
+  alert: AlertLevel | undefined;
   /** Latest known position; always current, even while the marker itself is not repainted (fit-all and pan-to read it). */
   position: { lat: number; lng: number };
   /** What the marker last showed; compared with the vehicle so unchanged markers cost nothing. */
@@ -102,6 +107,62 @@ export function stopDotStyle(zoom: number, isFocus: boolean): { scale: number; s
   if (isFocus) return zoom >= 10 ? { scale: 5.5, strokeWeight: 2.5 } : { scale: 4, strokeWeight: 2 };
   return zoom < 8 ? { scale: 2.5, strokeWeight: 1.5 } : zoom < 11 ? { scale: 3.5, strokeWeight: 2 } : { scale: 5, strokeWeight: 2.5 };
 }
+
+/** Pixel-grid clustering in Web Mercator at the given zoom; returns centroid and members per occupied cell. */
+export function clusterPoints<T>(items: readonly { item: T; lat: number; lng: number }[], zoom: number, cellPx = 42): { lat: number; lng: number; items: T[] }[] {
+  const scale = 256 * 2 ** zoom;
+  const buckets = new Map<string, { sumLat: number; sumLng: number; items: T[] }>();
+  for (const p of items) {
+    const lat = Math.max(-85.05112878, Math.min(85.05112878, p.lat));
+    const sinLat = Math.sin((lat * Math.PI) / 180);
+    const px = ((p.lng + 180) / 360) * scale;
+    const py = (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale;
+    const key = `${Math.floor(px / cellPx)}:${Math.floor(py / cellPx)}`;
+    const b = buckets.get(key);
+    if (b) {
+      b.sumLat += p.lat;
+      b.sumLng += p.lng;
+      b.items.push(p.item);
+    } else {
+      buckets.set(key, { sumLat: p.lat, sumLng: p.lng, items: [p.item] });
+    }
+  }
+  return Array.from(buckets.values(), b => ({ lat: b.sumLat / b.items.length, lng: b.sumLng / b.items.length, items: b.items }));
+}
+
+export interface ClusterStatusCounts { running: number; idle: number; halted: number; offline: number; }
+export interface DonutSegment { color: string; startFrac: number; endFrac: number; count: number; }
+
+const DONUT_COLORS: [keyof ClusterStatusCounts, string][] = [['running', '#16A34A'], ['idle', '#D97706'], ['halted', '#2563EB'], ['offline', '#64748B']];
+
+/** Proportional ring arcs for a cluster's status mix; zero-count statuses are skipped and the fractions sum to 1. */
+export function clusterDonutSegments(counts: ClusterStatusCounts): DonutSegment[] {
+  const total = DONUT_COLORS.reduce((n, [k]) => n + counts[k], 0);
+  let at = 0;
+  const out: DonutSegment[] = [];
+  for (const [k, color] of DONUT_COLORS) {
+    if (!counts[k]) continue;
+    out.push({ color, startFrac: at, endFrac: (at += counts[k] / total), count: counts[k] });
+  }
+  return out;
+}
+
+/** Appends next unless it is within ~1 m of the last point; keeps only the newest maxPoints. */
+export function pushBreadcrumb(trail: Pt[], next: Pt, maxPoints = 20): Pt[] {
+  const last = trail[trail.length - 1];
+  if (last && Math.abs(last.lat - next.lat) < 1e-5 && Math.abs(last.lng - next.lng) < 1e-5) return trail;
+  return [...trail, next].slice(-maxPoints);
+}
+
+const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
+const MAX_PULSE_MARKERS = 15;
+const PULSE_SIZE = 60;
+const PULSE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="${PULSE_SIZE}" height="${PULSE_SIZE}" viewBox="0 0 60 60"><circle cx="30" cy="30" r="10" fill="none" stroke="#E11D2E" stroke-width="3"><animate attributeName="r" from="10" to="28" dur="1.6s" repeatCount="indefinite"/><animate attributeName="opacity" from="0.75" to="0" dur="1.6s" repeatCount="indefinite"/></circle></svg>`;
+const CHEVRON_STEP_MS = 80;
+
+const CLUSTER_MIN_ZOOM = 11;
+const CLUSTER_CELL_PX = 42;
 
 const COARSE_TOLERANCE_M = 1500;
 const MAX_PATH_FETCHES = 10;
@@ -196,6 +257,15 @@ export class FleetMapComponent {
 
   private map: any = null;
   private markers = new Map<string, MarkerEntry>();
+  private clusterMarkers: any[] = [];
+  private readonly pulseMarkers = new Map<string, any>();
+  private hoverInfo: any = null;
+  private hoverEntry: MarkerEntry | null = null;
+  private readonly breadcrumbs = new Map<string, Pt[]>();
+  private tailPolyline: any = null;
+  private chevronTimer: ReturnType<typeof setInterval> | undefined;
+  private chevronOffset = 0;
+  private flyListener: any = null;
   private readonly glides = new Map<MarkerEntry, GlideState>();
   private glideRaf: number | undefined;
   private lastGlideFrame = 0;
@@ -219,6 +289,12 @@ export class FleetMapComponent {
   constructor() {
     inject(DestroyRef).onDestroy(() => {
       this.destroyed$.next();
+      this.cancelFly();
+      this.stopChevrons();
+      this.closeHover();
+      this.tailPolyline?.setMap(null);
+      this.tailPolyline = null;
+      this.breadcrumbs.clear();
       if (this.map && typeof google !== 'undefined' && google.maps?.event) {
         google.maps.event.clearInstanceListeners(this.map);
       }
@@ -251,12 +327,14 @@ export class FleetMapComponent {
     effect(() => {
       const id = this.selectedId();
       this.vehicles(); // re-run when vehicles arrive after a deep-linked selection
+      if (!id) this.cancelFly();
       if (!this.mapReady() || !id || id === this.lastFocusedId) return;
       const entry = this.markers.get(id);
       if (entry && this.map) {
         this.lastFocusedId = id;
+        this.lastZoomAt = Date.now();
         this.map.panTo(entry.position);
-        if (this.map.getZoom() < 13) this.map.setZoom(13);
+        this.flyToZoom(13);
       }
     });
 
@@ -282,7 +360,31 @@ export class FleetMapComponent {
     });
   }
 
+  /** Zooms to target in at most two idle-separated steps (one jump with reduced motion); any user input cancels the rest. */
+  private flyToZoom(target: number): void {
+    this.cancelFly();
+    const cur = this.map?.getZoom?.();
+    if (cur === undefined || cur >= target) return;
+    this.zone.runOutsideAngular(() => {
+      if (this.reduceMotion()) return this.map.setZoom(target);
+      const step = Math.min(target, Math.max(cur + 3, 10));
+      this.map.setZoom(step);
+      if (step < target) {
+        this.flyListener = google.maps.event.addListenerOnce(this.map, 'idle', () => {
+          this.flyListener = null;
+          if (this.map && this.map.getZoom() < target) this.map.setZoom(target);
+        });
+      }
+    });
+  }
+
+  private cancelFly(): void {
+    if (this.flyListener && typeof google !== 'undefined') google.maps.event.removeListener(this.flyListener);
+    this.flyListener = null;
+  }
+
   zoomIn(): void {
+    this.cancelFly();
     if (this.map) {
       this.zone.runOutsideAngular(() => {
         this.lastZoomAt = Date.now();
@@ -292,6 +394,7 @@ export class FleetMapComponent {
   }
 
   zoomOut(): void {
+    this.cancelFly();
     if (this.map) {
       this.zone.runOutsideAngular(() => {
         this.lastZoomAt = Date.now();
@@ -322,8 +425,12 @@ export class FleetMapComponent {
       this.map = new google.maps.Map(this.mapContainer().nativeElement, mapOptions);
       // After every pan/zoom: remember what is visible and repaint markers that moved while off-screen.
       this.map.addListener('zoom_changed', () => (this.lastZoomAt = Date.now()));
-      this.mapContainer().nativeElement.addEventListener('wheel', () => (this.lastZoomAt = Date.now()), { passive: true });
-      this.map.addListener('dragstart', () => this.zone.run(() => this.followPause.emit()));
+      this.mapContainer().nativeElement.addEventListener('wheel', () => { this.lastZoomAt = Date.now(); this.cancelFly(); }, { passive: true });
+      this.map.addListener('dragstart', () => {
+        this.cancelFly();
+        this.closeHover();
+        this.zone.run(() => this.followPause.emit());
+      });
       this.map.addListener('idle', () => {
         this.viewBounds = this.paddedBounds();
         this.refreshPolylines();
@@ -376,6 +483,7 @@ export class FleetMapComponent {
         const alert = levels.get(v.id);
         const isSelected = v.id === selectedId;
         const { lat, lng } = v.position;
+        this.breadcrumbs.set(v.id, pushBreadcrumb(this.breadcrumbs.get(v.id) ?? [], { lat, lng }));
         const color = TRUCK_STATUS_COLOR[v.status] || TRUCK_STATUS_COLOR.running;
         const known = this.markers.get(v.id);
         const rotate = v.status === 'running' || !known ? v.heading : known.heading; // stopped trucks keep their last heading
@@ -386,11 +494,17 @@ export class FleetMapComponent {
         const entry = this.markers.get(v.id);
         if (!entry) {
           const newPos = { lat, lng };
-          const marker = new google.maps.Marker({ map: this.map, position: newPos, icon: this.vehicleIcon(v, color, alert, isSelected, isFocused, rotate, iconSize), label: this.vehicleLabel(v, isSelected), zIndex, optimized: !alert, title: `${v.regNo} (${v.status.toUpperCase()})` });
+          const marker = new google.maps.Marker({ map: this.map, position: newPos, icon: this.vehicleIcon(v, color, alert, isSelected, isFocused, rotate, iconSize), label: this.vehicleLabel(v, isSelected), zIndex, optimized: !alert });
+          const created: MarkerEntry = { id: v.id, marker, vehicle: v, alert, position: newPos, rendered: { lat, lng, sig }, heading: rotate, bucket: -1 };
           marker.addListener('click', () => this.zone.run(() => this.vehicleSelect.emit(v.id)));
-          this.markers.set(v.id, { marker, position: newPos, rendered: { lat, lng, sig }, heading: rotate, bucket: -1 });
+          marker.addListener('mouseover', () => this.showHover(created));
+          marker.addListener('mouseout', () => this.closeHover());
+          this.markers.set(v.id, created);
           continue;
         }
+
+        entry.vehicle = v;
+        entry.alert = alert;
 
         if (entry.position.lat !== lat || entry.position.lng !== lng) entry.position = { lat, lng };
         if (!isSelected && !this.inView(lat, lng)) {
@@ -420,11 +534,169 @@ export class FleetMapComponent {
       for (const [id, entry] of this.markers.entries()) {
         if (!activeIds.has(id)) {
           this.stopGlide(entry);
+          if (this.hoverEntry === entry) this.closeHover();
           entry.marker.setMap(null);
           this.markers.delete(id);
         }
       }
+      for (const id of this.breadcrumbs.keys()) if (!activeIds.has(id)) this.breadcrumbs.delete(id);
+
+      this.applyClusters(list, levels, selectedId, zoom);
+      this.syncPulses();
+      this.syncTail(selectedId);
     });
+  }
+
+  /** One non-clickable SMIL-animated ring under each visible critical truck (capped); no JS animation loop. */
+  private syncPulses(): void {
+    const motion = !this.reduceMotion();
+    let n = 0;
+    for (const [id, entry] of this.markers) {
+      const pulse = this.pulseMarkers.get(id);
+      const want = motion && n < MAX_PULSE_MARKERS && entry.alert === 'critical' && entry.marker.getMap() === this.map && this.inView(entry.position.lat, entry.position.lng);
+      if (!want) {
+        pulse?.setMap(null);
+        this.pulseMarkers.delete(id);
+        continue;
+      }
+      n++;
+      const pos = entry.marker.getPosition() ?? entry.position;
+      if (pulse) pulse.setPosition(pos);
+      else this.pulseMarkers.set(id, new google.maps.Marker({ map: this.map, position: pos, clickable: false, optimized: false, zIndex: 95, icon: { url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(PULSE_SVG)}`, scaledSize: new google.maps.Size(PULSE_SIZE, PULSE_SIZE), anchor: new google.maps.Point(PULSE_SIZE / 2, PULSE_SIZE / 2) } }));
+    }
+    for (const [id, pulse] of this.pulseMarkers) {
+      if (!this.markers.has(id)) {
+        pulse.setMap(null);
+        this.pulseMarkers.delete(id);
+      }
+    }
+  }
+
+  /** The selected truck's recent trail, on one reusable dashed polyline. */
+  private syncTail(selectedId: string | null): void {
+    const trail = selectedId ? this.breadcrumbs.get(selectedId) : undefined;
+    if (!trail || trail.length < 2) {
+      this.tailPolyline?.setMap(null);
+      return;
+    }
+    this.tailPolyline ??= new google.maps.Polyline({
+      geodesic: false,
+      clickable: false,
+      strokeOpacity: 0,
+      zIndex: 40,
+      icons: [{ icon: { path: 'M 0,-1 0,1', strokeColor: '#0F172A', strokeOpacity: 0.45, strokeWeight: 3, scale: 1 }, offset: '0', repeat: '10px' }],
+    });
+    this.tailPolyline.setPath(trail);
+    if (this.tailPolyline.getMap() !== this.map) this.tailPolyline.setMap(this.map);
+  }
+
+  private showHover(entry: MarkerEntry): void {
+    const v = entry.vehicle;
+    this.hoverInfo ??= new google.maps.InfoWindow({ disableAutoPan: true });
+    this.hoverEntry = entry;
+    const color = TRUCK_STATUS_COLOR[v.status] || TRUCK_STATUS_COLOR.running;
+    const pill = entry.alert ? `<span style="margin-left:6px;padding:1px 6px;border-radius:9px;color:#fff;font-size:10px;font-weight:700;background:${entry.alert === 'critical' ? '#E11D2E' : '#D97706'}">${entry.alert === 'critical' ? 'Critical' : 'Warning'}</span>` : '';
+    const status = v.status.charAt(0).toUpperCase() + v.status.slice(1);
+    this.hoverInfo.setContent(
+      `<div style="font:12px/1.5 system-ui,sans-serif;color:#111827;min-width:150px"><div><b>${esc(v.regNo)}</b>${pill}</div>` +
+        `<div><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${color};margin-right:5px"></span>${esc(status)} · ${esc(String(v.speedKmph))} km/h</div>` +
+        (v.routeName ? `<div>${esc(v.routeName)}</div>` : '') +
+        `<div style="color:#64748B">${esc(agoText(v.lastUpdate, Date.now()))}</div></div>`
+    );
+    this.hoverInfo.open({ map: this.map, anchor: entry.marker, shouldFocus: false });
+  }
+
+  private closeHover(): void {
+    this.hoverInfo?.close();
+    this.hoverEntry = null;
+  }
+
+  private clearClusters(): void {
+    for (const m of this.clusterMarkers) m.setMap(null);
+    this.clusterMarkers = [];
+  }
+
+  /** Groups nearby vehicles into alert-aware count badges below CLUSTER_MIN_ZOOM; selected truck stays solo. */
+  private applyClusters(list: DopVehicle[], levels: ReadonlyMap<string, AlertLevel>, selectedId: string | null, zoom: number): void {
+    this.clearClusters();
+    const showSolo = (entry: MarkerEntry) => {
+      if (entry.marker.getMap() !== this.map) entry.marker.setMap(this.map);
+    };
+    if (zoom >= CLUSTER_MIN_ZOOM) {
+      for (const entry of this.markers.values()) showSolo(entry);
+      return;
+    }
+
+    const candidates: { item: DopVehicle; lat: number; lng: number }[] = [];
+    for (const v of list) {
+      if (!v.position) continue;
+      const entry = this.markers.get(v.id);
+      if (!entry) continue;
+      if (v.id === selectedId) {
+        showSolo(entry);
+        continue;
+      }
+      candidates.push({ item: v, lat: entry.position.lat, lng: entry.position.lng });
+    }
+
+    for (const c of clusterPoints(candidates, zoom, CLUSTER_CELL_PX)) {
+      if (c.items.length < 2) {
+        const entry = this.markers.get(c.items[0].id);
+        if (entry) showSolo(entry);
+        continue;
+      }
+      let critical = 0, warning = 0;
+      const counts: ClusterStatusCounts = { running: 0, idle: 0, halted: 0, offline: 0 };
+      for (const v of c.items) {
+        const entry = this.markers.get(v.id);
+        if (entry) {
+          this.stopGlide(entry);
+          entry.marker.setMap(null);
+        }
+        const lvl = levels.get(v.id);
+        if (lvl === 'critical') critical++;
+        else if (lvl === 'warning') warning++;
+        counts[v.status === 'running' || v.status === 'idle' || v.status === 'halted' ? v.status : 'offline']++;
+      }
+      const hasCritical = critical > 0;
+      const zIndex = hasCritical ? 500 : warning ? 400 : 200;
+      const count = c.items.length;
+      const size = count >= 100 ? 42 : count >= 10 ? 38 : 34;
+      const r = size / 2;
+      const ringR = r - 3.5; // 5px ring stroke centred here
+      const circ = 2 * Math.PI * ringR;
+      const arcs = clusterDonutSegments(counts)
+        .map(s => `<circle cx="${r}" cy="${r}" r="${ringR}" fill="none" stroke="${s.color}" stroke-width="5" stroke-dasharray="${(s.endFrac - s.startFrac) * circ} ${circ}" stroke-dashoffset="${-s.startFrac * circ}" transform="rotate(-90 ${r} ${r})"/>`)
+        .join('');
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><circle cx="${r}" cy="${r}" r="${r - 0.5}" fill="#FFFFFF" stroke="#0F172A" stroke-opacity="0.25"/>${arcs}<circle cx="${r}" cy="${r}" r="${r - 7}" fill="${hasCritical ? '#E11D2E' : '#1E293B'}"/><text x="${r}" y="${r + 4}" text-anchor="middle" font-family="system-ui,sans-serif" font-size="${count >= 100 ? 11 : 12}" font-weight="700" fill="#FFFFFF">${count}</text></svg>`;
+      const center = { lat: c.lat, lng: c.lng };
+      const alertNote = critical || warning ? ` (${[critical && `${critical} critical`, warning && `${warning} warning`].filter(Boolean).join(', ')})` : '';
+      const mix = (['running', 'idle', 'halted', 'offline'] as const).filter(k => counts[k]).map(k => `${counts[k]} ${k[0].toUpperCase()}${k.slice(1)}`).join(', ');
+      const marker = new google.maps.Marker({
+        map: this.map,
+        position: center,
+        zIndex,
+        title: `${count} vehicles${alertNote}: ${mix}`,
+        icon: { url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`, scaledSize: new google.maps.Size(size, size), anchor: new google.maps.Point(r, r) },
+      });
+      const members = c.items.map(v => this.markers.get(v.id)?.position ?? v.position!);
+      marker.addListener('click', () => this.zone.runOutsideAngular(() => {
+        if (!this.map) return;
+        const bounds = new google.maps.LatLngBounds();
+        for (const pt of members) bounds.extend(pt);
+        const ne = bounds.getNorthEast(), sw = bounds.getSouthWest();
+        if (this.metersBetween({ lat: sw.lat(), lng: sw.lng() }, { lat: ne.lat(), lng: ne.lng() }) > 50) {
+          google.maps.event.addListenerOnce(this.map, 'idle', () => {
+            if (this.map.getZoom() > 13) this.map.setZoom(13);
+          });
+          this.map.fitBounds(bounds, { top: 80, bottom: 80, left: 80, right: 80 });
+        } else {
+          this.map.panTo(center);
+          this.map.setZoom(Math.min(14, (this.map.getZoom?.() ?? zoom) + 2));
+        }
+      }));
+      this.clusterMarkers.push(marker);
+    }
   }
 
   private reduceMotion(): boolean {
@@ -523,6 +795,7 @@ export class FleetMapComponent {
         entry.heading = (g.fromHeading + g.turn * (1 - (1 - turned) ** 2) + 360) % 360;
       }
       entry.marker.setPosition(pos);
+      this.pulseMarkers.get(entry.id)?.setPosition(pos);
       if (this.followTarget(entry) && Date.now() - this.lastZoomAt > ZOOM_QUIET_MS) this.map.setCenter(pos);
       const bucket = Math.round(entry.heading / 15) % 24;
       if (bucket !== entry.bucket) {
@@ -678,6 +951,7 @@ export class FleetMapComponent {
             strokeWeight,
             map: this.map,
             zIndex,
+            icons: isFocus ? this.chevronIcons(color) : [],
           });
           this.routePolylines.set(r.id, { polyline, tier, pathRef: target, color, isFocus, weight: strokeWeight });
           continue;
@@ -685,7 +959,7 @@ export class FleetMapComponent {
         if (entry.polyline.getMap() !== this.map) entry.polyline.setMap(this.map);
         if (entry.pathRef !== target || entry.tier !== tier) entry.polyline.setPath(target);
         if (entry.isFocus !== isFocus || entry.color !== color || entry.weight !== strokeWeight) {
-          entry.polyline.setOptions({ strokeColor: color, strokeOpacity, strokeWeight, zIndex });
+          entry.polyline.setOptions({ strokeColor: color, strokeOpacity, strokeWeight, zIndex, icons: isFocus ? this.chevronIcons(color) : [] });
         }
         Object.assign(entry, { tier, pathRef: target, color, isFocus, weight: strokeWeight });
       }
@@ -695,7 +969,33 @@ export class FleetMapComponent {
           this.routePolylines.delete(id);
         }
       }
+      this.syncChevrons();
     });
+  }
+
+  private chevronIcons(color: string): object[] {
+    return [{ icon: { path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW, scale: 2.5, fillColor: '#FFFFFF', fillOpacity: 0.95, strokeColor: color, strokeWeight: 1.5 }, offset: `${this.chevronOffset}%`, repeat: '90px' }];
+  }
+
+  /** Slides the focused route's chevrons along it (~12fps); runs only while a route is drawn focused and motion is allowed. */
+  private syncChevrons(): void {
+    const focused = [...this.routePolylines.values()].some(e => e.isFocus && e.polyline.getMap());
+    if (!focused || this.reduceMotion()) return this.stopChevrons();
+    if (this.chevronTimer !== undefined) return;
+    this.chevronTimer = setInterval(() => {
+      const poly = [...this.routePolylines.values()].find(e => e.isFocus && e.polyline.getMap())?.polyline;
+      if (!poly) return this.stopChevrons();
+      this.chevronOffset = (this.chevronOffset + 2) % 100;
+      const icons = poly.get('icons');
+      if (!icons?.length) return;
+      icons[0].offset = `${this.chevronOffset}%`;
+      poly.set('icons', icons);
+    }, CHEVRON_STEP_MS);
+  }
+
+  private stopChevrons(): void {
+    if (this.chevronTimer !== undefined) clearInterval(this.chevronTimer);
+    this.chevronTimer = undefined;
   }
 
   /** Loads a route's full path once (at most MAX_PATH_FETCHES in flight), then upgrades its polyline in place. */
@@ -765,6 +1065,10 @@ export class FleetMapComponent {
       this.glideRaf = undefined;
     }
     this.glides.clear();
+    this.clearClusters();
+    this.closeHover();
+    for (const p of this.pulseMarkers.values()) p.setMap(null);
+    this.pulseMarkers.clear();
     for (const entry of this.markers.values()) {
       entry.marker?.setMap(null);
     }
@@ -782,6 +1086,7 @@ export class FleetMapComponent {
   private clearRoutes(): void {
     for (const e of this.routePolylines.values()) e.polyline.setMap(null);
     this.routePolylines.clear();
+    this.stopChevrons();
     this.clearStops();
   }
 }
