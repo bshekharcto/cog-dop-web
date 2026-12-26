@@ -103,6 +103,31 @@ export function stopDotStyle(zoom: number, isFocus: boolean): { scale: number; s
   return zoom < 8 ? { scale: 2.5, strokeWeight: 1.5 } : zoom < 11 ? { scale: 3.5, strokeWeight: 2 } : { scale: 5, strokeWeight: 2.5 };
 }
 
+/** Pixel-grid clustering in Web Mercator at the given zoom; returns centroid and members per occupied cell. */
+export function clusterPoints<T>(items: readonly { item: T; lat: number; lng: number }[], zoom: number, cellPx = 42): { lat: number; lng: number; items: T[] }[] {
+  const scale = 256 * 2 ** zoom;
+  const buckets = new Map<string, { sumLat: number; sumLng: number; items: T[] }>();
+  for (const p of items) {
+    const lat = Math.max(-85.05112878, Math.min(85.05112878, p.lat));
+    const sinLat = Math.sin((lat * Math.PI) / 180);
+    const px = ((p.lng + 180) / 360) * scale;
+    const py = (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale;
+    const key = `${Math.floor(px / cellPx)}:${Math.floor(py / cellPx)}`;
+    const b = buckets.get(key);
+    if (b) {
+      b.sumLat += p.lat;
+      b.sumLng += p.lng;
+      b.items.push(p.item);
+    } else {
+      buckets.set(key, { sumLat: p.lat, sumLng: p.lng, items: [p.item] });
+    }
+  }
+  return Array.from(buckets.values(), b => ({ lat: b.sumLat / b.items.length, lng: b.sumLng / b.items.length, items: b.items }));
+}
+
+const CLUSTER_MIN_ZOOM = 11;
+const CLUSTER_CELL_PX = 42;
+
 const COARSE_TOLERANCE_M = 1500;
 const MAX_PATH_FETCHES = 10;
 
@@ -196,6 +221,7 @@ export class FleetMapComponent {
 
   private map: any = null;
   private markers = new Map<string, MarkerEntry>();
+  private clusterMarkers: any[] = [];
   private readonly glides = new Map<MarkerEntry, GlideState>();
   private glideRaf: number | undefined;
   private lastGlideFrame = 0;
@@ -424,7 +450,94 @@ export class FleetMapComponent {
           this.markers.delete(id);
         }
       }
+
+      this.applyClusters(list, levels, selectedId, zoom);
     });
+  }
+
+  private clearClusters(): void {
+    for (const m of this.clusterMarkers) m.setMap(null);
+    this.clusterMarkers = [];
+  }
+
+  /** Groups nearby vehicles into alert-aware count badges below CLUSTER_MIN_ZOOM; selected truck stays solo. */
+  private applyClusters(list: DopVehicle[], levels: ReadonlyMap<string, AlertLevel>, selectedId: string | null, zoom: number): void {
+    this.clearClusters();
+    const showSolo = (entry: MarkerEntry) => {
+      if (entry.marker.getMap() !== this.map) entry.marker.setMap(this.map);
+    };
+    if (zoom >= CLUSTER_MIN_ZOOM) {
+      for (const entry of this.markers.values()) showSolo(entry);
+      return;
+    }
+
+    const candidates: { item: DopVehicle; lat: number; lng: number }[] = [];
+    for (const v of list) {
+      if (!v.position) continue;
+      const entry = this.markers.get(v.id);
+      if (!entry) continue;
+      if (v.id === selectedId) {
+        showSolo(entry);
+        continue;
+      }
+      candidates.push({ item: v, lat: entry.position.lat, lng: entry.position.lng });
+    }
+
+    for (const c of clusterPoints(candidates, zoom, CLUSTER_CELL_PX)) {
+      if (c.items.length < 2) {
+        const entry = this.markers.get(c.items[0].id);
+        if (entry) showSolo(entry);
+        continue;
+      }
+      let hasCritical = false, hasWarning = false, hasRunning = false, hasIdle = false, hasHalted = false;
+      for (const v of c.items) {
+        const entry = this.markers.get(v.id);
+        if (entry) {
+          this.stopGlide(entry);
+          entry.marker.setMap(null);
+        }
+        const lvl = levels.get(v.id);
+        if (lvl === 'critical') hasCritical = true;
+        else if (lvl === 'warning') hasWarning = true;
+        if (v.status === 'running') hasRunning = true;
+        else if (v.status === 'idle') hasIdle = true;
+        else if (v.status === 'halted') hasHalted = true;
+      }
+      const fill = hasCritical ? '#E11D2E' : hasWarning ? '#D97706' : hasRunning ? '#16A34A' : hasIdle ? '#D97706' : hasHalted ? '#2563EB' : '#64748B';
+      const zIndex = hasCritical ? 500 : hasWarning ? 400 : 200;
+      const count = c.items.length;
+      const size = count >= 100 ? 40 : count >= 10 ? 36 : 32;
+      const r = size / 2;
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><circle cx="${r}" cy="${r}" r="${r - 1}" fill="${fill}" fill-opacity="0.22"/><circle cx="${r}" cy="${r}" r="${r - 5}" fill="${fill}" stroke="#FFFFFF" stroke-width="2.5"/><text x="${r}" y="${r + 4}" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">${count}</text></svg>`;
+      const center = { lat: c.lat, lng: c.lng };
+      const preview = c.items.slice(0, 5).map(v => v.regNo).join(', ');
+      const extra = count > 5 ? ` +${count - 5} more` : '';
+      const alertNote = hasCritical ? ' (critical alert)' : hasWarning ? ' (warning alert)' : '';
+      const marker = new google.maps.Marker({
+        map: this.map,
+        position: center,
+        zIndex,
+        title: `${count} vehicles${alertNote}: ${preview}${extra}`,
+        icon: { url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`, scaledSize: new google.maps.Size(size, size), anchor: new google.maps.Point(r, r) },
+      });
+      const members = c.items.map(v => this.markers.get(v.id)?.position ?? v.position!);
+      marker.addListener('click', () => this.zone.runOutsideAngular(() => {
+        if (!this.map) return;
+        const bounds = new google.maps.LatLngBounds();
+        for (const pt of members) bounds.extend(pt);
+        const ne = bounds.getNorthEast(), sw = bounds.getSouthWest();
+        if (this.metersBetween({ lat: sw.lat(), lng: sw.lng() }, { lat: ne.lat(), lng: ne.lng() }) > 50) {
+          google.maps.event.addListenerOnce(this.map, 'idle', () => {
+            if (this.map.getZoom() > 13) this.map.setZoom(13);
+          });
+          this.map.fitBounds(bounds, { top: 80, bottom: 80, left: 80, right: 80 });
+        } else {
+          this.map.panTo(center);
+          this.map.setZoom(Math.min(14, (this.map.getZoom?.() ?? zoom) + 2));
+        }
+      }));
+      this.clusterMarkers.push(marker);
+    }
   }
 
   private reduceMotion(): boolean {
@@ -765,6 +878,7 @@ export class FleetMapComponent {
       this.glideRaf = undefined;
     }
     this.glides.clear();
+    this.clearClusters();
     for (const entry of this.markers.values()) {
       entry.marker?.setMap(null);
     }

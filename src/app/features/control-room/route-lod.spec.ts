@@ -1,4 +1,4 @@
-import { intersectsBounds, routeBox, routeTierForZoom, stopDotStyle } from './fleet-map.component';
+import { clusterPoints, intersectsBounds, routeBox, routeTierForZoom, stopDotStyle } from './fleet-map.component';
 
 describe('routeTierForZoom', () => {
   it('thins routes far out, keeps them whole mid-zoom, full when close or focused', () => {
@@ -35,5 +35,24 @@ describe('stopDotStyle', () => {
   it('keeps focused stop dots readable without overwhelming far zoom', () => {
     expect(stopDotStyle(6, true)).toEqual({ scale: 4, strokeWeight: 2 });
     expect(stopDotStyle(10, true)).toEqual({ scale: 5.5, strokeWeight: 2.5 });
+  });
+});
+
+describe('clusterPoints', () => {
+  const trucks = [
+    { item: 'A', lat: 13.0827, lng: 80.2707 }, // Chennai hub
+    { item: 'B', lat: 13.0835, lng: 80.2715 }, // nearby in Chennai
+    { item: 'C', lat: 28.6139, lng: 77.2090 }, // Delhi
+  ];
+
+  it('merges nearby hub trucks at overview zoom while keeping distant cities separate', () => {
+    const out = clusterPoints(trucks, 5, 42);
+    expect(out.length).toBe(2);
+    expect(out.map(c => c.items.length).sort()).toEqual([1, 2]);
+  });
+
+  it('separates nearby hub trucks once zoomed in closely', () => {
+    const out = clusterPoints(trucks, 16, 42);
+    expect(out.length).toBe(3);
   });
 });
