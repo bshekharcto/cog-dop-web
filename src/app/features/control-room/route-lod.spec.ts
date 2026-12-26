@@ -1,13 +1,14 @@
-import { clusterDonutSegments, clusterPoints, intersectsBounds, pushBreadcrumb, routeBox, routeTierForZoom, stopDotStyle } from './fleet-map.component';
+import { intersectsBounds, pushBreadcrumb, routeBox, routeTierForZoom, stopDotStyle } from './fleet-map.component';
 
 describe('routeTierForZoom', () => {
-  it('thins routes far out, keeps them whole mid-zoom, full when close or focused', () => {
-    expect(routeTierForZoom(5, false)).toBe('coarse');
-    expect(routeTierForZoom(7.9, false)).toBe('coarse');
-    expect(routeTierForZoom(8, false)).toBe('overview');
-    expect(routeTierForZoom(10.9, false)).toBe('overview');
+  it('thins to 1000 m far out, 250 m at state zoom, full 25 m from zoom 8 or focused', () => {
+    expect(routeTierForZoom(4, false)).toBe('coarse');
+    expect(routeTierForZoom(5.9, false)).toBe('coarse');
+    expect(routeTierForZoom(6, false)).toBe('medium');
+    expect(routeTierForZoom(7.9, false)).toBe('medium');
+    expect(routeTierForZoom(8, false)).toBe('full');
     expect(routeTierForZoom(11, false)).toBe('full');
-    expect(routeTierForZoom(5, true)).toBe('full');
+    expect(routeTierForZoom(4, true)).toBe('full');
   });
 });
 
@@ -38,52 +39,18 @@ describe('stopDotStyle', () => {
   });
 });
 
-describe('clusterPoints', () => {
-  const trucks = [
-    { item: 'A', lat: 13.0827, lng: 80.2707 }, // Chennai hub
-    { item: 'B', lat: 13.0835, lng: 80.2715 }, // nearby in Chennai
-    { item: 'C', lat: 28.6139, lng: 77.2090 }, // Delhi
-  ];
-
-  it('merges nearby hub trucks at overview zoom while keeping distant cities separate', () => {
-    const out = clusterPoints(trucks, 5, 42);
-    expect(out.length).toBe(2);
-    expect(out.map(c => c.items.length).sort()).toEqual([1, 2]);
-  });
-
-  it('separates nearby hub trucks once zoomed in closely', () => {
-    const out = clusterPoints(trucks, 16, 42);
-    expect(out.length).toBe(3);
-  });
-});
-
-describe('clusterDonutSegments', () => {
-  it('splits a mixed cluster proportionally and sums to 1', () => {
-    const segs = clusterDonutSegments({ running: 2, idle: 1, halted: 1, offline: 0 });
-    expect(segs.map(s => s.color)).toEqual(['#16A34A', '#D97706', '#2563EB']);
-    expect(segs.map(s => s.endFrac - s.startFrac)).toEqual([0.5, 0.25, 0.25]);
-    expect(segs[0].startFrac).toBe(0);
-    expect(segs[segs.length - 1].endFrac).toBe(1);
-  });
-
-  it('returns nothing for an empty cluster', () => {
-    expect(clusterDonutSegments({ running: 0, idle: 0, halted: 0, offline: 0 })).toEqual([]);
-  });
-});
-
 describe('pushBreadcrumb', () => {
-  const a = { lat: 28, lng: 77 };
-
-  it('skips a point that has not really moved and appends a distinct one', () => {
-    const t1 = pushBreadcrumb([], a);
-    expect(pushBreadcrumb(t1, { lat: 28.000001, lng: 77 })).toBe(t1);
-    expect(pushBreadcrumb(t1, { lat: 28.001, lng: 77 }).length).toBe(2);
+  it('skips a duplicate nearby point and appends a distinct one', () => {
+    const start = [{ lat: 28.6, lng: 77.2 }];
+    expect(pushBreadcrumb(start, { lat: 28.600001, lng: 77.200001 })).toBe(start);
+    expect(pushBreadcrumb(start, { lat: 28.601, lng: 77.201 }).length).toBe(2);
   });
 
-  it('keeps only the newest maxPoints', () => {
-    let t = [a];
-    for (let i = 1; i <= 5; i++) t = pushBreadcrumb(t, { lat: 28 + i * 0.001, lng: 77 }, 3);
-    expect(t.length).toBe(3);
-    expect(t[2].lat).toBeCloseTo(28.005);
+  it('trims the oldest points to maxPoints', () => {
+    let trail: { lat: number; lng: number }[] = [];
+    for (let i = 0; i < 25; i++) trail = pushBreadcrumb(trail, { lat: 28 + i * 0.01, lng: 77 }, 20);
+    expect(trail.length).toBe(20);
+    expect(trail[0].lat).toBeCloseTo(28.05, 5);
+    expect(trail[19].lat).toBeCloseTo(28.24, 5);
   });
 });

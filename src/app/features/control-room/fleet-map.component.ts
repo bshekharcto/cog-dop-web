@@ -15,9 +15,7 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import { Observable, Subject, take, takeUntil } from 'rxjs';
-import { agoText } from '../../data/dop-format';
-import { DopRoute, DopVehicle, LatLng } from '../../data/dop.models';
+import { DopRoute, DopVehicle } from '../../data/dop.models';
 import { DOP_VECTOR_MAP_ID, MapType, mapViewOptions } from '../../ui/map-styles';
 import { TRUCK_STATUS_COLOR, truckIcon, truckSizeForZoom } from '../../ui/truck-icon';
 import { simplifyPath } from '../trips/path-simplify';
@@ -27,8 +25,6 @@ export type AlertLevel = 'critical' | 'warning';
 interface MarkerEntry {
   id: string;
   marker: any;
-  /** Latest vehicle and alert, read by the hover card so listeners never need re-binding. */
-  vehicle: DopVehicle;
   alert: AlertLevel | undefined;
   /** Latest known position; always current, even while the marker itself is not repainted (fit-all and pan-to read it). */
   position: { lat: number; lng: number };
@@ -95,56 +91,17 @@ export function intersectsBounds(box: [number, number, number, number], bounds: 
   return !bounds || (box[0] <= bounds.north && box[1] >= bounds.south && box[2] <= bounds.east && box[3] >= bounds.west);
 }
 
-export type RouteTier = 'coarse' | 'overview' | 'full';
+export type RouteTier = 'coarse' | 'medium' | 'full';
 
-/** How much of a route to draw: the full-resolution line only when zoomed in (or focused), a thinned one when zoomed far out. */
+/** Single-call route LOD: thinned to 1000 m at India zoom, 250 m at state zoom, full 25 m path from zoom 8+ or when focused. */
 export function routeTierForZoom(zoom: number, isFocus: boolean): RouteTier {
-  return isFocus || zoom >= 11 ? 'full' : zoom >= 8 ? 'overview' : 'coarse';
+  return isFocus || zoom >= 8 ? 'full' : zoom >= 6 ? 'medium' : 'coarse';
 }
 
 /** Hub dot size scaled by zoom so overview dots never hide trucks. */
 export function stopDotStyle(zoom: number, isFocus: boolean): { scale: number; strokeWeight: number } {
   if (isFocus) return zoom >= 10 ? { scale: 5.5, strokeWeight: 2.5 } : { scale: 4, strokeWeight: 2 };
   return zoom < 8 ? { scale: 2.5, strokeWeight: 1.5 } : zoom < 11 ? { scale: 3.5, strokeWeight: 2 } : { scale: 5, strokeWeight: 2.5 };
-}
-
-/** Pixel-grid clustering in Web Mercator at the given zoom; returns centroid and members per occupied cell. */
-export function clusterPoints<T>(items: readonly { item: T; lat: number; lng: number }[], zoom: number, cellPx = 42): { lat: number; lng: number; items: T[] }[] {
-  const scale = 256 * 2 ** zoom;
-  const buckets = new Map<string, { sumLat: number; sumLng: number; items: T[] }>();
-  for (const p of items) {
-    const lat = Math.max(-85.05112878, Math.min(85.05112878, p.lat));
-    const sinLat = Math.sin((lat * Math.PI) / 180);
-    const px = ((p.lng + 180) / 360) * scale;
-    const py = (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale;
-    const key = `${Math.floor(px / cellPx)}:${Math.floor(py / cellPx)}`;
-    const b = buckets.get(key);
-    if (b) {
-      b.sumLat += p.lat;
-      b.sumLng += p.lng;
-      b.items.push(p.item);
-    } else {
-      buckets.set(key, { sumLat: p.lat, sumLng: p.lng, items: [p.item] });
-    }
-  }
-  return Array.from(buckets.values(), b => ({ lat: b.sumLat / b.items.length, lng: b.sumLng / b.items.length, items: b.items }));
-}
-
-export interface ClusterStatusCounts { running: number; idle: number; halted: number; offline: number; }
-export interface DonutSegment { color: string; startFrac: number; endFrac: number; count: number; }
-
-const DONUT_COLORS: [keyof ClusterStatusCounts, string][] = [['running', '#16A34A'], ['idle', '#D97706'], ['halted', '#2563EB'], ['offline', '#64748B']];
-
-/** Proportional ring arcs for a cluster's status mix; zero-count statuses are skipped and the fractions sum to 1. */
-export function clusterDonutSegments(counts: ClusterStatusCounts): DonutSegment[] {
-  const total = DONUT_COLORS.reduce((n, [k]) => n + counts[k], 0);
-  let at = 0;
-  const out: DonutSegment[] = [];
-  for (const [k, color] of DONUT_COLORS) {
-    if (!counts[k]) continue;
-    out.push({ color, startFrac: at, endFrac: (at += counts[k] / total), count: counts[k] });
-  }
-  return out;
 }
 
 /** Appends next unless it is within ~1 m of the last point; keeps only the newest maxPoints. */
@@ -154,18 +111,13 @@ export function pushBreadcrumb(trail: Pt[], next: Pt, maxPoints = 20): Pt[] {
   return [...trail, next].slice(-maxPoints);
 }
 
-const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-
 const MAX_PULSE_MARKERS = 15;
 const PULSE_SIZE = 60;
 const PULSE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="${PULSE_SIZE}" height="${PULSE_SIZE}" viewBox="0 0 60 60"><circle cx="30" cy="30" r="10" fill="none" stroke="#E11D2E" stroke-width="3"><animate attributeName="r" from="10" to="28" dur="1.6s" repeatCount="indefinite"/><animate attributeName="opacity" from="0.75" to="0" dur="1.6s" repeatCount="indefinite"/></circle></svg>`;
 const CHEVRON_STEP_MS = 80;
 
-const CLUSTER_MIN_ZOOM = 11;
-const CLUSTER_CELL_PX = 42;
-
-const COARSE_TOLERANCE_M = 1500;
-const MAX_PATH_FETCHES = 10;
+const COARSE_TOLERANCE_M = 1000;
+const MEDIUM_TOLERANCE_M = 250;
 
 /** Cheap reject before a vertex-by-vertex snap: is p within the line's bounding box? */
 function nearLine(path: Pt[], p: Pt): boolean {
@@ -174,7 +126,7 @@ function nearLine(path: Pt[], p: Pt): boolean {
 }
 
 /** The route vertices a truck passes between two pings, or null when it is off-route or the arc is not a plausible bend. */
-function routeLeg(routes: DopRoute[], a: Pt, b: Pt, routeId: string | undefined, full: ReadonlyMap<string, Pt[]>): Pt[] | null {
+function routeLeg(routes: DopRoute[], a: Pt, b: Pt, routeId?: string): Pt[] | null {
   const k = 111_320 * Math.cos((a.lat * Math.PI) / 180);
   const xy = (p: Pt) => [p.lng * k, p.lat * 111_320];
   // Nearest point of a polyline to p: segment index, fraction along it, distance in metres.
@@ -195,7 +147,7 @@ function routeLeg(routes: DopRoute[], a: Pt, b: Pt, routeId: string | undefined,
   // The vehicle's own route first: another route running alongside must not steer it.
   const ordered = routeId ? [...routes.filter((r) => r.id === routeId), ...routes.filter((r) => r.id !== routeId)] : routes;
   for (const r of ordered) {
-    const path = full.get(r.id) ?? (r.path?.length ? r.path : r.stops); // the line drawn at close zoom
+    const path = r.path?.length ? r.path : r.stops;
     // Scanning every vertex of every route on each ping froze the page.
     if (!path || path.length < 3 || !nearLine(path, a) || !nearLine(path, b)) continue;
     const sa = snap(path, a), sb = snap(path, b);
@@ -240,8 +192,6 @@ export class FleetMapComponent {
   readonly showRoutes = input(false);
   readonly showStops = input(false);
   readonly focusRouteId = input<string | null>(null);
-  /** Fetches one route's full-resolution path; without it the map keeps drawing the summary path at every zoom. */
-  readonly loadRoutePath = input<((routeId: string) => Observable<LatLng[]>) | null>(null);
   readonly isFocusedView = input(false);
   readonly mapType = input<MapType>('roadmap');
   readonly fitKey = input('');
@@ -257,10 +207,7 @@ export class FleetMapComponent {
 
   private map: any = null;
   private markers = new Map<string, MarkerEntry>();
-  private clusterMarkers: any[] = [];
   private readonly pulseMarkers = new Map<string, any>();
-  private hoverInfo: any = null;
-  private hoverEntry: MarkerEntry | null = null;
   private readonly breadcrumbs = new Map<string, Pt[]>();
   private tailPolyline: any = null;
   private chevronTimer: ReturnType<typeof setInterval> | undefined;
@@ -271,10 +218,7 @@ export class FleetMapComponent {
   private lastGlideFrame = 0;
   private readonly routePolylines = new Map<string, { polyline: any; tier: RouteTier; pathRef: Pt[]; color: string; isFocus: boolean; weight: number }>();
   private readonly coarsePaths = new WeakMap<Pt[], Pt[]>();
-  private readonly fullPaths = new Map<string, Pt[]>();
-  private readonly loadingPaths = new Set<string>();
-  private readonly failedPaths = new Set<string>(); // a 404/error is not retried on every idle
-  private readonly destroyed$ = new Subject<void>();
+  private readonly mediumPaths = new WeakMap<Pt[], Pt[]>();
   private routeArgs: { routes: DopRoute[]; showRoutes: boolean; focusId: string | null } = { routes: [], showRoutes: false, focusId: null };
   private stopMarkers: { marker: any; color: string; isFocus: boolean }[] = [];
   private geofenceCircles: any[] = [];
@@ -288,10 +232,8 @@ export class FleetMapComponent {
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
-      this.destroyed$.next();
       this.cancelFly();
       this.stopChevrons();
-      this.closeHover();
       this.tailPolyline?.setMap(null);
       this.tailPolyline = null;
       this.breadcrumbs.clear();
@@ -428,7 +370,6 @@ export class FleetMapComponent {
       this.mapContainer().nativeElement.addEventListener('wheel', () => { this.lastZoomAt = Date.now(); this.cancelFly(); }, { passive: true });
       this.map.addListener('dragstart', () => {
         this.cancelFly();
-        this.closeHover();
         this.zone.run(() => this.followPause.emit());
       });
       this.map.addListener('idle', () => {
@@ -494,16 +435,13 @@ export class FleetMapComponent {
         const entry = this.markers.get(v.id);
         if (!entry) {
           const newPos = { lat, lng };
-          const marker = new google.maps.Marker({ map: this.map, position: newPos, icon: this.vehicleIcon(v, color, alert, isSelected, isFocused, rotate, iconSize), label: this.vehicleLabel(v, isSelected), zIndex, optimized: !alert });
-          const created: MarkerEntry = { id: v.id, marker, vehicle: v, alert, position: newPos, rendered: { lat, lng, sig }, heading: rotate, bucket: -1 };
+          const marker = new google.maps.Marker({ map: this.map, position: newPos, icon: this.vehicleIcon(v, color, alert, isSelected, isFocused, rotate, iconSize), label: this.vehicleLabel(v, isSelected), zIndex, optimized: !alert, title: `${v.regNo} (${v.status.toUpperCase()})` });
+          const created: MarkerEntry = { id: v.id, marker, alert, position: newPos, rendered: { lat, lng, sig }, heading: rotate, bucket: -1 };
           marker.addListener('click', () => this.zone.run(() => this.vehicleSelect.emit(v.id)));
-          marker.addListener('mouseover', () => this.showHover(created));
-          marker.addListener('mouseout', () => this.closeHover());
           this.markers.set(v.id, created);
           continue;
         }
 
-        entry.vehicle = v;
         entry.alert = alert;
 
         if (entry.position.lat !== lat || entry.position.lng !== lng) entry.position = { lat, lng };
@@ -534,14 +472,12 @@ export class FleetMapComponent {
       for (const [id, entry] of this.markers.entries()) {
         if (!activeIds.has(id)) {
           this.stopGlide(entry);
-          if (this.hoverEntry === entry) this.closeHover();
           entry.marker.setMap(null);
           this.markers.delete(id);
         }
       }
       for (const id of this.breadcrumbs.keys()) if (!activeIds.has(id)) this.breadcrumbs.delete(id);
 
-      this.applyClusters(list, levels, selectedId, zoom);
       this.syncPulses();
       this.syncTail(selectedId);
     });
@@ -590,115 +526,6 @@ export class FleetMapComponent {
     if (this.tailPolyline.getMap() !== this.map) this.tailPolyline.setMap(this.map);
   }
 
-  private showHover(entry: MarkerEntry): void {
-    const v = entry.vehicle;
-    this.hoverInfo ??= new google.maps.InfoWindow({ disableAutoPan: true });
-    this.hoverEntry = entry;
-    const color = TRUCK_STATUS_COLOR[v.status] || TRUCK_STATUS_COLOR.running;
-    const pill = entry.alert ? `<span style="margin-left:6px;padding:1px 6px;border-radius:9px;color:#fff;font-size:10px;font-weight:700;background:${entry.alert === 'critical' ? '#E11D2E' : '#D97706'}">${entry.alert === 'critical' ? 'Critical' : 'Warning'}</span>` : '';
-    const status = v.status.charAt(0).toUpperCase() + v.status.slice(1);
-    this.hoverInfo.setContent(
-      `<div style="font:12px/1.5 system-ui,sans-serif;color:#111827;min-width:150px"><div><b>${esc(v.regNo)}</b>${pill}</div>` +
-        `<div><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${color};margin-right:5px"></span>${esc(status)} · ${esc(String(v.speedKmph))} km/h</div>` +
-        (v.routeName ? `<div>${esc(v.routeName)}</div>` : '') +
-        `<div style="color:#64748B">${esc(agoText(v.lastUpdate, Date.now()))}</div></div>`
-    );
-    this.hoverInfo.open({ map: this.map, anchor: entry.marker, shouldFocus: false });
-  }
-
-  private closeHover(): void {
-    this.hoverInfo?.close();
-    this.hoverEntry = null;
-  }
-
-  private clearClusters(): void {
-    for (const m of this.clusterMarkers) m.setMap(null);
-    this.clusterMarkers = [];
-  }
-
-  /** Groups nearby vehicles into alert-aware count badges below CLUSTER_MIN_ZOOM; selected truck stays solo. */
-  private applyClusters(list: DopVehicle[], levels: ReadonlyMap<string, AlertLevel>, selectedId: string | null, zoom: number): void {
-    this.clearClusters();
-    const showSolo = (entry: MarkerEntry) => {
-      if (entry.marker.getMap() !== this.map) entry.marker.setMap(this.map);
-    };
-    if (zoom >= CLUSTER_MIN_ZOOM) {
-      for (const entry of this.markers.values()) showSolo(entry);
-      return;
-    }
-
-    const candidates: { item: DopVehicle; lat: number; lng: number }[] = [];
-    for (const v of list) {
-      if (!v.position) continue;
-      const entry = this.markers.get(v.id);
-      if (!entry) continue;
-      if (v.id === selectedId) {
-        showSolo(entry);
-        continue;
-      }
-      candidates.push({ item: v, lat: entry.position.lat, lng: entry.position.lng });
-    }
-
-    for (const c of clusterPoints(candidates, zoom, CLUSTER_CELL_PX)) {
-      if (c.items.length < 2) {
-        const entry = this.markers.get(c.items[0].id);
-        if (entry) showSolo(entry);
-        continue;
-      }
-      let critical = 0, warning = 0;
-      const counts: ClusterStatusCounts = { running: 0, idle: 0, halted: 0, offline: 0 };
-      for (const v of c.items) {
-        const entry = this.markers.get(v.id);
-        if (entry) {
-          this.stopGlide(entry);
-          entry.marker.setMap(null);
-        }
-        const lvl = levels.get(v.id);
-        if (lvl === 'critical') critical++;
-        else if (lvl === 'warning') warning++;
-        counts[v.status === 'running' || v.status === 'idle' || v.status === 'halted' ? v.status : 'offline']++;
-      }
-      const hasCritical = critical > 0;
-      const zIndex = hasCritical ? 500 : warning ? 400 : 200;
-      const count = c.items.length;
-      const size = count >= 100 ? 42 : count >= 10 ? 38 : 34;
-      const r = size / 2;
-      const ringR = r - 3.5; // 5px ring stroke centred here
-      const circ = 2 * Math.PI * ringR;
-      const arcs = clusterDonutSegments(counts)
-        .map(s => `<circle cx="${r}" cy="${r}" r="${ringR}" fill="none" stroke="${s.color}" stroke-width="5" stroke-dasharray="${(s.endFrac - s.startFrac) * circ} ${circ}" stroke-dashoffset="${-s.startFrac * circ}" transform="rotate(-90 ${r} ${r})"/>`)
-        .join('');
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><circle cx="${r}" cy="${r}" r="${r - 0.5}" fill="#FFFFFF" stroke="#0F172A" stroke-opacity="0.25"/>${arcs}<circle cx="${r}" cy="${r}" r="${r - 7}" fill="${hasCritical ? '#E11D2E' : '#1E293B'}"/><text x="${r}" y="${r + 4}" text-anchor="middle" font-family="system-ui,sans-serif" font-size="${count >= 100 ? 11 : 12}" font-weight="700" fill="#FFFFFF">${count}</text></svg>`;
-      const center = { lat: c.lat, lng: c.lng };
-      const alertNote = critical || warning ? ` (${[critical && `${critical} critical`, warning && `${warning} warning`].filter(Boolean).join(', ')})` : '';
-      const mix = (['running', 'idle', 'halted', 'offline'] as const).filter(k => counts[k]).map(k => `${counts[k]} ${k[0].toUpperCase()}${k.slice(1)}`).join(', ');
-      const marker = new google.maps.Marker({
-        map: this.map,
-        position: center,
-        zIndex,
-        title: `${count} vehicles${alertNote}: ${mix}`,
-        icon: { url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`, scaledSize: new google.maps.Size(size, size), anchor: new google.maps.Point(r, r) },
-      });
-      const members = c.items.map(v => this.markers.get(v.id)?.position ?? v.position!);
-      marker.addListener('click', () => this.zone.runOutsideAngular(() => {
-        if (!this.map) return;
-        const bounds = new google.maps.LatLngBounds();
-        for (const pt of members) bounds.extend(pt);
-        const ne = bounds.getNorthEast(), sw = bounds.getSouthWest();
-        if (this.metersBetween({ lat: sw.lat(), lng: sw.lng() }, { lat: ne.lat(), lng: ne.lng() }) > 50) {
-          google.maps.event.addListenerOnce(this.map, 'idle', () => {
-            if (this.map.getZoom() > 13) this.map.setZoom(13);
-          });
-          this.map.fitBounds(bounds, { top: 80, bottom: 80, left: 80, right: 80 });
-        } else {
-          this.map.panTo(center);
-          this.map.setZoom(Math.min(14, (this.map.getZoom?.() ?? zoom) + 2));
-        }
-      }));
-      this.clusterMarkers.push(marker);
-    }
-  }
-
   private reduceMotion(): boolean {
     return typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
@@ -745,7 +572,7 @@ export class FleetMapComponent {
     }
     entry.movedAt = wall;
     // On a route bend the truck follows the polyline vertices at constant speed and turns with each segment.
-    const leg = routeLeg(this.routes(), from, to, routeId, this.fullPaths);
+    const leg = routeLeg(this.routes(), from, to, routeId);
     const cum = [0];
     leg?.forEach((p, i) => i && cum.push(cum[i - 1] + this.metersBetween(leg[i - 1], p)));
     this.glides.set(entry, { entry, from, to, fromHeading, toHeading, turn, t0, duration, leg, cum, prev: t0, iconAt });
@@ -933,9 +760,9 @@ export class FleetMapComponent {
         if (tier === 'coarse') {
           target = this.coarsePaths.get(basePath) ?? simplifyPath(basePath, COARSE_TOLERANCE_M);
           this.coarsePaths.set(basePath, target);
-        } else if (tier === 'full') {
-          target = this.fullPaths.get(r.id) ?? basePath;
-          this.fetchFullPath(r.id);
+        } else if (tier === 'medium') {
+          target = this.mediumPaths.get(basePath) ?? simplifyPath(basePath, MEDIUM_TOLERANCE_M);
+          this.mediumPaths.set(basePath, target);
         }
         const color = r.color || '#FFE600';
         const strokeOpacity = isFocus ? 1.0 : 0.52;
@@ -998,25 +825,6 @@ export class FleetMapComponent {
     this.chevronTimer = undefined;
   }
 
-  /** Loads a route's full path once (at most MAX_PATH_FETCHES in flight), then upgrades its polyline in place. */
-  private fetchFullPath(id: string): void {
-    const load = this.loadRoutePath();
-    if (!load || this.fullPaths.has(id) || this.loadingPaths.has(id) || this.failedPaths.has(id) || this.loadingPaths.size >= MAX_PATH_FETCHES) return;
-    this.loadingPaths.add(id);
-    load(id).pipe(take(1), takeUntil(this.destroyed$)).subscribe({
-      next: path => {
-        this.loadingPaths.delete(id);
-        if (path.length >= 2) this.fullPaths.set(id, path);
-        else this.failedPaths.add(id);
-        this.refreshPolylines();
-      },
-      error: () => {
-        this.loadingPaths.delete(id);
-        this.failedPaths.add(id);
-      },
-    });
-  }
-
   private fitBounds(): boolean {
     if (!this.map) return false;
     let fitted = false;
@@ -1065,8 +873,6 @@ export class FleetMapComponent {
       this.glideRaf = undefined;
     }
     this.glides.clear();
-    this.clearClusters();
-    this.closeHover();
     for (const p of this.pulseMarkers.values()) p.setMap(null);
     this.pulseMarkers.clear();
     for (const entry of this.markers.values()) {
