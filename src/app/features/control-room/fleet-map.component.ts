@@ -69,6 +69,20 @@ const ZOOM_QUIET_MS = 450; // follow stays out of the way while the user zooms
 
 type Pt = { lat: number; lng: number };
 
+const NEAR_DEG = 0.001; // about 100 m, a little over ROUTE_SNAP_M
+const boxes = new WeakMap<Pt[], [number, number, number, number]>();
+
+/** Cheap reject before a vertex-by-vertex snap: is p within the line's bounding box? */
+function nearLine(path: Pt[], p: Pt): boolean {
+  let box = boxes.get(path);
+  if (!box) {
+    box = [90, -90, 180, -180];
+    for (const q of path) box = [Math.min(box[0], q.lat), Math.max(box[1], q.lat), Math.min(box[2], q.lng), Math.max(box[3], q.lng)];
+    boxes.set(path, box);
+  }
+  return p.lat >= box[0] - NEAR_DEG && p.lat <= box[1] + NEAR_DEG && p.lng >= box[2] - NEAR_DEG && p.lng <= box[3] + NEAR_DEG;
+}
+
 /** The route vertices a truck passes between two pings, or null when it is off-route or the arc is not a plausible bend. */
 function routeLeg(routes: DopRoute[], a: Pt, b: Pt, routeId?: string): Pt[] | null {
   const k = 111_320 * Math.cos((a.lat * Math.PI) / 180);
@@ -92,7 +106,8 @@ function routeLeg(routes: DopRoute[], a: Pt, b: Pt, routeId?: string): Pt[] | nu
   const ordered = routeId ? [...routes.filter((r) => r.id === routeId), ...routes.filter((r) => r.id !== routeId)] : routes;
   for (const r of ordered) {
     const path = r.path?.length ? r.path : r.stops; // the same line drawRoutes draws
-    if (!path || path.length < 3) continue;
+    // Scanning every vertex of every route on each ping froze the page.
+    if (!path || path.length < 3 || !nearLine(path, a) || !nearLine(path, b)) continue;
     const sa = snap(path, a), sb = snap(path, b);
     if (sa.d > ROUTE_SNAP_M || sb.d > ROUTE_SNAP_M) continue;
     const fwd = sa.i + sa.u <= sb.i + sb.u;
@@ -502,6 +517,7 @@ export class FleetMapComponent {
 
     this.zone.runOutsideAngular(() => {
       const seenFences = new Set<string>();
+      const seenStops = new Set<string>();
 
       for (const r of routes) {
         const isFocus = r.id === focusId;
@@ -531,6 +547,10 @@ export class FleetMapComponent {
         const shouldDrawStops = focusId ? isFocus : showStops;
         if (shouldDrawStops) {
           for (const s of r.stops) {
+            // Many routes share a hub: one dot and one circle per place, not a stack of them.
+            const stopKey = `${s.lat},${s.lng}`;
+            if (seenStops.has(stopKey)) continue;
+            seenStops.add(stopKey);
             const stopColor = r.color || '#FFE600';
             const stopMarker = new google.maps.Marker({
               position: { lat: s.lat, lng: s.lng },
@@ -549,9 +569,8 @@ export class FleetMapComponent {
             this.stopMarkers.push(stopMarker);
 
             // Geofence Circle Boundary around each post office stop
-            const fenceKey = `${s.lat},${s.lng}`;
-            if (!seenFences.has(fenceKey)) {
-              seenFences.add(fenceKey);
+            if (!seenFences.has(stopKey)) {
+              seenFences.add(stopKey);
               const radius = s.radiusM || 150;
               const circle = new google.maps.Circle({
                 map: this.map,

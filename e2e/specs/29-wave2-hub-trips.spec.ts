@@ -1,7 +1,7 @@
 import { test, expect, Page } from '@playwright/test';
 
 // Wave 2 (Hub & Trips): replay noTelemetry / null coordinates, hub board refresh + offline + at-hub + unclosedOverdue,
-// trips it2TripRef / PUT edit / IST default date / new scheduled trip visible, routes UTC label + radius edit + no Delhi/120 defaults.
+// trips it2TripRef / PUT edit / IST default date / new scheduled trip visible, routes IST times + radius edit + no Delhi/120 defaults.
 // MOCKED-API (same pattern as spec 28): a live (non-demo) session against http://localhost:8080.
 const b64 = (o: unknown): string => Buffer.from(JSON.stringify(o)).toString('base64url');
 const token = `${b64({ alg: 'none' })}.${b64({ sub: '1', userName: 'QA Live', Roles: ['HQ_ADMIN'], exp: Math.floor(Date.now() / 1000) + 3600 })}.x`;
@@ -208,12 +208,12 @@ test.describe('routes setup', () => {
     return undefined;
   };
 
-  test('UTC label, dashes for null, radius edit 50-5000 m, no Delhi / 250 / 120 defaults', async ({ page }) => {
+  test('IST times, dashes for null, radius edit 50-5000 m, no Delhi / 250 / 120 defaults', async ({ page }) => {
     const api = await live(page, handler);
     await page.goto('/trips/routes');
     await expect(page.getByText('Karnataka · –')).toBeVisible(); // distance null: a dash, not "null km"
-    await expect(page.getByText('19:30 / 19:45 UTC')).toBeVisible();
-    await expect(page.getByText('Timetable times are in UTC')).toBeVisible();
+    await expect(page.getByText('01:00 / 01:15 IST')).toBeVisible();
+    await expect(page.getByText('Timetable times are in IST')).toBeVisible();
 
     await page.getByRole('button', { name: 'Geofence radius' }).click();
     const first = page.locator('#rad-0');

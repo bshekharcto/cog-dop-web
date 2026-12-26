@@ -6,6 +6,7 @@ import { catchError, of, switchMap } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
 import { DopFeed } from '../../data/dop-feed';
 import { DopScopeService } from '../../data/dop-scope.service';
+import { istToUtc, utcToIst } from './ist-times';
 import { simplifyToCap } from './path-simplify';
 import { DopRoute, LatLng, NewRouteStopInput, RouteKind } from '../../data/dop.models';
 import { BadgeComponent, CardComponent, DrawerComponent, EmptyStateComponent, Opt, SelectComponent, ToastService } from '../../ui';
@@ -89,9 +90,9 @@ function fullPath(route: any): LatLng[] {
               @if (r.stops.length === 0) {
                 <p class="text-xs text-ink-muted">No stops linked yet. Click Edit stops to attach hub geofences and timings.</p>
               } @else {
-                <p class="mb-1.5 text-[11px] text-ink-muted">Timetable times are in UTC (IST is UTC+5:30).</p>
+                <p class="mb-1.5 text-[11px] text-ink-muted">Timetable times are in IST.</p>
                 <ol class="space-y-1.5 text-xs">
-                  @for (st of r.stops; track $index) {
+                  @for (st of ist(r.stops); track $index) {
                     <li class="flex items-center justify-between gap-2 rounded-lg border border-line-soft bg-canvas/40 px-2.5 py-1.5">
                       <span class="flex min-w-0 items-center gap-2 font-medium text-ink">
                         <span class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface text-[11px] font-semibold text-ink-2">{{ $index + 1 }}</span>
@@ -99,7 +100,7 @@ function fullPath(route: any): LatLng[] {
                       </span>
                       <span class="shrink-0 tabular-nums text-ink-muted">
                         @if (st.plannedArrival || st.plannedDeparture) {
-                          {{ st.plannedArrival || '–' }} / {{ st.plannedDeparture || '–' }} UTC (D{{ st.day || 1 }})
+                          {{ st.plannedArrival || '–' }} / {{ st.plannedDeparture || '–' }} IST (D{{ st.day || 1 }})
                         } @else {
                           {{ st.radiusM == null ? '–' : st.radiusM + ' m' }}
                         }
@@ -156,7 +157,7 @@ function fullPath(route: any): LatLng[] {
 
         <div class="space-y-2 border-t border-line-soft pt-3">
           <div class="flex items-center justify-between">
-            <span class="text-sm font-medium text-ink">Ordered stops &amp; timetable (24-hour HH:MM, UTC)</span>
+            <span class="text-sm font-medium text-ink">Ordered stops &amp; timetable (24-hour HH:MM, IST)</span>
             <button type="button" class="btn btn-secondary !h-8 px-2.5 text-xs" (click)="addStop()">
               <lucide-icon [img]="icons.plus" class="h-3.5 w-3.5" aria-hidden="true" /> Add stop
             </button>
@@ -176,11 +177,11 @@ function fullPath(route: any): LatLng[] {
                 <ui-select [label]="'Stop ' + ($index + 1)" [options]="zoneOpts()" [value]="s.geofenceId" (valueChange)="patchStop($index, { geofenceId: $event })" placeholder="Select geofence" />
               </div>
               <div class="col-span-2">
-                <label class="label">Arrival (UTC)</label>
+                <label class="label">Arrival (IST)</label>
                 <input type="text" list="time24" inputmode="numeric" maxlength="5" placeholder="HH:MM" class="input !px-2 text-xs" [value]="s.plannedArrival" (change)="setTime($index, 'plannedArrival', $event)" />
               </div>
               <div class="col-span-2">
-                <label class="label">Depart (UTC)</label>
+                <label class="label">Depart (IST)</label>
                 <input type="text" list="time24" inputmode="numeric" maxlength="5" placeholder="HH:MM" class="input !px-2 text-xs" [value]="s.plannedDeparture" (change)="setTime($index, 'plannedDeparture', $event)" />
               </div>
               <div class="col-span-2">
@@ -327,6 +328,8 @@ export class RoutesSetupPage {
     this.rKind.set(v === 'MMS' ? 'MMS' : 'AIRTN');
   }
 
+  protected readonly ist = utcToIst;
+
   protected openNewRoute(): void {
     this.editingRoute.set(null);
     this.rName.set('');
@@ -342,7 +345,7 @@ export class RoutesSetupPage {
     this.editingRoute.set(r);
     const zones = this.zoneData()?.zones ?? [];
     this.stops.set(
-      r.stops.map(s => ({
+      utcToIst(r.stops).map(s => ({
         geofenceId: s.geofenceId || zones.find(z => z.name.toLowerCase() === s.name.toLowerCase())?.id || '',
         plannedArrival: s.plannedArrival ?? '',
         plannedDeparture: s.plannedDeparture ?? '',
@@ -433,7 +436,7 @@ export class RoutesSetupPage {
 
   protected save(): void {
     if (this.busy()) return;
-    const stopInputs: NewRouteStopInput[] = this.stops()
+    const stopInputs: NewRouteStopInput[] = istToUtc(this.stops())
       .filter(s => s.geofenceId)
       .map(s => ({
         geofenceId: s.geofenceId,

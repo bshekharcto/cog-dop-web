@@ -24,7 +24,7 @@ export function lastPacketFields(v: DopVehicle): PacketField[] {
     { field: 'IMEI_NUMBER', value: v.deviceImei || 'Not reported', meaning: 'Which device' },
     {
       field: 'time',
-      value: v.lastUpdate > 0 ? new Date(v.lastUpdate).toISOString().replace('T', ' ').slice(0, 19) + ' UTC' : 'Never reported',
+      value: v.lastUpdate > 0 ? new Date(v.lastUpdate + 19_800_000).toISOString().replace('T', ' ').slice(0, 19) + ' IST' : 'Never reported',
       meaning: 'GPS time of the packet',
     },
     {
