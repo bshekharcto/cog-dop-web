@@ -97,6 +97,12 @@ export function routeTierForZoom(zoom: number, isFocus: boolean): RouteTier {
   return isFocus || zoom >= 11 ? 'full' : zoom >= 8 ? 'overview' : 'coarse';
 }
 
+/** Hub dot size scaled by zoom so overview dots never hide trucks. */
+export function stopDotStyle(zoom: number, isFocus: boolean): { scale: number; strokeWeight: number } {
+  if (isFocus) return zoom >= 10 ? { scale: 5.5, strokeWeight: 2.5 } : { scale: 4, strokeWeight: 2 };
+  return zoom < 8 ? { scale: 2.5, strokeWeight: 1.5 } : zoom < 11 ? { scale: 3.5, strokeWeight: 2 } : { scale: 5, strokeWeight: 2.5 };
+}
+
 const COARSE_TOLERANCE_M = 1500;
 const MAX_PATH_FETCHES = 10;
 
@@ -193,15 +199,16 @@ export class FleetMapComponent {
   private readonly glides = new Map<MarkerEntry, GlideState>();
   private glideRaf: number | undefined;
   private lastGlideFrame = 0;
-  private readonly routePolylines = new Map<string, { polyline: any; tier: RouteTier; pathRef: Pt[]; color: string; isFocus: boolean }>();
+  private readonly routePolylines = new Map<string, { polyline: any; tier: RouteTier; pathRef: Pt[]; color: string; isFocus: boolean; weight: number }>();
   private readonly coarsePaths = new WeakMap<Pt[], Pt[]>();
   private readonly fullPaths = new Map<string, Pt[]>();
   private readonly loadingPaths = new Set<string>();
   private readonly failedPaths = new Set<string>(); // a 404/error is not retried on every idle
   private readonly destroyed$ = new Subject<void>();
   private routeArgs: { routes: DopRoute[]; showRoutes: boolean; focusId: string | null } = { routes: [], showRoutes: false, focusId: null };
-  private stopMarkers: any[] = [];
+  private stopMarkers: { marker: any; color: string; isFocus: boolean }[] = [];
   private geofenceCircles: any[] = [];
+  private lastStopZoomTier = -1;
   private lastFitKey = '';
   private lastFocusedId: string | null = null;
   private lastZoomAt = 0;
@@ -320,6 +327,7 @@ export class FleetMapComponent {
       this.map.addListener('idle', () => {
         this.viewBounds = this.paddedBounds();
         this.refreshPolylines();
+        this.refreshStopSizes();
         if (this.lastUpdate) this.updateVehicles(...this.lastUpdate);
       });
       setTimeout(() => {
@@ -372,7 +380,8 @@ export class FleetMapComponent {
         const known = this.markers.get(v.id);
         const rotate = v.status === 'running' || !known ? v.heading : known.heading; // stopped trucks keep their last heading
         const sig = `${v.regNo}|${v.status}|${rotate}|${alert ?? ''}|${isSelected}|${isFocused}${isFocused ? `|${v.speedKmph}` : ''}|${iconSize}`;
-        const zIndex = isSelected ? 1000 : alert ? 30 : 20;
+        // Keep trucks above stops (15/35), routes (10/25), and geofences (4/8).
+        const zIndex = isSelected ? 1000 : alert ? 300 : 100;
 
         const entry = this.markers.get(v.id);
         if (!entry) {
@@ -551,6 +560,8 @@ export class FleetMapComponent {
     this.clearStops();
     if (!this.map || (!showStops && !focusId)) return;
 
+    const zoom = this.map.getZoom?.() ?? 5;
+    this.lastStopZoomTier = this.stopZoomTier(zoom);
     this.zone.runOutsideAngular(() => {
       const seenFences = new Set<string>();
       const seenStops = new Set<string>();
@@ -574,16 +585,9 @@ export class FleetMapComponent {
               map: this.map,
               title: `Stop: ${s.name}`,
               zIndex: isFocus ? 35 : 15,
-              icon: {
-                path: google.maps.SymbolPath.CIRCLE,
-                scale: isFocus ? 6.5 : 5,
-                fillColor: '#FFFFFF',
-                fillOpacity: 1,
-                strokeColor: stopColor,
-                strokeWeight: isFocus ? 3 : 2.5,
-              },
+              icon: this.stopIcon(stopColor, zoom, isFocus),
             });
-            this.stopMarkers.push(stopMarker);
+            this.stopMarkers.push({ marker: stopMarker, color: stopColor, isFocus });
 
             // Geofence Circle Boundary around each post office stop
             if (!seenFences.has(stopKey)) {
@@ -598,13 +602,33 @@ export class FleetMapComponent {
                 strokeWeight: isFocus ? 2.5 : 2,
                 fillColor: stopColor,
                 fillOpacity: isFocus ? 0.28 : 0.2,
-                zIndex: isFocus ? 25 : 5,
+                zIndex: isFocus ? 8 : 4,
               });
               this.geofenceCircles.push(circle);
             }
           }
         }
       }
+    });
+  }
+
+  private stopZoomTier(zoom: number): number {
+    return zoom < 8 ? 0 : zoom < 10 ? 1 : zoom < 11 ? 2 : 3;
+  }
+
+  private stopIcon(color: string, zoom: number, isFocus: boolean): object {
+    const { scale, strokeWeight } = stopDotStyle(zoom, isFocus);
+    return { path: google.maps.SymbolPath.CIRCLE, scale, fillColor: '#FFFFFF', fillOpacity: 1, strokeColor: color, strokeWeight };
+  }
+
+  private refreshStopSizes(): void {
+    if (!this.map || !this.stopMarkers.length) return;
+    const zoom = this.map.getZoom?.() ?? 5;
+    const tier = this.stopZoomTier(zoom);
+    if (tier === this.lastStopZoomTier) return;
+    this.lastStopZoomTier = tier;
+    this.zone.runOutsideAngular(() => {
+      for (const s of this.stopMarkers) s.marker.setIcon(this.stopIcon(s.color, zoom, s.isFocus));
     });
   }
 
@@ -641,26 +665,29 @@ export class FleetMapComponent {
           this.fetchFullPath(r.id);
         }
         const color = r.color || '#FFE600';
+        const strokeOpacity = isFocus ? 1.0 : 0.52;
+        const strokeWeight = isFocus ? 5.5 : zoom >= 10 ? 3.5 : 2.5;
+        const zIndex = isFocus ? 25 : 10;
         if (!entry) {
           const polyline = new google.maps.Polyline({
             path: target,
             geodesic: false,
             clickable: false,
             strokeColor: color,
-            strokeOpacity: isFocus ? 1.0 : 0.95,
-            strokeWeight: isFocus ? 6.5 : 4.5,
+            strokeOpacity,
+            strokeWeight,
             map: this.map,
-            zIndex: isFocus ? 30 : 10,
+            zIndex,
           });
-          this.routePolylines.set(r.id, { polyline, tier, pathRef: target, color, isFocus });
+          this.routePolylines.set(r.id, { polyline, tier, pathRef: target, color, isFocus, weight: strokeWeight });
           continue;
         }
         if (entry.polyline.getMap() !== this.map) entry.polyline.setMap(this.map);
         if (entry.pathRef !== target || entry.tier !== tier) entry.polyline.setPath(target);
-        if (entry.isFocus !== isFocus || entry.color !== color) {
-          entry.polyline.setOptions({ strokeColor: color, strokeOpacity: isFocus ? 1.0 : 0.95, strokeWeight: isFocus ? 6.5 : 4.5, zIndex: isFocus ? 30 : 10 });
+        if (entry.isFocus !== isFocus || entry.color !== color || entry.weight !== strokeWeight) {
+          entry.polyline.setOptions({ strokeColor: color, strokeOpacity, strokeWeight, zIndex });
         }
-        Object.assign(entry, { tier, pathRef: target, color, isFocus });
+        Object.assign(entry, { tier, pathRef: target, color, isFocus, weight: strokeWeight });
       }
       for (const [id, entry] of this.routePolylines) {
         if (!ids.has(id)) {
@@ -745,10 +772,11 @@ export class FleetMapComponent {
   }
 
   private clearStops(): void {
-    for (const s of this.stopMarkers) s.setMap(null);
+    for (const s of this.stopMarkers) s.marker.setMap(null);
     for (const c of this.geofenceCircles) c.setMap(null);
     this.stopMarkers = [];
     this.geofenceCircles = [];
+    this.lastStopZoomTier = -1;
   }
 
   private clearRoutes(): void {
