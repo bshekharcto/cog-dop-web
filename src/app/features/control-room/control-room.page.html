@@ -8,7 +8,7 @@
   [class.w-screen]="isFullscreen()">
 
   <!-- Command Header: High-Density Executive Telemetry Bar (Always visible in normal & full screen!) -->
-  <div class="flex flex-wrap items-center gap-2 rounded-xl border border-line/80 bg-surface/95 px-3 py-1.5 shadow-xs backdrop-blur-md shrink-0">
+  <div class="flex flex-wrap items-center gap-2 rounded-xl border border-line/80 bg-surface px-3 py-1.5 shadow-xs shrink-0">
     <!-- The app header holds the circle picker; Full View covers the header, so it needs its own. -->
     @if (isFullscreen()) {
       <div class="w-36"><ui-select label="Circle" [options]="circleOptions()" [value]="circle()" (valueChange)="scope.set($event)" /></div>
@@ -36,7 +36,7 @@
       <div class="flex h-7 items-center gap-1 rounded-lg border border-line/70 bg-surface pl-2.5 pr-1">
         <span class="inline-flex items-center gap-1.5 text-[11px] font-bold"
           [class]="stale() || failed() ? 'text-warn' : 'text-good'">
-          <span class="h-2 w-2 rounded-full bg-current animate-pulse" aria-hidden="true"></span>
+          <span class="h-2 w-2 rounded-full bg-current" aria-hidden="true"></span>
           {{ failed() ? 'Offline' : stale() ? 'Latency ' + ageText() : 'Live · ' + ageText() }}
         </span>
         <button type="button" (click)="refreshNow()" class="flex h-5 w-5 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-canvas hover:text-ink" title="Refresh from server" aria-label="Refresh from server">
@@ -64,7 +64,7 @@
   <div class="relative flex min-h-0 flex-1 overflow-hidden rounded-xl border border-line/80 bg-surface shadow-card">
     <!-- Collapsible telemetry list sidebar with glassmorphism header -->
     @if (listOpen() && !selectedId()) {
-      <aside class="absolute inset-y-0 left-0 z-20 flex w-[min(340px,94%)] flex-col border-r border-line bg-surface/98 backdrop-blur-md lg:static lg:w-80 lg:shrink-0" aria-label="Vehicles">
+      <aside class="absolute inset-y-0 left-0 z-20 flex w-[min(340px,94%)] flex-col border-r border-line bg-surface lg:static lg:w-80 lg:shrink-0" aria-label="Vehicles">
         <div class="space-y-2 border-b border-line/70 p-3 bg-canvas/40">
           <div class="flex items-center gap-1.5">
             <label class="relative block flex-1">
@@ -138,13 +138,13 @@
     <!-- Map Canvas Area -->
     <div class="relative min-w-0 flex-1">
       <app-fleet-map #fleetMap [vehicles]="filtered()" [alerts]="levels()" [selectedId]="selectedId()" [routes]="routes()"
-        [showVehicles]="showVehicles()" [showRoutes]="showRoutes()" [showStops]="showStops()" [focusRouteId]="focusRouteId()"
+        [loadRoutePath]="loadRoutePath" [showVehicles]="showVehicles()" [showRoutes]="showRoutes()" [showStops]="showStops()" [focusRouteId]="focusRouteId()"
         [isFocusedView]="isFocusedView()" [mapType]="mapType()" [fitKey]="fitKey()" [pollSeconds]="feed.pollSeconds" [padRight]="0" [following]="following()" (followPause)="following.set(false)" (vehicleSelect)="select($event)" />
 
       <!-- Edge handle tab attached to the fleet drawer (Google Maps style) -->
       @if (selectedId()) {
         <button type="button" (click)="detailOpen.set(!detailOpen())"
-          class="absolute left-0 top-1/2 z-10 -translate-y-1/2 flex h-14 w-5 items-center justify-center rounded-r-lg border border-l-0 border-line bg-surface/95 text-ink-2 shadow-card backdrop-blur-sm transition-colors hover:bg-canvas hover:text-ink"
+          class="absolute left-0 top-1/2 z-10 -translate-y-1/2 flex h-14 w-5 items-center justify-center rounded-r-lg border border-l-0 border-line bg-surface text-ink-2 shadow-card transition-colors hover:bg-canvas hover:text-ink"
           [attr.aria-label]="detailOpen() ? 'Hide vehicle details' : 'Show vehicle details'"
           [attr.aria-expanded]="detailOpen()"
           [title]="detailOpen() ? 'Hide vehicle details' : 'Show vehicle details'">
@@ -152,7 +152,7 @@
         </button>
       } @else {
         <button type="button" (click)="toggleList()"
-          class="absolute left-0 top-1/2 z-10 -translate-y-1/2 flex h-14 w-5 items-center justify-center rounded-r-lg border border-l-0 border-line bg-surface/95 text-ink-2 shadow-card backdrop-blur-sm transition-colors hover:bg-canvas hover:text-ink"
+          class="absolute left-0 top-1/2 z-10 -translate-y-1/2 flex h-14 w-5 items-center justify-center rounded-r-lg border border-l-0 border-line bg-surface text-ink-2 shadow-card transition-colors hover:bg-canvas hover:text-ink"
           [attr.aria-label]="listOpen() ? 'Hide fleet' : 'Show fleet (' + filtered().length + ')'"
           [attr.aria-expanded]="listOpen()"
           [title]="listOpen() ? 'Hide fleet' : 'Show fleet (' + filtered().length + ')'">

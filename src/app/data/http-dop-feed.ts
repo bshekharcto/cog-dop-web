@@ -211,8 +211,11 @@ export class HttpDopFeed extends DopFeed {
     const hit = this.routePathCache.get(routeId);
     if (hit) return of(hit);
     return this.http
-      .get<LatLng[]>(`${this.api}/dop/routes/${encodeURIComponent(routeId)}/path`)
-      .pipe(tap(path => this.routePathCache.set(routeId, path)));
+      .get<{ polyline: string } | LatLng[]>(`${this.api}/dop/routes/${encodeURIComponent(routeId)}/path`, { params: { format: 'polyline' } })
+      .pipe(
+        map(res => (Array.isArray(res) ? res : decodePolyline(res.polyline))),
+        tap(path => this.routePathCache.set(routeId, path))
+      );
   }
 
   /** GET with a short per-circle+query cache (30 s); Refresh buttons and writes call clearAnalyticsCache(). Not for live data. */
@@ -767,6 +770,27 @@ export class HttpDopFeed extends DopFeed {
   override endTrip(tripId: string): Observable<DopTrip> {
     return this.http.post<DopTrip>(`${this.api}/dop/trips/${encodeURIComponent(tripId)}/end`, {}).pipe(tap(() => this.clearAnalyticsCache()));
   }
+}
+
+/** Standard Google Encoded Polyline decoder (1e5 precision). */
+export function decodePolyline(encoded: string): LatLng[] {
+  const out: LatLng[] = [];
+  let i = 0, lat = 0, lng = 0;
+  const next = (): number => {
+    let shift = 0, result = 0, b: number;
+    do {
+      b = encoded.charCodeAt(i++) - 63;
+      result |= (b & 0x1f) << shift;
+      shift += 5;
+    } while (b >= 0x20 && i < encoded.length);
+    return result & 1 ? ~(result >> 1) : result >> 1;
+  };
+  while (i < encoded.length) {
+    lat += next();
+    lng += next();
+    out.push({ lat: lat / 1e5, lng: lng / 1e5 });
+  }
+  return out;
 }
 
 /** The server sends null for what a device has not reported; the DopDevice model (and every screen) means "not reported" by a missing field (BUG-33). */

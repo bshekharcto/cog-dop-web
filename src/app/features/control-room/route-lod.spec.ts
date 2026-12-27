@@ -1,14 +1,28 @@
+import { decodePolyline } from '../../data/http-dop-feed';
 import { intersectsBounds, pushBreadcrumb, routeBox, routeTierForZoom, stopDotStyle } from './fleet-map.component';
 
 describe('routeTierForZoom', () => {
-  it('thins to 1000 m far out, 250 m at state zoom, full 25 m from zoom 8 or focused', () => {
+  it('uses 4 tiers: coarse <6, medium 6-7, overview 8-9, full from 10 or when focused', () => {
     expect(routeTierForZoom(4, false)).toBe('coarse');
     expect(routeTierForZoom(5.9, false)).toBe('coarse');
     expect(routeTierForZoom(6, false)).toBe('medium');
     expect(routeTierForZoom(7.9, false)).toBe('medium');
-    expect(routeTierForZoom(8, false)).toBe('full');
-    expect(routeTierForZoom(11, false)).toBe('full');
+    expect(routeTierForZoom(8, false)).toBe('overview');
+    expect(routeTierForZoom(9.9, false)).toBe('overview');
+    expect(routeTierForZoom(10, false)).toBe('full');
     expect(routeTierForZoom(4, true)).toBe('full');
+  });
+});
+
+describe('decodePolyline', () => {
+  it('decodes the canonical Google example and an empty string', () => {
+    const pts = decodePolyline('_p~iF~ps|U_ulLnnqC_mqNvxq`@');
+    expect(pts.length).toBe(3);
+    [[38.5, -120.2], [40.7, -120.95], [43.252, -126.453]].forEach(([lat, lng], i) => {
+      expect(pts[i].lat).toBeCloseTo(lat, 5);
+      expect(pts[i].lng).toBeCloseTo(lng, 5);
+    });
+    expect(decodePolyline('')).toEqual([]);
   });
 });
 
