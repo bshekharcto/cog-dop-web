@@ -94,6 +94,11 @@ export function intersectsBounds(box: [number, number, number, number], bounds: 
 export type RouteTier = 'coarse' | 'medium' | 'full';
 
 /** Single-call route LOD: 500 m at India zoom, 100 m at state zoom, 100% raw DB coordinates from zoom 8+ or when focused. */
+/** Route dropdown filter (filterId) hides others; a selected vehicle's focus only adds its own route on top of the layer toggle. */
+export function shouldDrawRouteLayer(isFocus: boolean, layerOn: boolean, filterId: string | null): boolean {
+  return filterId ? isFocus : (layerOn || isFocus);
+}
+
 export function routeTierForZoom(zoom: number, isFocus: boolean): RouteTier {
   return isFocus || zoom >= 8 ? 'full' : zoom >= 6 ? 'medium' : 'coarse';
 }
@@ -200,6 +205,7 @@ export class FleetMapComponent {
   readonly showRoutes = input(false);
   readonly showStops = input(false);
   readonly focusRouteId = input<string | null>(null);
+  readonly filterRouteId = input<string | null>(null);
   readonly isFocusedView = input(false);
   readonly mapType = input<MapType>('roadmap');
   readonly fitKey = input('');
@@ -221,7 +227,7 @@ export class FleetMapComponent {
   private readonly routePolylines = new Map<string, { polyline: any; tier: RouteTier; pathRef: Pt[]; color: string; isFocus: boolean; weight: number }>();
   private readonly coarsePaths = new WeakMap<Pt[], Pt[]>();
   private readonly mediumPaths = new WeakMap<Pt[], Pt[]>();
-  private routeArgs: { routes: DopRoute[]; showRoutes: boolean; focusId: string | null } = { routes: [], showRoutes: false, focusId: null };
+  private routeArgs: { routes: DopRoute[]; showRoutes: boolean; focusId: string | null; filterId: string | null } = { routes: [], showRoutes: false, focusId: null, filterId: null };
   private stopMarkers: { marker: any; color: string; isFocus: boolean; lat: number; lng: number; radius: number; tier: number; circle?: any }[] = [];
   private isDragging = false;
   private lastFitKey = '';
@@ -288,7 +294,7 @@ export class FleetMapComponent {
     // Draw route paths & stops/geofences
     effect(() => {
       if (!this.mapReady()) return;
-      this.drawRoutes(this.routes(), this.showRoutes(), this.showStops(), this.focusRouteId());
+      this.drawRoutes(this.routes(), this.showRoutes(), this.showStops(), this.focusRouteId(), this.filterRouteId());
     });
 
     // Map / Satellite, live (cloud style applies via DOP_VECTOR_MAP_ID)
@@ -585,8 +591,8 @@ export class FleetMapComponent {
     );
   }
 
-  private drawRoutes(routes: DopRoute[], showRoutes: boolean, showStops: boolean, focusId: string | null): void {
-    this.routeArgs = { routes, showRoutes, focusId };
+  private drawRoutes(routes: DopRoute[], showRoutes: boolean, showStops: boolean, focusId: string | null, filterId: string | null): void {
+    this.routeArgs = { routes, showRoutes, focusId, filterId };
     this.refreshPolylines();
     this.clearStops();
     if (!this.map || (!showStops && !focusId)) return;
@@ -600,9 +606,8 @@ export class FleetMapComponent {
         const isFocus = r.id === focusId;
 
         // Stops & Geofences:
-        // When a route is focused, ALWAYS draw its stops & geofences so the user clearly sees origin, transit hubs, and destination!
-        // When no route is focused, draw if showStops is enabled.
-        const shouldDrawStops = focusId ? isFocus : showStops;
+        // The focused route always shows its stops; other routes' stops stay unless the route dropdown filters them out.
+        const shouldDrawStops = shouldDrawRouteLayer(isFocus, showStops, filterId);
         if (shouldDrawStops) {
           for (const s of r.stops) {
             // Many routes share a hub: one dot and one circle per place, not a stack of them.
@@ -680,7 +685,7 @@ export class FleetMapComponent {
    */
   private refreshPolylines(): void {
     if (!this.map) return;
-    const { routes, showRoutes, focusId } = this.routeArgs;
+    const { routes, showRoutes, focusId, filterId } = this.routeArgs;
     const zoom = this.map.getZoom?.() ?? 5;
     const vb = this.viewBounds;
     const view = vb ? { north: vb.getNorthEast().lat(), east: vb.getNorthEast().lng(), south: vb.getSouthWest().lat(), west: vb.getSouthWest().lng() } : null;
@@ -693,7 +698,7 @@ export class FleetMapComponent {
         const basePath: Pt[] | undefined = r.path?.length ? r.path : r.stops;
         const tier = routeTierForZoom(zoom, isFocus);
         // Off-screen lines are only detached (cheap to re-attach); coarse lines are few points, so they stay.
-        const hidden = !(focusId ? isFocus : showRoutes) || !basePath || basePath.length < 2 || (!isFocus && tier !== 'coarse' && !intersectsBounds(routeBox(basePath), view));
+        const hidden = !shouldDrawRouteLayer(isFocus, showRoutes, filterId) || !basePath || basePath.length < 2 || (!isFocus && tier !== 'coarse' && !intersectsBounds(routeBox(basePath), view));
         if (hidden) {
           entry?.polyline.setMap(null);
           continue;

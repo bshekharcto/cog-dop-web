@@ -1,5 +1,22 @@
 import { decodePolyline } from '../../data/http-dop-feed';
-import { intersectsBounds, routeBox, routeTierForZoom, stopDotStyle } from './fleet-map.component';
+import { intersectsBounds, routeBox, routeTierForZoom, shouldDrawRouteLayer, stopDotStyle } from './fleet-map.component';
+
+describe('shouldDrawRouteLayer', () => {
+  it('keeps other routes and stops visible when a vehicle is focused (no dropdown filter)', () => {
+    expect(shouldDrawRouteLayer(false, true, null)).toBe(true);
+    expect(shouldDrawRouteLayer(true, true, null)).toBe(true);
+  });
+
+  it('hides other routes and stops when the route dropdown filter is set', () => {
+    expect(shouldDrawRouteLayer(false, true, 'r1')).toBe(false);
+    expect(shouldDrawRouteLayer(true, true, 'r1')).toBe(true);
+  });
+
+  it('still shows the focused route when the layer toggle is off', () => {
+    expect(shouldDrawRouteLayer(true, false, null)).toBe(true);
+    expect(shouldDrawRouteLayer(false, false, null)).toBe(false);
+  });
+});
 
 describe('routeTierForZoom', () => {
   it('thins to 500 m at India zoom, 100 m at state zoom, raw DB path from zoom 8+ or focused', () => {

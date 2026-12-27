@@ -149,6 +149,7 @@ export class ControlRoomPage {
   });
   protected readonly selectedAlerts = computed(() => this.openAlerts().filter(a => a.vehicleId === this.selectedId()));
   protected readonly focusRouteId = computed(() => this.routeId() || this.selected()?.routeId || null);
+  protected readonly filterRouteId = computed(() => this.routeId() || null);
   protected readonly isFocusedView = computed(() => this.circle() !== 'all' || !!this.routeId() || !!this.selectedId());
   protected readonly fitKey = computed(() => `${this.status()}|${this.routeId()}|${this.query().trim()}|${this.alertsOnly()}|${this.fitN()}|${this.circle()}`);
   protected readonly filtering = computed(() => this.status() !== 'all' || !!this.routeId() || !!this.query() || this.alertsOnly());

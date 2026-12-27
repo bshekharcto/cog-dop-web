@@ -138,7 +138,7 @@
     <!-- Map Canvas Area -->
     <div class="relative min-w-0 flex-1">
       <app-fleet-map #fleetMap [vehicles]="filtered()" [alerts]="levels()" [selectedId]="selectedId()" [routes]="routes()"
-        [showVehicles]="showVehicles()" [showRoutes]="showRoutes()" [showStops]="showStops()" [focusRouteId]="focusRouteId()"
+        [showVehicles]="showVehicles()" [showRoutes]="showRoutes()" [showStops]="showStops()" [focusRouteId]="focusRouteId()" [filterRouteId]="filterRouteId()"
         [isFocusedView]="isFocusedView()" [mapType]="mapType()" [fitKey]="fitKey()" [pollSeconds]="feed.pollSeconds" [padRight]="0" [following]="following()" (followPause)="following.set(false)" (vehicleSelect)="select($event)" />
 
       <!-- Edge handle tab attached to the fleet drawer (Google Maps style) -->
