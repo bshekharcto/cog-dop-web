@@ -42,18 +42,16 @@ const arc = (r: number, at: number): string => {
 
 /**
  * Top-down India Post box truck (exact b901e10 geometry), nose pointing up.
- * Alerted trucks show 4-sided pulsing signal arcs (SMIL, needs a non-optimized marker).
+ * Alerted trucks show 4-sided static signal arcs.
  */
 export function truckSvg(o: TruckOpts = {}): string {
   const stops = o.status
     ? TRUCK_PALETTE[o.status] ?? [shade(o.status, 1.05), shade(o.status, 0.72), shade(o.status, 0.82), o.status, shade(o.status, 0.55), '#FFFFFF']
     : DEFAULT_TRUCK_STOPS;
   const [c0, c1, r0, r1, rib, stripe] = stops;
-  const still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const signal = (r: number, begin: string): string => {
+  const signal = (r: number): string => {
     const d = [0, 90, 180, 270].map(at => arc(r, at)).join('');
-    return `<g>${still ? '' : `<animate attributeName="opacity" values="1;.18;1" dur="1.15s" begin="${begin}" repeatCount="indefinite"/>`}` +
-      `<path d="${d}" stroke="#fff" stroke-width="4.2" stroke-opacity="0.92"/><path d="${d}" stroke="${o.alert}" stroke-width="2.3"/></g>`;
+    return `<g><path d="${d}" stroke="#fff" stroke-width="4.2" stroke-opacity="0.92"/><path d="${d}" stroke="${o.alert}" stroke-width="2.3"/></g>`;
   };
   // Leave room round the truck for the alert arcs; truckIcon() scales so the truck keeps its size.
   const [box, size] = o.alert ? ['-7 -7 54 54', 54] : ['0 0 40 40', 40];
@@ -62,11 +60,10 @@ export function truckSvg(o: TruckOpts = {}): string {
     `<defs>` +
     `<linearGradient id="r" x1="0" x2="1"><stop offset="0" stop-color="${r0}"/><stop offset=".5" stop-color="${r1}"/><stop offset="1" stop-color="${r0}"/></linearGradient>` +
     `<linearGradient id="c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c0}"/><stop offset="1" stop-color="${c1}"/></linearGradient>` +
-    `<filter id="b" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.3"/></filter>` +
     `</defs>` +
-    (o.alert ? `<g fill="none" stroke-linecap="round">${signal(20, '0s')}${signal(25, '.35s')}</g>` : '') +
+    (o.alert ? `<g fill="none" stroke-linecap="round">${signal(20)}${signal(25)}</g>` : '') +
     `<g transform="rotate(${Math.round(o.heading ?? 0)} 20 20)">` +
-    `<ellipse cx="21.2" cy="21.8" rx="9.6" ry="17.6" fill="#000" opacity=".3" filter="url(#b)"/>` +
+    `<ellipse cx="21.2" cy="21.8" rx="9.6" ry="17.6" fill="#000" opacity=".24"/>` +
     `<rect x="12" y="8" width="1.5" height="2.8" rx=".7" fill="#2B2F38"/><rect x="26.5" y="8" width="1.5" height="2.8" rx=".7" fill="#2B2F38"/>` +
     `<rect x="12.5" y="14.2" width="15" height="22.8" rx="2" fill="url(#r)"/>` +
     `<path d="M14 19h12M14 23.5h12M14 28h12M14 32.5h12" stroke="${rib}" stroke-width=".6" opacity=".35"/>` +

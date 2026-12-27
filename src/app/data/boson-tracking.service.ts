@@ -22,7 +22,7 @@ const NEW_HOST_MAX_FAILURES = 3;
 const REAUTH_JITTER_MS = 15_000;
 const MAX_BACKOFF_MS = 30_000;
 /** Packets are held this long and emitted as one batch holding only the newest packet per IMEI. */
-const LIVE_FLUSH_MS = 500;
+const LIVE_FLUSH_MS = 1200;
 /** A tab hidden this long closes its socket (frees a Boson connection); it reconnects the moment the tab is visible again. */
 const HIDDEN_DISCONNECT_MS = 3 * 60_000;
 

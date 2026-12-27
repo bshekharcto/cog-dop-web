@@ -217,7 +217,7 @@ function fullPath(route: any): LatLng[] {
               [title]="stopsUnchanged() ? 'Redraw the stored road line from Google Maps without changing stops' : 'Stops changed: Save already refreshes the road line'">Regenerate road</button>
           }
           <button type="button" class="btn btn-secondary" (click)="drawerOpen.set(false)" [disabled]="busy()">Cancel</button>
-          <button type="submit" class="btn btn-primary" [disabled]="busy()">{{ busy() ? 'Saving...' : 'Save' }}</button>
+          <button type="submit" class="btn btn-primary" [disabled]="busy() || gRoute().state === 'loading'">{{ busy() ? 'Saving...' : 'Save' }}</button>
         </div>
       </form>
     </ui-drawer>

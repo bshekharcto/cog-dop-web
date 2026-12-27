@@ -15,6 +15,7 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
+import { Observable, Subject, take, takeUntil } from 'rxjs';
 import { DopRoute, DopVehicle } from '../../data/dop.models';
 import { DOP_VECTOR_MAP_ID, MapType, mapViewOptions } from '../../ui/map-styles';
 import { TRUCK_STATUS_COLOR, truckIcon, truckSizeForZoom } from '../../ui/truck-icon';
@@ -91,11 +92,11 @@ export function intersectsBounds(box: [number, number, number, number], bounds: 
   return !bounds || (box[0] <= bounds.north && box[1] >= bounds.south && box[2] <= bounds.east && box[3] >= bounds.west);
 }
 
-export type RouteTier = 'coarse' | 'medium' | 'full';
+export type RouteTier = 'coarse' | 'medium' | 'overview' | 'full';
 
-/** Single-call route LOD: thinned to 1000 m at India zoom, 250 m at state zoom, full 25 m path from zoom 8+ or when focused. */
+/** Route LOD: 1000 m thinned at India zoom, 250 m at state zoom, backend 25 m overview at 8-9, exact 2 m path from zoom 10 or when focused. */
 export function routeTierForZoom(zoom: number, isFocus: boolean): RouteTier {
-  return isFocus || zoom >= 8 ? 'full' : zoom >= 6 ? 'medium' : 'coarse';
+  return isFocus || zoom >= 10 ? 'full' : zoom >= 8 ? 'overview' : zoom >= 6 ? 'medium' : 'coarse';
 }
 
 /** Hub dot size scaled by zoom so overview dots never hide trucks. */
@@ -111,11 +112,10 @@ export function pushBreadcrumb(trail: Pt[], next: Pt, maxPoints = 20): Pt[] {
   return [...trail, next].slice(-maxPoints);
 }
 
-const MAX_PULSE_MARKERS = 15;
-const PULSE_SIZE = 60;
-const PULSE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="${PULSE_SIZE}" height="${PULSE_SIZE}" viewBox="0 0 60 60"><circle cx="30" cy="30" r="10" fill="none" stroke="#E11D2E" stroke-width="3"><animate attributeName="r" from="10" to="28" dur="1.6s" repeatCount="indefinite"/><animate attributeName="opacity" from="0.75" to="0" dur="1.6s" repeatCount="indefinite"/></circle></svg>`;
 const CHEVRON_STEP_MS = 80;
 
+const MAX_PATH_FETCHES = 6;
+const GEOFENCE_MIN_ZOOM = 12;
 const COARSE_TOLERANCE_M = 1000;
 const MEDIUM_TOLERANCE_M = 250;
 
@@ -126,7 +126,12 @@ function nearLine(path: Pt[], p: Pt): boolean {
 }
 
 /** The route vertices a truck passes between two pings, or null when it is off-route or the arc is not a plausible bend. */
-function routeLeg(routes: DopRoute[], a: Pt, b: Pt, routeId?: string): Pt[] | null {
+function routeLeg(routes: DopRoute[], fullPaths: ReadonlyMap<string, Pt[]>, a: Pt, b: Pt, routeId?: string): Pt[] | null {
+  const r = routeId ? routes.find(x => x.id === routeId) : undefined;
+  if (!r) return null;
+  const path = fullPaths.get(r.id) ?? (r.path?.length ? r.path : r.stops);
+  // Scanning every vertex of every route on each ping froze the page.
+  if (!path || path.length < 3 || !nearLine(path, a) || !nearLine(path, b)) return null;
   const k = 111_320 * Math.cos((a.lat * Math.PI) / 180);
   const xy = (p: Pt) => [p.lng * k, p.lat * 111_320];
   // Nearest point of a polyline to p: segment index, fraction along it, distance in metres.
@@ -144,23 +149,16 @@ function routeLeg(routes: DopRoute[], a: Pt, b: Pt, routeId?: string): Pt[] | nu
     return best;
   };
   const chord = Math.hypot(xy(b)[0] - xy(a)[0], xy(b)[1] - xy(a)[1]);
-  // The vehicle's own route first: another route running alongside must not steer it.
-  const ordered = routeId ? [...routes.filter((r) => r.id === routeId), ...routes.filter((r) => r.id !== routeId)] : routes;
-  for (const r of ordered) {
-    const path = r.path?.length ? r.path : r.stops;
-    // Scanning every vertex of every route on each ping froze the page.
-    if (!path || path.length < 3 || !nearLine(path, a) || !nearLine(path, b)) continue;
-    const sa = snap(path, a), sb = snap(path, b);
-    if (sa.d > ROUTE_SNAP_M || sb.d > ROUTE_SNAP_M) continue;
-    const fwd = sa.i + sa.u <= sb.i + sb.u;
-    const [lo, hi] = fwd ? [sa, sb] : [sb, sa];
-    const mid = path.slice(lo.i + 1, hi.i + 1);
-    const leg = fwd ? [a, ...mid, b] : [a, ...mid.reverse(), b];
-    let arc = 0;
-    for (let i = 1; i < leg.length; i++) arc += Math.hypot(xy(leg[i])[0] - xy(leg[i - 1])[0], xy(leg[i])[1] - xy(leg[i - 1])[1]);
-    if (mid.length && arc <= GLIDE_MAX_M && arc <= ROUTE_ARC_RATIO * chord) return leg;
-  }
-  return null;
+  // Only the vehicle's own route steers it: another route running alongside must not.
+  const sa = snap(path, a), sb = snap(path, b);
+  if (sa.d > ROUTE_SNAP_M || sb.d > ROUTE_SNAP_M) return null;
+  const fwd = sa.i + sa.u <= sb.i + sb.u;
+  const [lo, hi] = fwd ? [sa, sb] : [sb, sa];
+  const mid = path.slice(lo.i + 1, hi.i + 1);
+  const leg = fwd ? [a, ...mid, b] : [a, ...mid.reverse(), b];
+  let arc = 0;
+  for (let i = 1; i < leg.length; i++) arc += Math.hypot(xy(leg[i])[0] - xy(leg[i - 1])[0], xy(leg[i])[1] - xy(leg[i - 1])[1]);
+  return mid.length && arc <= GLIDE_MAX_M && arc <= ROUTE_ARC_RATIO * chord ? leg : null;
 }
 
 /** Share of the visible span added on each side when deciding whether a marker is worth repainting. */
@@ -200,6 +198,8 @@ export class FleetMapComponent {
   /** Keep the selected truck centred while it moves. */
   readonly following = input(false);
   readonly vehicleSelect = output<string>();
+  /** Fetches a route's exact path; null when the feed has none (sample data), so routes stay at their overview path. */
+  readonly loadRoutePath = input<((routeId: string) => Observable<Pt[]>) | null>(null);
   /** The user dragged the map, so follow should pause. */
   readonly followPause = output<void>();
 
@@ -207,7 +207,6 @@ export class FleetMapComponent {
 
   private map: any = null;
   private markers = new Map<string, MarkerEntry>();
-  private readonly pulseMarkers = new Map<string, any>();
   private readonly breadcrumbs = new Map<string, Pt[]>();
   private tailPolyline: any = null;
   private chevronTimer: ReturnType<typeof setInterval> | undefined;
@@ -220,8 +219,12 @@ export class FleetMapComponent {
   private readonly coarsePaths = new WeakMap<Pt[], Pt[]>();
   private readonly mediumPaths = new WeakMap<Pt[], Pt[]>();
   private routeArgs: { routes: DopRoute[]; showRoutes: boolean; focusId: string | null } = { routes: [], showRoutes: false, focusId: null };
-  private stopMarkers: { marker: any; color: string; isFocus: boolean }[] = [];
-  private geofenceCircles: any[] = [];
+  private stopMarkers: { marker: any; color: string; isFocus: boolean; lat: number; lng: number; radius: number; circle?: any }[] = [];
+  private readonly fullPaths = new Map<string, Pt[]>();
+  private readonly loadingPaths = new Set<string>();
+  private readonly failedPaths = new Set<string>();
+  private readonly destroyed$ = new Subject<void>();
+  private isDragging = false;
   private lastStopZoomTier = -1;
   private lastFitKey = '';
   private lastFocusedId: string | null = null;
@@ -242,6 +245,11 @@ export class FleetMapComponent {
       }
       this.clearAllMarkers(); // also cancels every running glide
       this.clearRoutes();
+      this.destroyed$.next();
+      this.destroyed$.complete();
+      this.fullPaths.clear();
+      this.loadingPaths.clear();
+      this.failedPaths.clear();
     });
 
     // Initialize Google Map after view is ready
@@ -275,7 +283,7 @@ export class FleetMapComponent {
       if (entry && this.map) {
         this.lastFocusedId = id;
         this.lastZoomAt = Date.now();
-        this.map.panTo(entry.position);
+        this.zone.runOutsideAngular(() => this.map.panTo(entry.position));
         this.flyToZoom(13);
       }
     });
@@ -285,7 +293,7 @@ export class FleetMapComponent {
       const on = this.following();
       const id = untracked(() => this.selectedId());
       const entry = on && id && this.mapReady() ? this.markers.get(id) : undefined;
-      if (entry) this.map.panTo(entry.marker.getPosition() ?? entry.position);
+      if (entry) this.zone.runOutsideAngular(() => this.map.panTo(entry.marker.getPosition() ?? entry.position));
     });
 
     // Draw route paths & stops/geofences
@@ -354,6 +362,7 @@ export class FleetMapComponent {
     const mapOptions: any = {
       center: { lat: 20.5937, lng: 78.9629 }, // Center of India
       zoom: 5,
+      isFractionalZoomEnabled: false,
       mapId: DOP_VECTOR_MAP_ID,
       ...mapViewOptions(this.mapType()),
       disableDefaultUI: true, // Hide ALL Google default buttons completely!
@@ -369,13 +378,16 @@ export class FleetMapComponent {
       this.map.addListener('zoom_changed', () => (this.lastZoomAt = Date.now()));
       this.mapContainer().nativeElement.addEventListener('wheel', () => { this.lastZoomAt = Date.now(); this.cancelFly(); }, { passive: true });
       this.map.addListener('dragstart', () => {
+        this.isDragging = true;
         this.cancelFly();
         this.zone.run(() => this.followPause.emit());
       });
       this.map.addListener('idle', () => {
+        this.isDragging = false;
         this.viewBounds = this.paddedBounds();
         this.refreshPolylines();
         this.refreshStopSizes();
+        this.syncGeofences();
         if (this.lastUpdate) this.updateVehicles(...this.lastUpdate);
       });
       setTimeout(() => {
@@ -435,7 +447,7 @@ export class FleetMapComponent {
         const entry = this.markers.get(v.id);
         if (!entry) {
           const newPos = { lat, lng };
-          const marker = new google.maps.Marker({ map: this.map, position: newPos, icon: this.vehicleIcon(v, color, alert, isSelected, isFocused, rotate, iconSize), label: this.vehicleLabel(v, isSelected), zIndex, optimized: !alert, title: `${v.regNo} (${v.status.toUpperCase()})` });
+          const marker = new google.maps.Marker({ map: this.map, position: newPos, icon: this.vehicleIcon(v, color, alert, isSelected, isFocused, rotate, iconSize), label: this.vehicleLabel(v, isSelected), zIndex, optimized: true, title: `${v.regNo} (${v.status.toUpperCase()})` });
           const created: MarkerEntry = { id: v.id, marker, alert, position: newPos, rendered: { lat, lng, sig }, heading: rotate, bucket: -1 };
           marker.addListener('click', () => this.zone.run(() => this.vehicleSelect.emit(v.id)));
           this.markers.set(v.id, created);
@@ -457,12 +469,12 @@ export class FleetMapComponent {
         const from = entry.rendered;
         entry.rendered = { lat, lng, sig };
         if (gliding) {
-          entry.marker.setOptions({ label: this.vehicleLabel(v, isSelected), zIndex, optimized: !alert });
+          entry.marker.setOptions({ label: this.vehicleLabel(v, isSelected), zIndex });
           this.glide(entry, from, { lat, lng }, rotate, v.routeId, h => this.vehicleIcon(v, color, alert, isSelected, isFocused, h, iconSize));
         } else {
           if (moved) { this.stopGlide(entry); entry.movedAt = undefined; entry.avgGapMs = undefined; entry.marker.setPosition(entry.position); if (this.followTarget(entry) && Date.now() - this.lastZoomAt > ZOOM_QUIET_MS) this.map.setCenter(entry.position); }
           if (from.sig !== sig || moved) {
-            entry.marker.setOptions({ icon: this.vehicleIcon(v, color, alert, isSelected, isFocused, this.glides.has(entry) ? entry.heading : rotate, iconSize), label: this.vehicleLabel(v, isSelected), zIndex, optimized: !alert });
+            entry.marker.setOptions({ icon: this.vehicleIcon(v, color, alert, isSelected, isFocused, this.glides.has(entry) ? entry.heading : rotate, iconSize), label: this.vehicleLabel(v, isSelected), zIndex });
             if (!this.glides.has(entry)) entry.heading = rotate;
           }
         }
@@ -477,35 +489,8 @@ export class FleetMapComponent {
         }
       }
       for (const id of this.breadcrumbs.keys()) if (!activeIds.has(id)) this.breadcrumbs.delete(id);
-
-      this.syncPulses();
       this.syncTail(selectedId);
     });
-  }
-
-  /** One non-clickable SMIL-animated ring under each visible critical truck (capped); no JS animation loop. */
-  private syncPulses(): void {
-    const motion = !this.reduceMotion();
-    let n = 0;
-    for (const [id, entry] of this.markers) {
-      const pulse = this.pulseMarkers.get(id);
-      const want = motion && n < MAX_PULSE_MARKERS && entry.alert === 'critical' && entry.marker.getMap() === this.map && this.inView(entry.position.lat, entry.position.lng);
-      if (!want) {
-        pulse?.setMap(null);
-        this.pulseMarkers.delete(id);
-        continue;
-      }
-      n++;
-      const pos = entry.marker.getPosition() ?? entry.position;
-      if (pulse) pulse.setPosition(pos);
-      else this.pulseMarkers.set(id, new google.maps.Marker({ map: this.map, position: pos, clickable: false, optimized: false, zIndex: 95, icon: { url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(PULSE_SVG)}`, scaledSize: new google.maps.Size(PULSE_SIZE, PULSE_SIZE), anchor: new google.maps.Point(PULSE_SIZE / 2, PULSE_SIZE / 2) } }));
-    }
-    for (const [id, pulse] of this.pulseMarkers) {
-      if (!this.markers.has(id)) {
-        pulse.setMap(null);
-        this.pulseMarkers.delete(id);
-      }
-    }
   }
 
   /** The selected truck's recent trail, on one reusable dashed polyline. */
@@ -572,7 +557,8 @@ export class FleetMapComponent {
     }
     entry.movedAt = wall;
     // On a route bend the truck follows the polyline vertices at constant speed and turns with each segment.
-    const leg = routeLeg(this.routes(), from, to, routeId);
+    const { showRoutes, focusId } = this.routeArgs;
+    const leg = showRoutes || focusId ? routeLeg(this.routes(), this.fullPaths, from, to, routeId) : null;
     const cum = [0];
     leg?.forEach((p, i) => i && cum.push(cum[i - 1] + this.metersBetween(leg[i - 1], p)));
     this.glides.set(entry, { entry, from, to, fromHeading, toHeading, turn, t0, duration, leg, cum, prev: t0, iconAt });
@@ -584,6 +570,11 @@ export class FleetMapComponent {
   private readonly tickGlides = (now: number): void => {
     if (this.glides.size === 0) {
       this.glideRaf = undefined;
+      return;
+    }
+    // No marker repaints while the user drags or zooms; the loop keeps running and catches up afterwards.
+    if (this.isDragging || Date.now() - this.lastZoomAt < ZOOM_QUIET_MS) {
+      this.glideRaf = requestAnimationFrame(this.tickGlides);
       return;
     }
     if (now - this.lastGlideFrame < GLIDE_FRAME_MS) {
@@ -622,7 +613,6 @@ export class FleetMapComponent {
         entry.heading = (g.fromHeading + g.turn * (1 - (1 - turned) ** 2) + 360) % 360;
       }
       entry.marker.setPosition(pos);
-      this.pulseMarkers.get(entry.id)?.setPosition(pos);
       if (this.followTarget(entry) && Date.now() - this.lastZoomAt > ZOOM_QUIET_MS) this.map.setCenter(pos);
       const bucket = Math.round(entry.heading / 15) % 24;
       if (bucket !== entry.bucket) {
@@ -663,7 +653,6 @@ export class FleetMapComponent {
     const zoom = this.map.getZoom?.() ?? 5;
     this.lastStopZoomTier = this.stopZoomTier(zoom);
     this.zone.runOutsideAngular(() => {
-      const seenFences = new Set<string>();
       const seenStops = new Set<string>();
 
       for (const r of routes) {
@@ -687,26 +676,35 @@ export class FleetMapComponent {
               zIndex: isFocus ? 35 : 15,
               icon: this.stopIcon(stopColor, zoom, isFocus),
             });
-            this.stopMarkers.push({ marker: stopMarker, color: stopColor, isFocus });
-
-            // Geofence Circle Boundary around each post office stop
-            if (!seenFences.has(stopKey)) {
-              seenFences.add(stopKey);
-              const radius = s.radiusM || 150;
-              const circle = new google.maps.Circle({
-                map: this.map,
-                center: { lat: s.lat, lng: s.lng },
-                radius: radius,
-                strokeColor: stopColor,
-                strokeOpacity: isFocus ? 0.92 : 0.85,
-                strokeWeight: isFocus ? 2.5 : 2,
-                fillColor: stopColor,
-                fillOpacity: isFocus ? 0.28 : 0.2,
-                zIndex: isFocus ? 8 : 4,
-              });
-              this.geofenceCircles.push(circle);
-            }
+            this.stopMarkers.push({ marker: stopMarker, color: stopColor, isFocus, lat: s.lat, lng: s.lng, radius: s.radiusM || 150 });
           }
+        }
+      }
+      this.syncGeofences();
+    });
+  }
+
+  /** Geofence circles exist only for stops in view at close zoom; they are created and detached here, stop markers stay untouched. */
+  private syncGeofences(): void {
+    if (!this.map) return;
+    const close = (this.map.getZoom?.() ?? 5) >= GEOFENCE_MIN_ZOOM;
+    this.zone.runOutsideAngular(() => {
+      for (const s of this.stopMarkers) {
+        if (close && this.inView(s.lat, s.lng)) {
+          s.circle ??= new google.maps.Circle({
+            map: this.map,
+            center: { lat: s.lat, lng: s.lng },
+            radius: s.radius,
+            strokeColor: s.color,
+            strokeOpacity: s.isFocus ? 0.92 : 0.85,
+            strokeWeight: s.isFocus ? 2.5 : 2,
+            fillColor: s.color,
+            fillOpacity: s.isFocus ? 0.28 : 0.2,
+            zIndex: s.isFocus ? 8 : 4,
+          });
+        } else if (s.circle) {
+          s.circle.setMap(null);
+          s.circle = undefined;
         }
       }
     });
@@ -763,6 +761,9 @@ export class FleetMapComponent {
         } else if (tier === 'medium') {
           target = this.mediumPaths.get(basePath) ?? simplifyPath(basePath, MEDIUM_TOLERANCE_M);
           this.mediumPaths.set(basePath, target);
+        } else if (tier === 'full') {
+          target = this.fullPaths.get(r.id) ?? basePath; // upgrades in place once the exact path arrives
+          this.fetchFullPath(r.id);
         }
         const color = r.color || '#FFE600';
         const strokeOpacity = isFocus ? 1.0 : 0.52;
@@ -797,6 +798,26 @@ export class FleetMapComponent {
         }
       }
       this.syncChevrons();
+    });
+  }
+
+  /** Lazily loads a route's exact path (at most MAX_PATH_FETCHES at once, each tried once) and redraws when it lands. */
+  private fetchFullPath(id: string): void {
+    const load = this.loadRoutePath();
+    if (!load || this.fullPaths.has(id) || this.loadingPaths.has(id) || this.failedPaths.has(id) || this.loadingPaths.size >= MAX_PATH_FETCHES) return;
+    this.loadingPaths.add(id);
+    load(id).pipe(take(1), takeUntil(this.destroyed$)).subscribe({
+      next: path => {
+        this.loadingPaths.delete(id);
+        if (path?.length > 1) this.fullPaths.set(id, path);
+        else this.failedPaths.add(id);
+        this.refreshPolylines();
+      },
+      error: () => {
+        this.loadingPaths.delete(id);
+        this.failedPaths.add(id);
+        this.refreshPolylines(); // frees a slot for routes that were waiting
+      },
     });
   }
 
@@ -873,8 +894,6 @@ export class FleetMapComponent {
       this.glideRaf = undefined;
     }
     this.glides.clear();
-    for (const p of this.pulseMarkers.values()) p.setMap(null);
-    this.pulseMarkers.clear();
     for (const entry of this.markers.values()) {
       entry.marker?.setMap(null);
     }
@@ -883,9 +902,8 @@ export class FleetMapComponent {
 
   private clearStops(): void {
     for (const s of this.stopMarkers) s.marker.setMap(null);
-    for (const c of this.geofenceCircles) c.setMap(null);
+    for (const s of this.stopMarkers) s.circle?.setMap(null);
     this.stopMarkers = [];
-    this.geofenceCircles = [];
     this.lastStopZoomTier = -1;
   }
 
