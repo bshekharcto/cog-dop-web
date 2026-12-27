@@ -104,6 +104,27 @@ export function stopDotStyle(zoom: number, isFocus: boolean): { scale: number; s
   return zoom < 8 ? { scale: 2.5, strokeWeight: 1.5 } : zoom < 11 ? { scale: 3.5, strokeWeight: 2 } : { scale: 5, strokeWeight: 2.5 };
 }
 
+const stopIconCache = new Map<string, any>();
+
+/** Cached SVG image icon so Google Maps batches all stop dots into one GPU/canvas draw instead of individual SVG DOM nodes. */
+function stopDotIcon(color: string, zoom: number, isFocus: boolean): object {
+  const { scale, strokeWeight } = stopDotStyle(zoom, isFocus);
+  const key = `${color}|${scale}|${strokeWeight}`;
+  let icon = stopIconCache.get(key);
+  if (!icon) {
+    const size = Math.ceil((scale + strokeWeight) * 2) + 2;
+    const c = size / 2;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><circle cx="${c}" cy="${c}" r="${scale}" fill="#FFFFFF" stroke="${color}" stroke-width="${strokeWeight}"/></svg>`;
+    icon = {
+      url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`,
+      scaledSize: new google.maps.Size(size, size),
+      anchor: new google.maps.Point(c, c),
+    };
+    stopIconCache.set(key, icon);
+  }
+  return icon;
+}
+
 const GEOFENCE_MIN_ZOOM = 12;
 const COARSE_TOLERANCE_M = 500;
 const MEDIUM_TOLERANCE_M = 100;
@@ -201,9 +222,8 @@ export class FleetMapComponent {
   private readonly coarsePaths = new WeakMap<Pt[], Pt[]>();
   private readonly mediumPaths = new WeakMap<Pt[], Pt[]>();
   private routeArgs: { routes: DopRoute[]; showRoutes: boolean; focusId: string | null } = { routes: [], showRoutes: false, focusId: null };
-  private stopMarkers: { marker: any; color: string; isFocus: boolean; lat: number; lng: number; radius: number; circle?: any }[] = [];
+  private stopMarkers: { marker: any; color: string; isFocus: boolean; lat: number; lng: number; radius: number; tier: number; circle?: any }[] = [];
   private isDragging = false;
-  private lastStopZoomTier = -1;
   private lastFitKey = '';
   private lastFocusedId: string | null = null;
   private lastZoomAt = 0;
@@ -329,8 +349,7 @@ export class FleetMapComponent {
         this.isDragging = false;
         this.viewBounds = this.paddedBounds();
         this.refreshPolylines();
-        this.refreshStopSizes();
-        this.syncGeofences();
+        this.syncStops();
         if (this.lastUpdate) this.updateVehicles(...this.lastUpdate);
       });
       setTimeout(() => {
@@ -573,7 +592,7 @@ export class FleetMapComponent {
     if (!this.map || (!showStops && !focusId)) return;
 
     const zoom = this.map.getZoom?.() ?? 5;
-    this.lastStopZoomTier = this.stopZoomTier(zoom);
+    const tier = this.stopZoomTier(zoom);
     this.zone.runOutsideAngular(() => {
       const seenStops = new Set<string>();
 
@@ -591,32 +610,51 @@ export class FleetMapComponent {
             if (seenStops.has(stopKey)) continue;
             seenStops.add(stopKey);
             const stopColor = r.color || '#FFE600';
+            const visible = zoom < 8 || isFocus || this.inView(s.lat, s.lng);
             const stopMarker = new google.maps.Marker({
               position: { lat: s.lat, lng: s.lng },
-              map: this.map,
+              map: visible ? this.map : null,
+              optimized: true,
               title: `Stop: ${s.name}`,
               zIndex: isFocus ? 35 : 15,
-              icon: this.stopIcon(stopColor, zoom, isFocus),
+              icon: stopDotIcon(stopColor, zoom, isFocus),
             });
-            this.stopMarkers.push({ marker: stopMarker, color: stopColor, isFocus, lat: s.lat, lng: s.lng, radius: s.radiusM || 150 });
+            this.stopMarkers.push({ marker: stopMarker, color: stopColor, isFocus, lat: s.lat, lng: s.lng, radius: s.radiusM || 150, tier });
           }
         }
       }
-      this.syncGeofences();
+      this.syncStops();
     });
   }
 
-  /** Geofence circles exist only for stops in view at close zoom; they are created and detached here, stop markers stay untouched. */
-  private syncGeofences(): void {
-    if (!this.map) return;
-    const close = (this.map.getZoom?.() ?? 5) >= GEOFENCE_MIN_ZOOM;
+  /** Viewport-culls stop dots from zoom 8+, resizes only visible dots on tier change, and creates non-clickable geofence circles only in view at close zoom. */
+  private syncStops(): void {
+    if (!this.map || !this.stopMarkers.length) return;
+    const zoom = this.map.getZoom?.() ?? 5;
+    const tier = this.stopZoomTier(zoom);
+    const close = zoom >= GEOFENCE_MIN_ZOOM;
     this.zone.runOutsideAngular(() => {
       for (const s of this.stopMarkers) {
-        if (close && this.inView(s.lat, s.lng)) {
+        const visible = zoom < 8 || s.isFocus || this.inView(s.lat, s.lng);
+        if (!visible) {
+          if (s.marker.getMap() !== null) s.marker.setMap(null);
+          if (s.circle) {
+            s.circle.setMap(null);
+            s.circle = undefined;
+          }
+          continue;
+        }
+        if (s.tier !== tier) {
+          s.tier = tier;
+          s.marker.setIcon(stopDotIcon(s.color, zoom, s.isFocus));
+        }
+        if (s.marker.getMap() !== this.map) s.marker.setMap(this.map);
+        if (close) {
           s.circle ??= new google.maps.Circle({
             map: this.map,
             center: { lat: s.lat, lng: s.lng },
             radius: s.radius,
+            clickable: false,
             strokeColor: s.color,
             strokeOpacity: s.isFocus ? 0.92 : 0.85,
             strokeWeight: s.isFocus ? 2.5 : 2,
@@ -634,22 +672,6 @@ export class FleetMapComponent {
 
   private stopZoomTier(zoom: number): number {
     return zoom < 8 ? 0 : zoom < 10 ? 1 : zoom < 11 ? 2 : 3;
-  }
-
-  private stopIcon(color: string, zoom: number, isFocus: boolean): object {
-    const { scale, strokeWeight } = stopDotStyle(zoom, isFocus);
-    return { path: google.maps.SymbolPath.CIRCLE, scale, fillColor: '#FFFFFF', fillOpacity: 1, strokeColor: color, strokeWeight };
-  }
-
-  private refreshStopSizes(): void {
-    if (!this.map || !this.stopMarkers.length) return;
-    const zoom = this.map.getZoom?.() ?? 5;
-    const tier = this.stopZoomTier(zoom);
-    if (tier === this.lastStopZoomTier) return;
-    this.lastStopZoomTier = tier;
-    this.zone.runOutsideAngular(() => {
-      for (const s of this.stopMarkers) s.marker.setIcon(this.stopIcon(s.color, zoom, s.isFocus));
-    });
   }
 
   /**
@@ -776,7 +798,6 @@ export class FleetMapComponent {
     for (const s of this.stopMarkers) s.marker.setMap(null);
     for (const s of this.stopMarkers) s.circle?.setMap(null);
     this.stopMarkers = [];
-    this.lastStopZoomTier = -1;
   }
 
   private clearRoutes(): void {
