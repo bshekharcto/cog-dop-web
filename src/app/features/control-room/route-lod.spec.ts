@@ -1,14 +1,13 @@
 import { decodePolyline } from '../../data/http-dop-feed';
-import { intersectsBounds, pushBreadcrumb, routeBox, routeTierForZoom, stopDotStyle } from './fleet-map.component';
+import { intersectsBounds, routeBox, routeTierForZoom, stopDotStyle } from './fleet-map.component';
 
 describe('routeTierForZoom', () => {
-  it('uses 4 tiers: coarse <6, medium 6-7, overview 8-9, full from 10 or when focused', () => {
+  it('thins to 500 m at India zoom, 100 m at state zoom, raw DB path from zoom 8+ or focused', () => {
     expect(routeTierForZoom(4, false)).toBe('coarse');
     expect(routeTierForZoom(5.9, false)).toBe('coarse');
     expect(routeTierForZoom(6, false)).toBe('medium');
     expect(routeTierForZoom(7.9, false)).toBe('medium');
-    expect(routeTierForZoom(8, false)).toBe('overview');
-    expect(routeTierForZoom(9.9, false)).toBe('overview');
+    expect(routeTierForZoom(8, false)).toBe('full');
     expect(routeTierForZoom(10, false)).toBe('full');
     expect(routeTierForZoom(4, true)).toBe('full');
   });
@@ -50,21 +49,5 @@ describe('stopDotStyle', () => {
   it('keeps focused stop dots readable without overwhelming far zoom', () => {
     expect(stopDotStyle(6, true)).toEqual({ scale: 4, strokeWeight: 2 });
     expect(stopDotStyle(10, true)).toEqual({ scale: 5.5, strokeWeight: 2.5 });
-  });
-});
-
-describe('pushBreadcrumb', () => {
-  it('skips a duplicate nearby point and appends a distinct one', () => {
-    const start = [{ lat: 28.6, lng: 77.2 }];
-    expect(pushBreadcrumb(start, { lat: 28.600001, lng: 77.200001 })).toBe(start);
-    expect(pushBreadcrumb(start, { lat: 28.601, lng: 77.201 }).length).toBe(2);
-  });
-
-  it('trims the oldest points to maxPoints', () => {
-    let trail: { lat: number; lng: number }[] = [];
-    for (let i = 0; i < 25; i++) trail = pushBreadcrumb(trail, { lat: 28 + i * 0.01, lng: 77 }, 20);
-    expect(trail.length).toBe(20);
-    expect(trail[0].lat).toBeCloseTo(28.05, 5);
-    expect(trail[19].lat).toBeCloseTo(28.24, 5);
   });
 });
