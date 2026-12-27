@@ -51,7 +51,6 @@ function saveFlag(key: string, on: boolean): void {
 })
 export class ControlRoomPage {
   protected readonly feed = inject(DopFeed);
-  protected readonly loadRoutePath = this.feed.routePath ? (id: string) => this.feed.routePath!(id) : null;
   protected readonly scope = inject(DopScopeService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
