@@ -16,7 +16,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { DopRoute, DopVehicle } from '../../data/dop.models';
-import { DOP_VECTOR_MAP_ID, MapType, mapViewOptions } from '../../ui/map-styles';
+import { MapType, mapViewOptions } from '../../ui/map-styles';
 import { TRUCK_STATUS_COLOR, truckIcon, truckSizeForZoom } from '../../ui/truck-icon';
 import { simplifyPath } from '../trips/path-simplify';
 
@@ -220,6 +220,8 @@ export class FleetMapComponent {
   protected readonly mapReady = signal(false);
 
   private map: any = null;
+  private activeMapType: MapType | null = null;
+  private wheelBound = false;
   private markers = new Map<string, MarkerEntry>();
   private readonly glides = new Map<MarkerEntry, GlideState>();
   private glideRaf: number | undefined;
@@ -297,11 +299,22 @@ export class FleetMapComponent {
       this.drawRoutes(this.routes(), this.showRoutes(), this.showStops(), this.focusRouteId(), this.filterRouteId());
     });
 
-    // Map / Satellite, live (cloud style applies via DOP_VECTOR_MAP_ID)
+    // Map / Satellite: mapId is fixed per map instance, so rebuild the map at the same camera
     effect(() => {
-      const view = mapViewOptions(this.mapType());
-      if (!this.mapReady() || !this.map) return;
-      this.zone.runOutsideAngular(() => this.map.setOptions(view));
+      const type = this.mapType();
+      if (!this.mapReady() || !this.map || type === this.activeMapType) return;
+      const c = this.map.getCenter();
+      const center = c ? { lat: c.lat(), lng: c.lng() } : undefined;
+      const zoom = this.map.getZoom?.();
+      this.zone.runOutsideAngular(() => {
+        google.maps.event.clearInstanceListeners(this.map);
+        this.clearAllMarkers();
+        this.clearRoutes();
+        this.viewBounds = null;
+      });
+      this.mapReady.set(false);
+      // Defer rebuild one tick so mapReady flips false -> true and effects redraw overlays on the new map.
+      setTimeout(() => this.initGoogleMap(center, zoom), 0);
     });
   }
 
@@ -323,18 +336,19 @@ export class FleetMapComponent {
     }
   }
 
-  private initGoogleMap(): void {
+  private initGoogleMap(center?: { lat: number; lng: number }, zoom?: number): void {
     if (typeof google === 'undefined' || !google.maps) {
-      setTimeout(() => this.initGoogleMap(), 250);
+      setTimeout(() => this.initGoogleMap(center, zoom), 250);
       return;
     }
 
+    const type = this.mapType();
+    this.activeMapType = type;
     const mapOptions: any = {
-      center: { lat: 20.5937, lng: 78.9629 }, // Center of India
-      zoom: 5,
+      center: center ?? { lat: 20.5937, lng: 78.9629 }, // Center of India
+      zoom: zoom ?? 5,
       isFractionalZoomEnabled: false,
-      mapId: DOP_VECTOR_MAP_ID,
-      ...mapViewOptions(this.mapType()),
+      ...mapViewOptions(type),
       disableDefaultUI: true, // Hide ALL Google default buttons completely!
       zoomControl: false,
       mapTypeControl: false,
@@ -346,7 +360,10 @@ export class FleetMapComponent {
       this.map = new google.maps.Map(this.mapContainer().nativeElement, mapOptions);
       // After every pan/zoom: remember what is visible and repaint markers that moved while off-screen.
       this.map.addListener('zoom_changed', () => (this.lastZoomAt = Date.now()));
-      this.mapContainer().nativeElement.addEventListener('wheel', () => (this.lastZoomAt = Date.now()), { passive: true });
+      if (!this.wheelBound) {
+        this.mapContainer().nativeElement.addEventListener('wheel', () => (this.lastZoomAt = Date.now()), { passive: true });
+        this.wheelBound = true;
+      }
       this.map.addListener('dragstart', () => {
         this.isDragging = true;
         this.zone.run(() => this.followPause.emit());

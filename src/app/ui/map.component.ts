@@ -3,7 +3,7 @@ declare const google: any;
 
 import { afterNextRender, ChangeDetectionStrategy, Component, DestroyRef, effect, ElementRef, inject, input, NgZone, output, signal, viewChild } from '@angular/core';
 
-import { DOP_VECTOR_MAP_ID, MapType, mapViewOptions } from './map-styles';
+import { MapType, mapViewOptions } from './map-styles';
 
 export type { MapType };
 
@@ -49,6 +49,7 @@ export class MapComponent {
   private readonly zone = inject(NgZone);
   private destroyed = false;
   private tries = 0;
+  private activeMapType: MapType | null = null;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
@@ -59,27 +60,34 @@ export class MapComponent {
     afterNextRender(() => this.init());
 
     effect(() => {
-      const view = mapViewOptions(this.mapType());
+      const type = this.mapType();
       const m = this.map();
-      if (m) this.zone.runOutsideAngular(() => m.setOptions(view));
+      if (!m || type === this.activeMapType) return;
+      // mapId is fixed per map instance: rebuild at the same camera
+      const c = m.getCenter();
+      const center = c ? { lat: c.lat(), lng: c.lng() } : undefined;
+      const zoom = m.getZoom?.();
+      google.maps.event.clearInstanceListeners(m);
+      setTimeout(() => this.init(center, zoom), 0);
     });
   }
 
-  private init(): void {
+  private init(center?: { lat: number; lng: number }, zoom?: number): void {
     if (this.destroyed) return;
     if (typeof google === 'undefined' || !google.maps) {
       if (++this.tries > MAX_SCRIPT_TRIES) return void this.failed.set(true); // about 30 s: the script is blocked or offline
       setTimeout(() => this.init(), 250); // the Google script is still loading
       return;
     }
+    const type = this.mapType();
+    this.activeMapType = type;
     // Created outside Angular so map mouse/zoom events do not trigger change detection.
     const m = this.zone.runOutsideAngular(
       () =>
         new google.maps.Map(this.host().nativeElement, {
-          center: this.center(),
-          zoom: this.zoom(),
-          mapId: DOP_VECTOR_MAP_ID,
-          ...mapViewOptions(this.mapType()),
+          center: center ?? this.center(),
+          zoom: zoom ?? this.zoom(),
+          ...mapViewOptions(type),
           disableDefaultUI: true,
           zoomControl: true,
         })

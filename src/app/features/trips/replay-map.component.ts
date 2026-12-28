@@ -116,7 +116,15 @@ export class ReplayMapComponent {
   }
 
   protected onReady(m: any): void {
-    this.plannedLine = new google.maps.Polyline({
+    // the map is rebuilt on Map/Satellite switch: drop overlays of the previous instance
+    this.plannedLine?.setMap(null);
+    this.trailLine?.setMap(null);
+    this.vehicle?.setMap(null);
+    this.vehicle = null;
+    this.arrow = null;
+    this.trailSrc = null;
+    this.trailCursor = -1;
+    this.plannedLine =new google.maps.Polyline({
       map: m,
       strokeOpacity: 0, // dashed: the line itself is invisible, a short dash is repeated along it
       icons: [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 1, strokeColor: C.neutral.solid, scale: 3 }, offset: '0', repeat: '12px' }],

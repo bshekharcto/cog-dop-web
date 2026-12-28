@@ -1,5 +1,13 @@
 import { decodePolyline } from '../../data/http-dop-feed';
+import { DOP_SATELLITE_MAP_ID, DOP_VECTOR_MAP_ID, mapViewOptions } from '../../ui/map-styles';
 import { intersectsBounds, routeBox, routeTierForZoom, shouldDrawRouteLayer, stopDotStyle } from './fleet-map.component';
+
+describe('mapViewOptions', () => {
+  it('uses the vector map id for roadmap and the satellite map id for hybrid', () => {
+    expect(mapViewOptions('roadmap')).toEqual({ mapTypeId: 'roadmap', mapId: DOP_VECTOR_MAP_ID });
+    expect(mapViewOptions('hybrid')).toEqual({ mapTypeId: 'hybrid', mapId: DOP_SATELLITE_MAP_ID });
+  });
+});
 
 describe('shouldDrawRouteLayer', () => {
   it('keeps other routes and stops visible when a vehicle is focused (no dropdown filter)', () => {
