@@ -7,6 +7,9 @@
     } @else {
       <!-- Filters and controls -->
       <div class="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface p-3 shadow-card">
+        <div class="w-full sm:w-48">
+          <ui-select label="Circle" [options]="circleOptions()" [value]="circle()" (valueChange)="setCircle($event)" />
+        </div>
         <div class="min-w-0 flex-1 basis-56">
           <label class="label" for="pk-search">Search</label>
           <div class="relative">
@@ -14,6 +17,16 @@
             <input id="pk-search" type="search" class="input w-full !pl-9" placeholder="Vehicle number or device IMEI" [value]="search()" (input)="setSearch($event)" />
           </div>
         </div>
+        <div role="group" aria-label="Vehicle status" class="flex flex-wrap gap-1 rounded-lg bg-canvas p-1">
+          @for (c of chips; track c.id) {
+            <button type="button" class="rounded-md px-3 py-1.5 text-sm font-medium transition-colors"
+              [class]="statusFilter() === c.id ? 'bg-surface text-ink shadow-card' : 'text-ink-muted hover:text-ink'"
+              [attr.aria-pressed]="statusFilter() === c.id" (click)="setStatus(c.id)">{{ c.label }}</button>
+          }
+        </div>
+        <button type="button" class="rounded-lg border px-3 py-2 text-sm font-medium transition-colors"
+          [class]="noFixOnly() ? 'border-warn/40 bg-warn-wash text-warn' : 'border-line bg-surface text-ink-muted hover:text-ink'"
+          [attr.aria-pressed]="noFixOnly()" (click)="toggleNoFix()">No GPS fix</button>
         <div class="flex items-center gap-2">
           <button type="button" class="btn btn-secondary" (click)="togglePause()" [attr.aria-pressed]="paused()">
             <lucide-icon [img]="paused() ? icons.play : icons.pause" class="h-4 w-4" aria-hidden="true"></lucide-icon>
@@ -34,34 +47,38 @@
             <ui-badge tone="warn">Connecting</ui-badge>
           }
           <span>{{ received() }} packets received</span>
-          <span>{{ rows().length }} shown</span>
+          <span>{{ shown().length }} shown</span>
           @if (paused()) {
-            <span class="font-medium text-warn">Paused{{ waiting() > 0 ? ': ' + waiting() + ' new packets waiting' : '' }}</span>
+            <span class="font-medium text-warn">{{ openId() !== null ? 'Paused while a packet is open' : 'Paused' }}{{ waiting() > 0 ? ': ' + waiting() + ' new packets waiting' : '' }}</span>
           }
         </div>
 
-        @if (!hasRows()) {
+        @if (shown().length === 0) {
           <ui-empty
-            [title]="live() ? 'Waiting for packets' : 'Connecting to the live feed'"
-            [text]="search() ? 'No packets from a matching vehicle yet. Packets that arrive from now on are shown here.' : 'Packets appear here as the devices send them. A device sends one every few seconds to half a minute.'"
-            [icon]="icons.live" />
+            [title]="!live() ? 'Connecting to the live feed' : filtered() && hasRows() ? 'No packets match the filters' : 'Waiting for packets'"
+            [text]="filtered() ? 'No packet from a matching vehicle yet. Packets that arrive from now on are shown here.' : 'Packets appear here as the devices send them. A device sends one every few seconds to half a minute.'"
+            [icon]="icons.live">
+            @if (filtered()) { <button type="button" class="btn btn-secondary" (click)="clearFilters()">Clear filters</button> }
+          </ui-empty>
         } @else {
           <div class="overflow-x-auto">
-            <table class="w-full min-w-[860px] text-sm">
+            <table class="w-full min-w-[1040px] text-sm">
               <thead>
                 <tr class="border-b border-line text-left text-xs uppercase tracking-wide text-ink-muted">
                   <th scope="col" class="px-4 py-2.5 font-medium">Received</th>
                   <th scope="col" class="px-3 py-2.5 font-medium">Vehicle</th>
                   <th scope="col" class="px-3 py-2.5 font-medium">Device time</th>
+                  <th scope="col" class="px-3 py-2.5 font-medium">Lag</th>
                   <th scope="col" class="px-3 py-2.5 font-medium">Status</th>
                   <th scope="col" class="px-3 py-2.5 font-medium">Speed</th>
                   <th scope="col" class="px-3 py-2.5 font-medium">Ignition</th>
                   <th scope="col" class="px-3 py-2.5 font-medium">Position</th>
-                  <th scope="col" class="px-4 py-2.5 font-medium">Heading</th>
+                  <th scope="col" class="px-3 py-2.5 font-medium">Heading</th>
+                  <th scope="col" class="px-4 py-2.5 text-right font-medium">Map</th>
                 </tr>
               </thead>
               <tbody>
-                @for (r of rows(); track r.id) {
+                @for (r of shown(); track r.id) {
                   <tr class="cursor-pointer border-b border-line-soft hover:bg-canvas" (click)="toggle(r.id)" [attr.aria-expanded]="openId() === r.id">
                     <td class="px-4 py-2.5 font-mono text-xs tabular-nums">{{ time(r.at) }}</td>
                     <td class="px-3 py-2.5">
@@ -69,6 +86,7 @@
                       <p class="font-mono text-[11px] text-ink-muted">{{ r.imei }}</p>
                     </td>
                     <td class="px-3 py-2.5 font-mono text-xs tabular-nums">{{ deviceTime(r) }}</td>
+                    <td class="px-3 py-2.5 text-xs tabular-nums" translate="no" [class]="lagClass(r)">{{ lag(r) }}</td>
                     <td class="px-3 py-2.5">
                       @if (status(r); as s) { <ui-badge [tone]="s.tone">{{ s.label }}</ui-badge> } @else { <span class="text-ink-muted">–</span> }
                     </td>
@@ -77,11 +95,18 @@
                     <td class="px-3 py-2.5 font-mono text-xs tabular-nums">
                       @if (position(r)) { {{ position(r) }} } @else { <span class="font-sans italic text-ink-muted">No GPS fix</span> }
                     </td>
-                    <td class="px-4 py-2.5 tabular-nums">{{ heading(r) }}</td>
+                    <td class="px-3 py-2.5 tabular-nums">{{ heading(r) }}</td>
+                    <td class="px-4 py-2.5 text-right">
+                      @if (mapLink(r.imei); as q) {
+                        <a class="btn btn-secondary !px-2.5 !py-1.5" routerLink="/control-room" [queryParams]="q" (click)="$event.stopPropagation()" aria-label="Open on map" title="Open on map">
+                          <lucide-icon [img]="icons.map" class="h-4 w-4" aria-hidden="true"></lucide-icon>
+                        </a>
+                      }
+                    </td>
                   </tr>
                   @if (openId() === r.id) {
                     <tr class="border-b border-line-soft bg-canvas">
-                      <td colspan="8" class="px-4 py-3">
+                      <td colspan="10" class="px-4 py-3">
                         <p class="mb-1 text-xs font-medium uppercase tracking-wide text-ink-muted">Full packet as received</p>
                         <pre translate="no" class="max-h-64 overflow-auto rounded-lg border border-line bg-surface p-3 font-mono text-xs">{{ json(r) }}</pre>
                       </td>

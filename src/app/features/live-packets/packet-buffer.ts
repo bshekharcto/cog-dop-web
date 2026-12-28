@@ -21,12 +21,12 @@ export class PacketBuffer {
 
   constructor(private readonly cap = MAX_PACKETS) {}
 
-  /** `batch` is oldest first (the order packets arrived in). Returns how many were added. */
-  add(batch: readonly { imei: string; fields: Record<string, unknown> }[], at: number): number {
+  /** `batch` is oldest first (the order packets arrived in); each item carries its own arrival time. Returns how many were added. */
+  add(batch: readonly { imei: string; fields: Record<string, unknown>; at: number }[]): number {
     if (batch.length === 0) return 0;
     const fresh = batch.slice(-this.cap);
     const rows: PacketRow[] = [];
-    for (let i = fresh.length - 1; i >= 0; i--) rows.push({ id: ++this.seq, at, imei: fresh[i].imei, fields: fresh[i].fields });
+    for (let i = fresh.length - 1; i >= 0; i--) rows.push({ id: ++this.seq, at: fresh[i].at, imei: fresh[i].imei, fields: fresh[i].fields });
     this.rows = rows.concat(this.rows).slice(0, this.cap);
     return fresh.length;
   }

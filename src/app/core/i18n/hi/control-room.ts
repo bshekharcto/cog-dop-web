@@ -253,7 +253,6 @@ export const HI_CONTROLROOM: HiDict = {
   'Resume': 'फिर शुरू करें',
   'Waiting for packets': 'पैकेट की प्रतीक्षा है',
   'Connecting to the live feed': 'लाइव फ़ीड से जुड़ रहा है',
-  'No packets from a matching vehicle yet. Packets that arrive from now on are shown here.': 'मेल खाते वाहन का अभी कोई पैकेट नहीं आया। अब से आने वाले पैकेट यहाँ दिखेंगे।',
   'Packets appear here as the devices send them. A device sends one every few seconds to half a minute.': 'डिवाइस जैसे ही पैकेट भेजते हैं, वे यहाँ दिखते हैं। एक डिवाइस कुछ सेकंड से आधे मिनट में एक पैकेट भेजता है।',
   'Received': 'प्राप्त हुआ',
   'Device time': 'डिवाइस का समय',
@@ -261,4 +260,10 @@ export const HI_CONTROLROOM: HiDict = {
   'Unknown vehicle': 'अज्ञात वाहन',
   'No GPS fix': 'GPS लोकेशन नहीं',
   'Full packet as received': 'पूरा पैकेट, जैसा मिला',
+  'Lag': 'देरी',
+  'Open on map': 'नक्शे पर खोलें',
+  'Vehicle status': 'वाहन की स्थिति',
+  'Paused while a packet is open': 'पैकेट खुला होने से रुका हुआ',
+  'No packets match the filters': 'फ़िल्टर से कोई पैकेट मेल नहीं खाता',
+  'No packet from a matching vehicle yet. Packets that arrive from now on are shown here.': 'मेल खाते वाहन का अभी कोई पैकेट नहीं आया। अब से आने वाले पैकेट यहाँ दिखेंगे।',
 };
