@@ -1,0 +1,98 @@
+<div class="page">
+  <div class="space-y-4">
+    @if (!hasLive) {
+      <ui-card>
+        <ui-empty title="Live packets are not available here" text="This build has no live device connection, so there are no packets to show." [icon]="icons.live" />
+      </ui-card>
+    } @else {
+      <!-- Filters and controls -->
+      <div class="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface p-3 shadow-card">
+        <div class="min-w-0 flex-1 basis-56">
+          <label class="label" for="pk-search">Search</label>
+          <div class="relative">
+            <lucide-icon [img]="icons.search" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true"></lucide-icon>
+            <input id="pk-search" type="search" class="input w-full !pl-9" placeholder="Vehicle number or device IMEI" [value]="search()" (input)="setSearch($event)" />
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" class="btn btn-secondary" (click)="togglePause()" [attr.aria-pressed]="paused()">
+            <lucide-icon [img]="paused() ? icons.play : icons.pause" class="h-4 w-4" aria-hidden="true"></lucide-icon>
+            {{ paused() ? 'Resume' : 'Pause' }}
+          </button>
+          <button type="button" class="btn btn-secondary" (click)="clear()" [disabled]="!hasRows()">
+            <lucide-icon [img]="icons.clear" class="h-4 w-4" aria-hidden="true"></lucide-icon>
+            Clear
+          </button>
+        </div>
+      </div>
+
+      <ui-card [flush]="true" title="Live packets" [subtitle]="'Newest ' + max + ' packets since you opened this screen'">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line px-4 py-2 text-xs text-ink-muted" role="status">
+          @if (live()) {
+            <ui-badge tone="good">Live</ui-badge>
+          } @else {
+            <ui-badge tone="warn">Connecting</ui-badge>
+          }
+          <span>{{ received() }} packets received</span>
+          <span>{{ rows().length }} shown</span>
+          @if (paused()) {
+            <span class="font-medium text-warn">Paused{{ waiting() > 0 ? ': ' + waiting() + ' new packets waiting' : '' }}</span>
+          }
+        </div>
+
+        @if (!hasRows()) {
+          <ui-empty
+            [title]="live() ? 'Waiting for packets' : 'Connecting to the live feed'"
+            [text]="search() ? 'No packets from a matching vehicle yet. Packets that arrive from now on are shown here.' : 'Packets appear here as the devices send them. A device sends one every few seconds to half a minute.'"
+            [icon]="icons.live" />
+        } @else {
+          <div class="overflow-x-auto">
+            <table class="w-full min-w-[860px] text-sm">
+              <thead>
+                <tr class="border-b border-line text-left text-xs uppercase tracking-wide text-ink-muted">
+                  <th scope="col" class="px-4 py-2.5 font-medium">Received</th>
+                  <th scope="col" class="px-3 py-2.5 font-medium">Vehicle</th>
+                  <th scope="col" class="px-3 py-2.5 font-medium">Device time</th>
+                  <th scope="col" class="px-3 py-2.5 font-medium">Status</th>
+                  <th scope="col" class="px-3 py-2.5 font-medium">Speed</th>
+                  <th scope="col" class="px-3 py-2.5 font-medium">Ignition</th>
+                  <th scope="col" class="px-3 py-2.5 font-medium">Position</th>
+                  <th scope="col" class="px-4 py-2.5 font-medium">Heading</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (r of rows(); track r.id) {
+                  <tr class="cursor-pointer border-b border-line-soft hover:bg-canvas" (click)="toggle(r.id)" [attr.aria-expanded]="openId() === r.id">
+                    <td class="px-4 py-2.5 font-mono text-xs tabular-nums">{{ time(r.at) }}</td>
+                    <td class="px-3 py-2.5">
+                      <p class="font-semibold text-ink">{{ vehicleOf(r.imei) || 'Unknown vehicle' }}</p>
+                      <p class="font-mono text-[11px] text-ink-muted">{{ r.imei }}</p>
+                    </td>
+                    <td class="px-3 py-2.5 font-mono text-xs tabular-nums">{{ deviceTime(r) }}</td>
+                    <td class="px-3 py-2.5">
+                      @if (status(r); as s) { <ui-badge [tone]="s.tone">{{ s.label }}</ui-badge> } @else { <span class="text-ink-muted">–</span> }
+                    </td>
+                    <td class="px-3 py-2.5 tabular-nums">{{ speed(r) }}</td>
+                    <td class="px-3 py-2.5">{{ ignition(r) }}</td>
+                    <td class="px-3 py-2.5 font-mono text-xs tabular-nums">
+                      @if (position(r)) { {{ position(r) }} } @else { <span class="font-sans italic text-ink-muted">No GPS fix</span> }
+                    </td>
+                    <td class="px-4 py-2.5 tabular-nums">{{ heading(r) }}</td>
+                  </tr>
+                  @if (openId() === r.id) {
+                    <tr class="border-b border-line-soft bg-canvas">
+                      <td colspan="8" class="px-4 py-3">
+                        <p class="mb-1 text-xs font-medium uppercase tracking-wide text-ink-muted">Full packet as received</p>
+                        <pre translate="no" class="max-h-64 overflow-auto rounded-lg border border-line bg-surface p-3 font-mono text-xs">{{ json(r) }}</pre>
+                      </td>
+                    </tr>
+                  }
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </ui-card>
+    }
+  </div>
+</div>

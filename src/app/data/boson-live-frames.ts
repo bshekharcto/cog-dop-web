@@ -118,3 +118,26 @@ export function parseFrame(data: string): ParsedFrame {
   }
   return out;
 }
+
+/** One device packet as the browser received it: every field Boson sent, untouched. Used by the Live packets screen. */
+export interface LivePacket {
+  imei: string;
+  fields: Record<string, unknown>;
+}
+
+/**
+ * The device packets inside one frame, with all their fields. Same rule as parseUpdate: a packet has an `imei`
+ * and no `type`. Pings, alert events and offline notices are not packets. Only called while the Live packets
+ * screen is open, so the extra parse costs nothing the rest of the time.
+ */
+export function livePacketsOf(data: string): LivePacket[] {
+  const msg: unknown = JSON.parse(data);
+  const out: LivePacket[] = [];
+  for (const item of Array.isArray(msg) ? msg : [msg]) {
+    const m = item as Record<string, unknown> | null;
+    if (m && typeof m === 'object' && typeof m['imei'] === 'string' && m['type'] === undefined) {
+      out.push({ imei: m['imei'], fields: m });
+    }
+  }
+  return out;
+}

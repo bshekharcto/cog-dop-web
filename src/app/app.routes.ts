@@ -27,6 +27,7 @@ export const routes: Routes = [
       { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
       feature('dashboard', () => import('./features/dashboard/dashboard.routes')),
       { ...feature('control-room', () => import('./features/control-room/control-room.routes')), canActivate: [pathGuard('control-room')] },
+      { ...feature('live-packets', () => import('./features/live-packets/live-packets.routes')), canActivate: [pathGuard('live-packets')] },
       { ...feature('trips', () => import('./features/trips/trips.routes')), canActivate: [pathGuard('trips')] },
       { ...feature('alerts', () => import('./features/alerts/alerts.routes')), canActivate: [pathGuard('alerts')] },
       { ...feature('devices', () => import('./features/devices/devices.routes')), canActivate: [pathGuard('devices')] },

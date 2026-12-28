@@ -5,6 +5,7 @@ import {
   LayoutDashboard,
   LucideIconData,
   Map,
+  Radio,
   Route,
   ScrollText,
   SlidersHorizontal,
@@ -28,6 +29,7 @@ export const NAV: NavGroup[] = [
     items: [
       { path: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
       { path: 'control-room', label: 'Control Room', icon: Map },
+      { path: 'live-packets', label: 'Live packets', icon: Radio },
       { path: 'trips', label: 'Hub & Trips', icon: Route },
       { path: 'alerts', label: 'Alerts & Incidents', icon: BellRing },
       { path: 'devices', label: 'Device Health', icon: Activity },
