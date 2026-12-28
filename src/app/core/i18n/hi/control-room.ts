@@ -260,7 +260,6 @@ export const HI_CONTROLROOM: HiDict = {
   'Unknown vehicle': 'अज्ञात वाहन',
   'No GPS fix': 'GPS लोकेशन नहीं',
   'Full packet as received': 'पूरा पैकेट, जैसा मिला',
-  'Lag': 'देरी',
   'Open on map': 'नक्शे पर खोलें',
   'Vehicle status': 'वाहन की स्थिति',
   'Paused while a packet is open': 'पैकेट खुला होने से रुका हुआ',

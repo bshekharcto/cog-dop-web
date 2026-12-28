@@ -199,22 +199,6 @@ export class LivePacketsPage {
     return Number.isNaN(t) ? '–' : this.time(t);
   }
 
-  /** How long the packet took from the device's clock to this screen. Empty when the device sent no usable time. */
-  protected lag(row: PacketRow): string {
-    const ts = row.fields['ts'];
-    const t = typeof ts === 'string' ? Date.parse(ts) : NaN;
-    if (Number.isNaN(t)) return '–';
-    const sec = Math.max(0, Math.round((row.at - t) / 1000));
-    return sec < 60 ? `${sec} s` : sec < 3600 ? `${Math.floor(sec / 60)} min` : `${Math.floor(sec / 3600)} h`;
-  }
-
-  protected lagClass(row: PacketRow): string {
-    const ts = row.fields['ts'];
-    const t = typeof ts === 'string' ? Date.parse(ts) : NaN;
-    const sec = Number.isNaN(t) ? 0 : (row.at - t) / 1000;
-    return sec >= 300 ? 'text-bad font-semibold' : sec >= 60 ? 'text-warn font-semibold' : '';
-  }
-
   protected speed(row: PacketRow): string {
     const v = num(row.fields['speed']);
     return v === null ? '–' : `${Math.round(v)} km/h`;

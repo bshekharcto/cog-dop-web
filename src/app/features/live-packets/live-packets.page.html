@@ -62,14 +62,13 @@
           </ui-empty>
         } @else {
           <div class="overflow-x-auto">
-            <table class="w-full min-w-[1120px] text-sm">
+            <table class="w-full min-w-[1040px] text-sm">
               <thead>
                 <tr class="border-b border-line text-left text-xs uppercase tracking-wide text-ink-muted">
                   <th scope="col" class="px-4 py-2.5 font-medium">Received</th>
                   <th scope="col" class="px-3 py-2.5 font-medium">Vehicle</th>
                   <th scope="col" class="px-3 py-2.5 font-medium">IMEI</th>
                   <th scope="col" class="px-3 py-2.5 font-medium">Device time</th>
-                  <th scope="col" class="px-3 py-2.5 font-medium">Lag</th>
                   <th scope="col" class="px-3 py-2.5 font-medium">Status</th>
                   <th scope="col" class="px-3 py-2.5 font-medium">Speed</th>
                   <th scope="col" class="px-3 py-2.5 font-medium">Ignition</th>
@@ -87,7 +86,6 @@
                     </td>
                     <td class="px-3 py-2.5 font-mono text-xs tabular-nums" translate="no">{{ r.imei }}</td>
                     <td class="px-3 py-2.5 font-mono text-xs tabular-nums">{{ deviceTime(r) }}</td>
-                    <td class="px-3 py-2.5 text-xs tabular-nums" translate="no" [class]="lagClass(r)">{{ lag(r) }}</td>
                     <td class="px-3 py-2.5">
                       @if (status(r); as s) { <ui-badge [tone]="s.tone">{{ s.label }}</ui-badge> } @else { <span class="text-ink-muted">–</span> }
                     </td>
@@ -107,7 +105,7 @@
                   </tr>
                   @if (openId() === r.id) {
                     <tr class="border-b border-line-soft bg-canvas">
-                      <td colspan="11" class="px-4 py-3">
+                      <td colspan="10" class="px-4 py-3">
                         <p class="mb-1 text-xs font-medium uppercase tracking-wide text-ink-muted">Full packet as received</p>
                         <pre translate="no" class="max-h-64 overflow-auto rounded-lg border border-line bg-surface p-3 font-mono text-xs">{{ json(r) }}</pre>
                       </td>
