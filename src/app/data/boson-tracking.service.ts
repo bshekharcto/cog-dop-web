@@ -2,10 +2,10 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, NgZone, inject } from '@angular/core';
 import { BehaviorSubject, EMPTY, Observable, Subject, Subscription, distinctUntilChanged } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { LiveAlertEvent, LiveTrackingUpdate, parseFrame } from './boson-live-frames';
+import { LiveAlertEvent, LivePacket, LiveTrackingUpdate, livePacketsOf, parseFrame } from './boson-live-frames';
 import { browserStore, pickBosonWsUrl } from './boson-ws-url';
 
-export type { LiveAlertEvent, LiveTrackingUpdate } from './boson-live-frames';
+export type { LiveAlertEvent, LivePacket, LiveTrackingUpdate } from './boson-live-frames';
 
 interface HandshakeResponse {
   ticket: string;
@@ -35,6 +35,7 @@ export class BosonTrackingService {
   private readonly zone = inject(NgZone);
   private readonly open$ = new BehaviorSubject(false);
   private readonly alertsSubject = new Subject<LiveAlertEvent>();
+  private readonly packetsSubject = new Subject<LivePacket>();
 
   /** True while the fleet WebSocket is open. The fleet poll slows down while it is, since positions arrive live. */
   readonly liveOpen$: Observable<boolean> = this.open$.pipe(distinctUntilChanged());
@@ -46,6 +47,13 @@ export class BosonTrackingService {
    * was down are not replayed.
    */
   readonly alertEvents$: Observable<LiveAlertEvent> = this.alertsSubject.asObservable();
+
+  /**
+   * Every device packet the fleet socket receives, one by one with all its fields (the position stream above keeps only
+   * the newest per vehicle). Emitted outside the Angular zone: no screen work per packet, the subscriber batches. While
+   * nobody subscribes, frames are not even parsed a second time. The socket itself is opened by the fleet stream.
+   */
+  readonly packets$: Observable<LivePacket> = this.packetsSubject.asObservable();
 
   private notifyLevel = 1;
 
@@ -250,6 +258,7 @@ export class BosonTrackingService {
                 if (stopped || typeof event.data !== 'string') return;
                 try {
                   const frame = parseFrame(event.data);
+                  if (mode === 'all' && this.packetsSubject.observed) for (const p of livePacketsOf(event.data)) this.packetsSubject.next(p);
                   if (mode === 'all') for (const u of frame.updates) enqueue(u); // an older Boson ignores mode=alerts and still sends positions
                   // Alerts skip the position batching: a pop-up must not wait for the next flush.
                   if (frame.alerts.length) this.zone.run(() => frame.alerts.forEach((a) => this.alertsSubject.next(a)));

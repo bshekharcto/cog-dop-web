@@ -202,7 +202,7 @@ export class AuthService {
     if (path === 'dashboard' || path.startsWith('dashboard/')) {
       return this.hasAnyPerm(['dop-dashboard', 'dashboard', 'fleet'], 'READ');
     }
-    if (path === 'control-room' || path.startsWith('control-room/')) {
+    if (path === 'control-room' || path.startsWith('control-room/') || path === 'live-packets' || path.startsWith('live-packets/')) {
       return this.hasAnyPerm(['dop-live-map', 'control room', 'map'], 'READ');
     }
     if (path === 'trips' || path.startsWith('trips/')) {
