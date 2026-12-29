@@ -63,7 +63,6 @@ export function truckSvg(o: TruckOpts = {}): string {
     `</defs>` +
     (o.alert ? `<g fill="none" stroke-linecap="round">${signal(20)}${signal(25)}</g>` : '') +
     `<g transform="rotate(${Math.round(o.heading ?? 0)} 20 20)">` +
-    `<ellipse cx="21.2" cy="21.8" rx="9.6" ry="17.6" fill="#000" opacity=".24"/>` +
     `<rect x="12" y="8" width="1.5" height="2.8" rx=".7" fill="#2B2F38"/><rect x="26.5" y="8" width="1.5" height="2.8" rx=".7" fill="#2B2F38"/>` +
     `<rect x="12.5" y="14.2" width="15" height="22.8" rx="2" fill="url(#r)"/>` +
     `<path d="M14 19h12M14 23.5h12M14 28h12M14 32.5h12" stroke="${rib}" stroke-width=".6" opacity=".35"/>` +
