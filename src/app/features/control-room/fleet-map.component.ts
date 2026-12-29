@@ -191,6 +191,9 @@ const VIEW_PAD = 0.25;
         Initializing Google Maps...
       </div>
     }
+    @if (hoverTip(); as tip) {
+      <div class="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-full border border-line bg-surface px-3 py-1 text-xs font-semibold text-ink shadow-card" role="status">{{ tip }}</div>
+    }
   `,
 })
 export class FleetMapComponent {
@@ -216,6 +219,10 @@ export class FleetMapComponent {
   readonly vehicleSelect = output<string>();
   /** The user dragged the map, so follow should pause. */
   readonly followPause = output<void>();
+  readonly routeClick = output<{ id: string; name: string }>();
+  readonly stopClick = output<{ geofenceId: string; name: string; lat: number; lng: number }>();
+
+  protected readonly hoverTip = signal<string | null>(null);
 
   protected readonly mapReady = signal(false);
 
@@ -226,7 +233,7 @@ export class FleetMapComponent {
   private readonly glides = new Map<MarkerEntry, GlideState>();
   private glideRaf: number | undefined;
   private lastGlideFrame = 0;
-  private readonly routePolylines = new Map<string, { polyline: any; tier: RouteTier; pathRef: Pt[]; color: string; isFocus: boolean; weight: number }>();
+  private readonly routePolylines = new Map<string, { polyline: any; tier: RouteTier; pathRef: Pt[]; color: string; isFocus: boolean; weight: number; meta: { id: string; name: string } }>();
   private readonly coarsePaths = new WeakMap<Pt[], Pt[]>();
   private readonly mediumPaths = new WeakMap<Pt[], Pt[]>();
   private routeArgs: { routes: DopRoute[]; showRoutes: boolean; focusId: string | null; filterId: string | null } = { routes: [], showRoutes: false, focusId: null, filterId: null };
@@ -318,6 +325,11 @@ export class FleetMapComponent {
     });
   }
 
+  /** Map events run outside Angular; only re-enter the zone when the tooltip text actually changes. */
+  private setTip(text: string | null): void {
+    if (this.hoverTip() !== text) this.zone.run(() => this.hoverTip.set(text));
+  }
+
   zoomIn(): void {
     if (this.map) {
       this.zone.runOutsideAngular(() => {
@@ -366,6 +378,7 @@ export class FleetMapComponent {
       }
       this.map.addListener('dragstart', () => {
         this.isDragging = true;
+        this.setTip(null);
         this.zone.run(() => this.followPause.emit());
       });
       this.map.addListener('idle', () => {
@@ -641,6 +654,11 @@ export class FleetMapComponent {
               zIndex: isFocus ? 35 : 15,
               icon: stopDotIcon(stopColor, zoom, isFocus),
             });
+            stopMarker.addListener('mouseover', () => this.setTip(s.geofenceId ? `Hub: ${s.name} · Click to edit` : `Hub: ${s.name}`));
+            stopMarker.addListener('mouseout', () => this.setTip(null));
+            stopMarker.addListener('click', () => {
+              if (s.geofenceId) this.zone.run(() => this.stopClick.emit({ geofenceId: s.geofenceId!, name: s.name, lat: s.lat, lng: s.lng }));
+            });
             this.stopMarkers.push({ marker: stopMarker, color: stopColor, isFocus, lat: s.lat, lng: s.lng, radius: s.radiusM || 150, tier });
           }
         }
@@ -736,16 +754,22 @@ export class FleetMapComponent {
           const polyline = new google.maps.Polyline({
             path: target,
             geodesic: false,
-            clickable: false,
+            clickable: true,
             strokeColor: color,
             strokeOpacity,
             strokeWeight,
             map: this.map,
             zIndex,
           });
-          this.routePolylines.set(r.id, { polyline, tier, pathRef: target, color, isFocus, weight: strokeWeight });
+          const created = { polyline, tier, pathRef: target, color, isFocus, weight: strokeWeight, meta: { id: r.id, name: r.name } };
+          // Listeners read created.meta, which every refresh updates, so a rename needs no re-attach.
+          polyline.addListener('mouseover', () => this.setTip(`Route: ${created.meta.name} · Click to rename`));
+          polyline.addListener('mouseout', () => this.setTip(null));
+          polyline.addListener('click', () => this.zone.run(() => this.routeClick.emit({ ...created.meta })));
+          this.routePolylines.set(r.id, created);
           continue;
         }
+        entry.meta.name = r.name;
         if (entry.polyline.getMap() !== this.map) entry.polyline.setMap(this.map);
         if (entry.pathRef !== target || entry.tier !== tier) entry.polyline.setPath(target);
         if (entry.isFocus !== isFocus || entry.color !== color || entry.weight !== strokeWeight) {
@@ -817,12 +841,14 @@ export class FleetMapComponent {
   }
 
   private clearStops(): void {
+    this.hoverTip.set(null);
     for (const s of this.stopMarkers) s.marker.setMap(null);
     for (const s of this.stopMarkers) s.circle?.setMap(null);
     this.stopMarkers = [];
   }
 
   private clearRoutes(): void {
+    this.hoverTip.set(null);
     for (const e of this.routePolylines.values()) e.polyline.setMap(null);
     this.routePolylines.clear();
     this.clearStops();

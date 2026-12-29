@@ -246,6 +246,10 @@ export abstract class DopFeed {
   abstract shareRequestAction(id: string, kind: ShareActionKind, text: string): Observable<ShareRequest>;
   abstract createZone(input: NewZoneInput): Observable<ZoneInfo>;
   abstract deleteZone(zoneId: string): Observable<void>;
+  /** Edits a hub's name and centre only; the radius stays as it is. */
+  abstract updateZone(zoneId: string, patch: { name: string; lat: number; lng: number }): Observable<void>;
+  /** Renames a road/route; coordinates are never touched. */
+  abstract renameRoute(routeId: string, name: string): Observable<void>;
   abstract createRoute(input: NewRouteInput): Observable<DopRoute>;
   abstract saveRouteStops(routeId: string, stops: NewRouteStopInput[]): Observable<DopRoute>;
   /** Replaces the stored road line of an existing route with a Google driving path. */
