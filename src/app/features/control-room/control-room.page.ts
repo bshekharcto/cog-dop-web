@@ -2,14 +2,14 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, linkedSignal,
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ChevronLeft, ChevronRight, Crosshair, Layers, LucideAngularModule, Maximize, Minimize, Minus, Plus, RefreshCw, Search, TriangleAlert, X } from 'lucide-angular';
-import { BehaviorSubject, catchError, EMPTY, map, of, switchMap, tap, timer } from 'rxjs';
+import { BehaviorSubject, catchError, combineLatest, EMPTY, map, of, switchMap, tap, timer } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { DopFeed } from '../../data/dop-feed';
 import { agoText } from '../../data/dop-format';
 import { DopScopeService } from '../../data/dop-scope.service';
 import { DopAlert, DopRoute, DopVehicle, FleetState, STATUS_LABEL, VehicleStatus } from '../../data/dop.models';
 import { VehicleDetailComponent } from '../../shared/vehicle-detail/vehicle-detail.component';
-import { EmptyStateComponent, Opt, SelectComponent } from '../../ui';
+import { EmptyStateComponent, Opt, SelectComponent, ToastService } from '../../ui';
 import { AlertLevel, FleetMapComponent } from './fleet-map.component';
 import { STATUS_DOT, VehicleListComponent } from './vehicle-list.component';
 
@@ -78,10 +78,25 @@ export class ControlRoomPage {
   protected readonly circleOptions = computed<Opt[]>(() => [...(this.scope.canSeeAll ? [{ value: 'all', label: 'All circles' }] : []), ...this.scope.circles.map(c => ({ value: c, label: c }))]);
 
   /** Routes for the route filter and the route / stop layers; a failure only means those draw nothing. */
+  private readonly routesRefresh$ = new BehaviorSubject<void>(undefined);
   protected readonly routes = toSignal(
-    this.scope.circle$.pipe(switchMap(() => this.feed.routes().pipe(catchError(() => of([] as DopRoute[]))))),
+    combineLatest([this.scope.circle$, this.routesRefresh$]).pipe(switchMap(() => this.feed.routes().pipe(catchError(() => of([] as DopRoute[]))))),
     { initialValue: [] as DopRoute[] }
   );
+
+  // ---- quick edit: road name, hub name + position (radius stays at its default) ----------------
+  private readonly toast = inject(ToastService);
+  protected readonly edit = signal<{ kind: 'road'; id: string } | { kind: 'hub'; id: string } | null>(null);
+  protected readonly editName = signal('');
+  protected readonly editLat = signal('');
+  protected readonly editLng = signal('');
+  protected readonly editCircle = signal('');
+  protected readonly editCircleOptions = computed<Opt[]>(() => this.scope.circles.map(c => ({ value: c, label: c })));
+  protected readonly saving = signal(false);
+  protected readonly editValid = computed(() => {
+    const lat = Number(this.editLat()), lng = Number(this.editLng());
+    return !!this.editName().trim() && (this.edit()?.kind === 'road' || (this.editLat().trim() !== '' && this.editLng().trim() !== '' && Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0 && lng !== 0 && Math.abs(lat) <= 90 && Math.abs(lng) <= 180));
+  });
   protected readonly routeOptions = computed<Opt[]>(() => this.routes().map(r => ({ value: r.id, label: r.name, hint: r.circle })));
 
   /** Server clock, ticking every second (outside the zone) for "updated N s ago". */
@@ -192,6 +207,7 @@ export class ControlRoomPage {
 
   @HostListener('document:keydown.escape')
   protected onEscape(): void {
+    if (this.edit()) { this.edit.set(null); return; }
     if (this.isFullscreen()) this.isFullscreen.set(false);
     if (this.selectedId()) this.select(null);
   }
@@ -250,6 +266,50 @@ export class ControlRoomPage {
   protected toggleStops(): void {
     this.showStops.update(o => !o);
     saveFlag('dop.cr.stops', this.showStops());
+  }
+
+  private defaultEditCircle(c: string): string {
+    const sel = this.circle();
+    return c || (sel !== 'all' ? sel : this.scope.circles[0] ?? '');
+  }
+
+  protected openRouteEdit(r: { id: string; name: string; circle: string }): void {
+    this.edit.set({ kind: 'road', id: r.id });
+    this.editName.set(r.name);
+    this.editCircle.set(this.defaultEditCircle(r.circle));
+  }
+
+  protected openHubEdit(h: { geofenceId: string; name: string; circle: string; lat: number; lng: number }): void {
+    this.edit.set({ kind: 'hub', id: h.geofenceId });
+    this.editName.set(h.name);
+    this.editCircle.set(this.defaultEditCircle(h.circle));
+    this.editLat.set(String(h.lat));
+    this.editLng.set(String(h.lng));
+  }
+
+  protected onEditInput(field: 'name' | 'lat' | 'lng', e: Event): void {
+    const v = (e.target as HTMLInputElement).value;
+    (field === 'name' ? this.editName : field === 'lat' ? this.editLat : this.editLng).set(v);
+  }
+
+  protected saveEdit(): void {
+    const e = this.edit();
+    if (!e || !this.editValid() || this.saving()) return;
+    const name = this.editName().trim();
+    this.saving.set(true);
+    const circle = this.editCircle() || undefined;
+    (e.kind === 'road' ? this.feed.renameRoute(e.id, name, circle) : this.feed.updateZone(e.id, { name, lat: Number(this.editLat()), lng: Number(this.editLng()), circle })).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.edit.set(null);
+        this.routesRefresh$.next();
+        this.toast.success(e.kind === 'road' ? 'Road updated' : 'Hub updated');
+      },
+      error: () => {
+        this.saving.set(false);
+        this.toast.error('Could not save. Try again.');
+      },
+    });
   }
 
   protected onAcknowledged(id: string): void {

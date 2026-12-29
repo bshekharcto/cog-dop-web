@@ -38,6 +38,7 @@ export interface DopStop extends LatLng {
   plannedArrival?: string | null;
   plannedDeparture?: string | null;
   day?: number;
+  circle?: string;
 }
 
 /** AIRTN = All India RTN (inter-state, fixed daily schedule). MMS = Mail Motor Service (intra-state). */
