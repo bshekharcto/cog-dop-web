@@ -1,0 +1,355 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { inject, Injectable, signal } from '@angular/core';
+import { NavigationEnd, Router } from '@angular/router';
+import { filter } from 'rxjs';
+import { environment } from '../../../environments/environment';
+import { ActivityApi } from '../../data/activity.api';
+import { StartRequest, StartResponse } from '../../data/activity.models';
+import { AuthService } from '../auth.service';
+import { moduleKey } from './module-key';
+import { PageClock, PageDelta } from './page-clock';
+
+/** Name of this web app in User activity. */
+export const APP_KEY = 'DOP_WEB';
+const SESSION_KEY = 'dop.activity.session';
+/** Time is added to the open page this often, so a sleeping laptop shows up as one big gap (which is capped). */
+const TICK_MS = 15_000;
+const DEFAULT_HEARTBEAT_S = 60;
+/** A stored session is reused by a new tab only if some tab reported within this time (the server keeps it 30 minutes). */
+const REUSE_MS = 20 * 60_000;
+const INPUT_EVENTS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll'];
+
+export interface Place {
+  lat: number;
+  lng: number;
+  accuracyM: number;
+}
+
+/** What the location screen shows. 'none' = no screen. */
+export type LocationGate = 'none' | 'checking' | 'denied' | 'unavailable' | 'timeout' | 'insecure';
+
+interface Stored {
+  id: number;
+  user: string | undefined;
+  /** End of the sign-in token: a new login never reuses the previous login's session. */
+  tk: string;
+  seen: number;
+}
+
+/**
+ * Tells cog-core-api which module the person has open and for how long, so Root / Admin can see the
+ * User activity report. Started once by the shell after sign-in, stopped when it closes.
+ *
+ *  - POST /activity/start when the app opens (the server answers whether to track, the session id, how often to
+ *    report and whether a location is required);
+ *  - POST /activity/{id}/report every heartbeat, with the seconds per module since the last report;
+ *  - time counts only while the tab is visible and the person is not idle (no mouse, key or touch for a few minutes);
+ *  - one last report when the tab is hidden, closed, or the person signs out;
+ *  - all tabs of one browser share ONE session (kept in localStorage), so two tabs are one sign-in, and only the tab
+ *    being looked at adds time;
+ *  - HTTP 410 = the session ended on the server (30 minutes without a report): the unsent seconds are kept and a new
+ *    session is started (by one tab only);
+ *  - HTTP 428 = this app may not be used without a location: {@link gate} tells the screen to block until it is given.
+ *
+ * It must never get in the way of the work itself: every failure is swallowed and the seconds are simply sent with the
+ * next report. Reports use fetch with keepalive (not HttpClient) so they still go out while the page is being closed.
+ * Nothing is sent for the sample (demo) build.
+ */
+@Injectable({ providedIn: 'root' })
+export class ActivityTrackerService {
+  private readonly auth = inject(AuthService);
+  private readonly api = inject(ActivityApi);
+  private readonly router = inject(Router);
+
+  /** The location screen: anything but 'none' blocks the app until the person allows location (or signs out). */
+  readonly gate = signal<LocationGate>('none');
+
+  private clock: PageClock | null = null;
+  private running = false;
+  private sessionId: number | null = null;
+  private starting: Promise<boolean> | null = null;
+  /** The server said not to track this user (or this build): stop asking. */
+  private disabled = false;
+  /** Location is mandatory for this app (told by the server) and has not been given yet: no calls until retried. */
+  private blocked = false;
+  private locationRequired = false;
+  private idleMs = 0;
+  private lastInput = Date.now();
+  private beat: ReturnType<typeof setInterval> | null = null;
+  private heartbeatMs = DEFAULT_HEARTBEAT_S * 1000;
+  private timers: ReturnType<typeof setInterval>[] = [];
+  private offs: (() => void)[] = [];
+
+  start(): void {
+    if (this.running || !this.auth.isAuthenticated() || this.auth.isDemoSession() || typeof document === 'undefined') return;
+    this.running = true;
+    this.disabled = false;
+    this.blocked = false;
+    this.lastInput = Date.now();
+    const clock = new PageClock();
+    this.clock = clock;
+    clock.setVisible(document.visibilityState === 'visible');
+    clock.setPage(moduleKey(this.router.url));
+
+    const sub = this.router.events.pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd)).subscribe(e => clock.setPage(moduleKey(e.urlAfterRedirects)));
+    this.offs.push(() => sub.unsubscribe());
+    this.listen(document, 'visibilitychange', () => this.onVisibility());
+    this.listen(window, 'pagehide', () => void this.flush(false, true));
+    for (const type of INPUT_EVENTS) this.listen(window, type, () => this.onInput(), true);
+    this.offs.push(this.auth.registerLogoutHook(() => this.signOut()));
+
+    this.timers.push(setInterval(() => this.onTick(), TICK_MS));
+    this.setHeartbeat(this.heartbeatMs);
+    void this.ensureSession(false);
+  }
+
+  stop(): void {
+    this.running = false;
+    this.timers.forEach(clearInterval);
+    this.timers = [];
+    if (this.beat) clearInterval(this.beat);
+    this.beat = null;
+    this.offs.forEach(off => off());
+    this.offs = [];
+    this.clock = null;
+    this.sessionId = null;
+    this.starting = null;
+    this.gate.set('none');
+  }
+
+  /** The "Try again" button of the location screen. */
+  retryLocation(): void {
+    this.blocked = false;
+    this.starting = null;
+    void this.ensureSession(false);
+  }
+
+  // ------------------------------------------------------------------ idle / focus
+
+  private onInput(): void {
+    this.lastInput = Date.now();
+    if (this.clock?.isIdle) this.clock.setIdle(false);
+  }
+
+  private onTick(): void {
+    const clock = this.clock;
+    if (!clock) return;
+    if (this.idleMs > 0 && Date.now() - this.lastInput > this.idleMs && !clock.isIdle) clock.setIdle(true);
+    clock.tick();
+  }
+
+  // ------------------------------------------------------------------ session
+
+  /** (Re)starts the report timer. The server decides how often (see StartResponse.heartbeatSeconds). */
+  private setHeartbeat(ms: number): void {
+    this.heartbeatMs = ms;
+    if (this.beat) clearInterval(this.beat);
+    this.beat = setInterval(() => void this.flush(false, false), ms);
+  }
+
+  /**
+   * Makes sure this tab has a session id. `dead` is the id the server just refused: it is never reused, so exactly one
+   * of several tabs starts the new session and the others pick it up from storage.
+   */
+  private ensureSession(resumed: boolean, dead: number | null = null): Promise<boolean> {
+    if (this.disabled || this.blocked) return Promise.resolve(false);
+    if (this.sessionId !== null) return Promise.resolve(true);
+    this.starting ??= this.exclusively(async () => {
+      const stored = this.readStored();
+      if (stored !== null && stored !== dead) {
+        this.sessionId = stored;
+        return true;
+      }
+      return this.startOnServer(resumed);
+    }).finally(() => (this.starting = null));
+    return this.starting;
+  }
+
+  /** Runs `work` in one tab at a time (Web Locks), so two tabs opening together do not each start a session. */
+  private exclusively<T>(work: () => Promise<T>): Promise<T> {
+    const locks = (navigator as Navigator & { locks?: { request: <R>(name: string, cb: () => Promise<R>) => Promise<R> } }).locks;
+    return locks ? locks.request('dop-activity-session', work) : work();
+  }
+
+  private async startOnServer(resumed: boolean): Promise<boolean> {
+    try {
+      const body: StartRequest = { app: APP_KEY, screen: `${screen.width}x${screen.height}`, resumed };
+      if (this.locationRequired) {
+        const place = await this.readLocation(false);
+        if (typeof place === 'string') return this.block(place);
+        body.location = place;
+      }
+      let res = await this.callStart(body);
+      if (res === 'need-location') {
+        // The server wants a location and none was sent: ask the browser, then try once more.
+        this.locationRequired = true;
+        const place = await this.readLocation(true);
+        if (typeof place === 'string') return this.block(place);
+        body.location = place;
+        res = await this.callStart(body);
+        if (res === 'need-location') return this.block('unavailable');
+      }
+      if (!res) return false; // server not reachable: the next report tries again
+      if (!res.tracked || res.sessionId == null) {
+        this.disabled = true; // tracking is off for this user: stop asking
+        return false;
+      }
+      this.gate.set('none');
+      this.locationRequired = res.locationRequired === true;
+      this.idleMs = Math.max(0, res.idleSeconds ?? 0) * 1000;
+      this.sessionId = res.sessionId;
+      const ms = Math.max(15, res.heartbeatSeconds || DEFAULT_HEARTBEAT_S) * 1000;
+      if (ms !== this.heartbeatMs && this.running) this.setHeartbeat(ms);
+      this.store(res.sessionId);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private callStart(body: StartRequest): Promise<StartResponse | 'need-location' | null> {
+    return new Promise(resolve =>
+      this.api.start(body).subscribe({
+        next: r => resolve(r),
+        error: (e: unknown) => resolve(e instanceof HttpErrorResponse && e.status === 428 ? 'need-location' : null),
+      })
+    );
+  }
+
+  /** Location is required but could not be read: show the screen and stop calling the server until "Try again". */
+  private block(reason: Exclude<LocationGate, 'none' | 'checking'>): false {
+    this.blocked = true;
+    this.gate.set(reason);
+    return false;
+  }
+
+  /** Asks the browser for the position (it prompts the first time). A string is the reason it could not be read. */
+  private readLocation(show: boolean): Promise<Place | Exclude<LocationGate, 'none' | 'checking'>> {
+    if (show) this.gate.set('checking');
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) return Promise.resolve('unavailable');
+    if (typeof window !== 'undefined' && window.isSecureContext === false) return Promise.resolve('insecure');
+    return new Promise(resolve =>
+      navigator.geolocation.getCurrentPosition(
+        p => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracyM: Math.round(p.coords.accuracy) }),
+        e => resolve(e.code === e.PERMISSION_DENIED ? 'denied' : e.code === e.TIMEOUT ? 'timeout' : 'unavailable'),
+        { enableHighAccuracy: false, timeout: 15_000, maximumAge: 5 * 60_000 }
+      )
+    );
+  }
+
+  // ------------------------------------------------------------------ reporting
+
+  private onVisibility(): void {
+    const clock = this.clock;
+    if (!clock) return;
+    if (document.visibilityState === 'hidden') {
+      clock.setVisible(false);
+      void this.flush(false, true); // may be the last thing this page ever does
+    } else {
+      clock.setVisible(true);
+      void this.flush(false, false); // tells the server the person is back (starts a new session if it expired meanwhile)
+    }
+  }
+
+  private signOut(): void {
+    void this.flush(true, true);
+    this.clearStored(null);
+  }
+
+  /**
+   * Sends what has been counted. While the tab is hidden nothing is sent unless there is time still to report,
+   * so a forgotten tab does not look "active".
+   */
+  private async flush(end: boolean, keepalive: boolean): Promise<void> {
+    const clock = this.clock;
+    if (!clock || !this.running || this.blocked) return;
+    const token = this.auth.token(); // read now: on sign-out the token is gone a moment later
+    const pages = clock.drain();
+    if (pages.length === 0 && !end && document.visibilityState === 'hidden') return;
+    if (!(await this.ensureSession(false))) {
+      clock.restore(pages);
+      return;
+    }
+    const sent = await this.post(token, pages, clock.current, end, keepalive);
+    if (sent === 'gone') {
+      // The server closed this session (30 minutes without a report). Keep the seconds for the new one.
+      clock.restore(pages);
+      const dead = this.sessionId;
+      this.clearStored(dead);
+      this.sessionId = null;
+      if (!end && (await this.ensureSession(true, dead)) && this.running) await this.flush(false, keepalive);
+    } else if (sent === 'failed') {
+      clock.restore(pages);
+    } else if (this.sessionId !== null) {
+      this.touchStored(this.sessionId);
+    }
+  }
+
+  private async post(token: string | null, pages: PageDelta[], page: string | null, end: boolean, keepalive: boolean): Promise<'ok' | 'gone' | 'failed'> {
+    const id = this.sessionId;
+    if (!token || id === null) return 'failed';
+    try {
+      const res = await fetch(`${environment.apiUrl}/activity/${id}/report`, {
+        method: 'POST',
+        keepalive,
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ pages, page: page ?? undefined, end: end || undefined }),
+      });
+      if (res.status === 410 || res.status === 404) return 'gone';
+      return res.ok ? 'ok' : 'failed';
+    } catch {
+      return 'failed';
+    }
+  }
+
+  // ------------------------------------------------------------------ small helpers
+
+  private listen(target: Document | Window, type: string, fn: () => void, passive = false): void {
+    target.addEventListener(type, fn, passive ? { passive: true, capture: true } : undefined);
+    this.offs.push(() => target.removeEventListener(type, fn, passive ? { capture: true } : undefined));
+  }
+
+  private tokenTail(): string {
+    return (this.auth.token() ?? '').slice(-16);
+  }
+
+  /**
+   * The session id is kept per browser (all tabs share it), with the user and this login's token, and the last time
+   * a tab reported. It is reused only for the same login and only while it is likely still open on the server.
+   */
+  private readStored(): number | null {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (!raw) return null;
+      const v = JSON.parse(raw) as Partial<Stored>;
+      const fresh = typeof v.seen === 'number' && Date.now() - v.seen < REUSE_MS;
+      return typeof v.id === 'number' && fresh && v.user === this.auth.user()?.userId && v.tk === this.tokenTail() ? v.id : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private store(id: number): void {
+    try {
+      const v: Stored = { id, user: this.auth.user()?.userId, tk: this.tokenTail(), seen: Date.now() };
+      localStorage.setItem(SESSION_KEY, JSON.stringify(v));
+    } catch {
+      /* storage blocked: each tab then keeps its own session */
+    }
+  }
+
+  private touchStored(id: number): void {
+    if (this.readStored() === id) this.store(id);
+  }
+
+  /** Forgets the stored session, but only if it is `id` (another tab may already have stored a newer one). */
+  private clearStored(id: number | null): void {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (!raw) return;
+      if (id === null || (JSON.parse(raw) as Partial<Stored>).id === id) localStorage.removeItem(SESSION_KEY);
+    } catch {
+      /* ignore */
+    }
+  }
+}

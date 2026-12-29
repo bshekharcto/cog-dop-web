@@ -32,6 +32,7 @@ export const routes: Routes = [
       { ...feature('alerts', () => import('./features/alerts/alerts.routes')), canActivate: [pathGuard('alerts')] },
       { ...feature('devices', () => import('./features/devices/devices.routes')), canActivate: [pathGuard('devices')] },
       { ...feature('reports', () => import('./features/reports/reports.routes')), canActivate: [pathGuard('reports')] },
+      { ...feature('user-activity', () => import('./features/user-activity/user-activity.routes')), canActivate: [pathGuard('user-activity')] },
       feature('settings', () => import('./features/settings/settings.routes')),
       feature('help', () => import('./features/help/help.routes')),
     ],

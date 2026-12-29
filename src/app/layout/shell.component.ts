@@ -3,6 +3,8 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map, scan, skip } from 'rxjs';
 import { Bell, ChevronDown, CircleHelp, LogOut, LucideAngularModule, Menu, Moon, PanelLeftClose, PanelLeftOpen, ShieldCheck, Sun, User, X } from 'lucide-angular';
+import { ActivityTrackerService } from '../core/activity/activity-tracker.service';
+import { LocationGateComponent } from '../core/activity/location-gate.component';
 import { AuthService } from '../core/auth.service';
 import { AlertPreferencesService, AlertPref, ALL_OFF } from '../data/alert-preferences.service';
 import { BosonTrackingService } from '../data/boson-tracking.service';
@@ -23,7 +25,7 @@ const CIRCLE_SCOPED = /^\/(dashboard|control-room|trips|alerts|devices|reports)\
 @Component({
   selector: 'app-shell',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideAngularModule, AlertPopupsComponent, ShiftReviewPromptComponent, LangSwitchComponent, TooltipDirective, SelectComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideAngularModule, AlertPopupsComponent, LocationGateComponent, ShiftReviewPromptComponent, LangSwitchComponent, TooltipDirective, SelectComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '(document:click)': 'onDocumentClick($event)',
@@ -117,6 +119,13 @@ export class ShellComponent {
       if (!this.auth.isAuthenticated() || this.auth.isDemoSession()) return;
       this.boson.startAlerts();
       onCleanup(() => this.boson.stopAlerts());
+    });
+    // User activity: tells the server which screen is open and for how long (see ActivityTrackerService). Never for the demo.
+    const tracker = inject(ActivityTrackerService);
+    effect(onCleanup => {
+      if (!this.auth.isAuthenticated() || this.auth.isDemoSession()) return;
+      tracker.start();
+      onCleanup(() => tracker.stop());
     });
     const mq = typeof matchMedia === 'function' ? matchMedia('(min-width: 1024px)') : null;
     if (mq) {

@@ -159,6 +159,21 @@ export class AuthService {
     return !this.isViewer();
   });
 
+  /**
+   * The User activity report. Unlike most screens, an admin role does NOT open it by being an admin: the server only
+   * answers people whose role has READ on the "User Activity" sub-module (SUPERUSER always), so the menu entry and the
+   * route follow that same grant. Never in the sample (demo) build.
+   */
+  readonly canViewActivity = computed(() => {
+    if (this.isDemoSession()) return false;
+    if (this.isSuperuser()) return true;
+    const perms = this.modulePerms();
+    return perms !== null && ['user activity', 'user-activity'].some(k => {
+      const level = perms.get(k);
+      return Boolean(level && PERM_RANK[level] >= PERM_RANK.READ);
+    });
+  });
+
   /** Alert/incident/dispatch actions: the BE needs Alert WRITE, so Fleet- or Shift-only users must not see these buttons (they would get 403). */
   readonly canWriteAlerts = computed(() => {
     if (this.isSuperuser()) return true;
@@ -217,6 +232,7 @@ export class AuthService {
     if (path === 'reports' || path.startsWith('reports/')) {
       return this.hasAnyPerm(['reports', 'report', 'dop-report-archive', 'dop-report-schedules', 'dop-mis-builder', 'fleet'], 'READ');
     }
+    if (path === 'user-activity' || path.startsWith('user-activity/')) return this.canViewActivity();
     if (path === 'settings/audit-log') return this.canViewAudit();
     if (path === 'settings/privacy') return this.hasAnyPerm(['dop-privacy', 'privacy & consent', 'role'], 'WRITE');
     if (path === 'settings/alert-rules') return this.hasAnyPerm(['dop-alert-rules', 'alert rules', 'role'], 'WRITE');
@@ -327,7 +343,22 @@ export class AuthService {
     );
   }
 
+  private readonly logoutHooks = new Set<() => void>();
+
+  /** Runs `fn` just before a sign-out (the User activity tracker sends its last report). Returns the way to unregister. */
+  registerLogoutHook(fn: () => void): () => void {
+    this.logoutHooks.add(fn);
+    return () => this.logoutHooks.delete(fn);
+  }
+
   logout(returnUrl?: string): void {
+    this.logoutHooks.forEach(fn => {
+      try {
+        fn();
+      } catch {
+        /* never block a sign-out */
+      }
+    });
     if (this.isAuthenticated() && !this.isDemoSession()) {
       this.http.post(`${environment.apiUrl}/auth/logout-time`, null).pipe(catchError(() => of(null))).subscribe();
     }
