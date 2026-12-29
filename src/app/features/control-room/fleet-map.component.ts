@@ -219,8 +219,8 @@ export class FleetMapComponent {
   readonly vehicleSelect = output<string>();
   /** The user dragged the map, so follow should pause. */
   readonly followPause = output<void>();
-  readonly routeClick = output<{ id: string; name: string }>();
-  readonly stopClick = output<{ geofenceId: string; name: string; lat: number; lng: number }>();
+  readonly routeClick = output<{ id: string; name: string; circle: string }>();
+  readonly stopClick = output<{ geofenceId: string; name: string; circle: string; lat: number; lng: number }>();
 
   protected readonly hoverTip = signal<string | null>(null);
 
@@ -233,7 +233,7 @@ export class FleetMapComponent {
   private readonly glides = new Map<MarkerEntry, GlideState>();
   private glideRaf: number | undefined;
   private lastGlideFrame = 0;
-  private readonly routePolylines = new Map<string, { polyline: any; tier: RouteTier; pathRef: Pt[]; color: string; isFocus: boolean; weight: number; meta: { id: string; name: string } }>();
+  private readonly routePolylines = new Map<string, { polyline: any; tier: RouteTier; pathRef: Pt[]; color: string; isFocus: boolean; weight: number; meta: { id: string; name: string; circle: string } }>();
   private readonly coarsePaths = new WeakMap<Pt[], Pt[]>();
   private readonly mediumPaths = new WeakMap<Pt[], Pt[]>();
   private routeArgs: { routes: DopRoute[]; showRoutes: boolean; focusId: string | null; filterId: string | null } = { routes: [], showRoutes: false, focusId: null, filterId: null };
@@ -645,6 +645,7 @@ export class FleetMapComponent {
             if (seenStops.has(stopKey)) continue;
             seenStops.add(stopKey);
             const stopColor = r.color || '#FFE600';
+            const circle = s.circle ?? r.circle ?? '';
             const visible = zoom < 8 || isFocus || this.inView(s.lat, s.lng);
             const stopMarker = new google.maps.Marker({
               position: { lat: s.lat, lng: s.lng },
@@ -654,10 +655,10 @@ export class FleetMapComponent {
               zIndex: isFocus ? 35 : 15,
               icon: stopDotIcon(stopColor, zoom, isFocus),
             });
-            stopMarker.addListener('mouseover', () => this.setTip(s.geofenceId ? `Hub: ${s.name} · Click to edit` : `Hub: ${s.name}`));
+            stopMarker.addListener('mouseover', () => this.setTip(`Hub: ${s.name}${circle ? ' · ' + circle : ''}${s.geofenceId ? ' · Click to edit' : ''}`));
             stopMarker.addListener('mouseout', () => this.setTip(null));
             stopMarker.addListener('click', () => {
-              if (s.geofenceId) this.zone.run(() => this.stopClick.emit({ geofenceId: s.geofenceId!, name: s.name, lat: s.lat, lng: s.lng }));
+              if (s.geofenceId) this.zone.run(() => this.stopClick.emit({ geofenceId: s.geofenceId!, name: s.name, circle, lat: s.lat, lng: s.lng }));
             });
             this.stopMarkers.push({ marker: stopMarker, color: stopColor, isFocus, lat: s.lat, lng: s.lng, radius: s.radiusM || 150, tier });
           }
@@ -761,15 +762,16 @@ export class FleetMapComponent {
             map: this.map,
             zIndex,
           });
-          const created = { polyline, tier, pathRef: target, color, isFocus, weight: strokeWeight, meta: { id: r.id, name: r.name } };
+          const created = { polyline, tier, pathRef: target, color, isFocus, weight: strokeWeight, meta: { id: r.id, name: r.name, circle: r.circle } };
           // Listeners read created.meta, which every refresh updates, so a rename needs no re-attach.
-          polyline.addListener('mouseover', () => this.setTip(`Route: ${created.meta.name} · Click to rename`));
+          polyline.addListener('mouseover', () => this.setTip(`Route: ${created.meta.name}${created.meta.circle ? ' · ' + created.meta.circle : ''} · Click to edit`));
           polyline.addListener('mouseout', () => this.setTip(null));
           polyline.addListener('click', () => this.zone.run(() => this.routeClick.emit({ ...created.meta })));
           this.routePolylines.set(r.id, created);
           continue;
         }
         entry.meta.name = r.name;
+        entry.meta.circle = r.circle;
         if (entry.polyline.getMap() !== this.map) entry.polyline.setMap(this.map);
         if (entry.pathRef !== target || entry.tier !== tier) entry.polyline.setPath(target);
         if (entry.isFocus !== isFocus || entry.color !== color || entry.weight !== strokeWeight) {

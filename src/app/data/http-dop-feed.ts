@@ -739,12 +739,12 @@ export class HttpDopFeed extends DopFeed {
     return this.http.delete<void>(`${this.api}/dop/zones/${encodeURIComponent(zoneId)}`).pipe(tap(() => this.analyticsCache.clear()));
   }
 
-  override updateZone(zoneId: string, patch: { name: string; lat: number; lng: number }): Observable<void> {
+  override updateZone(zoneId: string, patch: { name: string; lat: number; lng: number; circle?: string }): Observable<void> {
     return this.http.put<void>(`${this.api}/dop/zones/${encodeURIComponent(zoneId)}`, patch).pipe(tap(() => this.clearAnalyticsCache()));
   }
 
-  override renameRoute(routeId: string, name: string): Observable<void> {
-    return this.http.put<void>(`${this.api}/dop/routes/${encodeURIComponent(routeId)}`, { name }).pipe(tap(() => this.clearAnalyticsCache()));
+  override renameRoute(routeId: string, name: string, circle?: string): Observable<void> {
+    return this.http.put<void>(`${this.api}/dop/routes/${encodeURIComponent(routeId)}`, { name, ...(circle ? { circle } : {}) }).pipe(tap(() => this.clearAnalyticsCache()));
   }
 
   override createRoute(input: NewRouteInput): Observable<DopRoute> {

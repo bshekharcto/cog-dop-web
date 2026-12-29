@@ -143,9 +143,9 @@
 
       <!-- Quick edit card: solid surface, no blur over the WebGL canvas -->
       @if (edit(); as e) {
-        <form class="absolute right-3 top-3 z-20 flex w-64 flex-col gap-2 rounded-xl border border-line bg-surface p-3 shadow-card" (submit)="$event.preventDefault(); saveEdit()" [attr.aria-label]="e.kind === 'road' ? 'Rename road' : 'Edit hub'">
+        <form class="absolute right-3 top-3 z-20 flex w-64 flex-col gap-2 rounded-xl border border-line bg-surface p-3 shadow-card" (submit)="$event.preventDefault(); saveEdit()" [attr.aria-label]="e.kind === 'road' ? 'Edit road' : 'Edit hub'">
           <div class="flex items-center justify-between">
-            <strong class="text-xs font-bold text-ink">{{ e.kind === 'road' ? 'Rename road' : 'Edit hub' }}</strong>
+            <strong class="text-xs font-bold text-ink">{{ e.kind === 'road' ? 'Edit road' : 'Edit hub' }}</strong>
             <button type="button" class="flex h-6 w-6 items-center justify-center rounded-md text-ink-2 hover:bg-canvas hover:text-ink" aria-label="Close" (click)="edit.set(null)">
               <lucide-icon [img]="icons.x" class="h-3.5 w-3.5"></lucide-icon>
             </button>
@@ -153,6 +153,7 @@
           <label class="text-[11px] font-semibold text-ink-2">Name
             <input class="input mt-0.5 h-8 text-xs" autocomplete="off" [value]="editName()" (input)="onEditInput('name', $event)" />
           </label>
+          <ui-select label="Circle" [options]="editCircleOptions()" [value]="editCircle()" (valueChange)="editCircle.set($event)" />
           @if (e.kind === 'hub') {
             <div class="flex gap-2">
               <label class="min-w-0 flex-1 text-[11px] font-semibold text-ink-2">Latitude

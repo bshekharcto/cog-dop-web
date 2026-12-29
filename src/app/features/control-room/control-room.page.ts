@@ -90,6 +90,8 @@ export class ControlRoomPage {
   protected readonly editName = signal('');
   protected readonly editLat = signal('');
   protected readonly editLng = signal('');
+  protected readonly editCircle = signal('');
+  protected readonly editCircleOptions = computed<Opt[]>(() => this.scope.circles.map(c => ({ value: c, label: c })));
   protected readonly saving = signal(false);
   protected readonly editValid = computed(() => {
     const lat = Number(this.editLat()), lng = Number(this.editLng());
@@ -266,14 +268,21 @@ export class ControlRoomPage {
     saveFlag('dop.cr.stops', this.showStops());
   }
 
-  protected openRouteEdit(r: { id: string; name: string }): void {
-    this.edit.set({ kind: 'road', id: r.id });
-    this.editName.set(r.name);
+  private defaultEditCircle(c: string): string {
+    const sel = this.circle();
+    return c || (sel !== 'all' ? sel : this.scope.circles[0] ?? '');
   }
 
-  protected openHubEdit(h: { geofenceId: string; name: string; lat: number; lng: number }): void {
+  protected openRouteEdit(r: { id: string; name: string; circle: string }): void {
+    this.edit.set({ kind: 'road', id: r.id });
+    this.editName.set(r.name);
+    this.editCircle.set(this.defaultEditCircle(r.circle));
+  }
+
+  protected openHubEdit(h: { geofenceId: string; name: string; circle: string; lat: number; lng: number }): void {
     this.edit.set({ kind: 'hub', id: h.geofenceId });
     this.editName.set(h.name);
+    this.editCircle.set(this.defaultEditCircle(h.circle));
     this.editLat.set(String(h.lat));
     this.editLng.set(String(h.lng));
   }
@@ -288,12 +297,13 @@ export class ControlRoomPage {
     if (!e || !this.editValid() || this.saving()) return;
     const name = this.editName().trim();
     this.saving.set(true);
-    (e.kind === 'road' ? this.feed.renameRoute(e.id, name) : this.feed.updateZone(e.id, { name, lat: Number(this.editLat()), lng: Number(this.editLng()) })).subscribe({
+    const circle = this.editCircle() || undefined;
+    (e.kind === 'road' ? this.feed.renameRoute(e.id, name, circle) : this.feed.updateZone(e.id, { name, lat: Number(this.editLat()), lng: Number(this.editLng()), circle })).subscribe({
       next: () => {
         this.saving.set(false);
         this.edit.set(null);
         this.routesRefresh$.next();
-        this.toast.success(e.kind === 'road' ? 'Road renamed' : 'Hub updated');
+        this.toast.success(e.kind === 'road' ? 'Road updated' : 'Hub updated');
       },
       error: () => {
         this.saving.set(false);

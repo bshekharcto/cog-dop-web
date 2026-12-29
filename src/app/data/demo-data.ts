@@ -3859,9 +3859,9 @@ private cached<T>(key: string, ttlMs: number, work: () => T): T {
   private mergedRoutes(): DopRoute[] {
     return [...this.world().routes, ...this.customRoutes].map(r => {
       const base = this.routeStopsOverride.has(r.id) ? { ...r, stops: this.routeStopsOverride.get(r.id)! } : r;
-      const name = this.routeNames.get(r.id);
+      const ov = this.routeNames.get(r.id);
       const stops = this.zoneEdits.size ? base.stops.map(s => (s.geofenceId && this.zoneEdits.get(s.geofenceId) ? { ...s, ...this.zoneEdits.get(s.geofenceId)! } : s)) : base.stops;
-      return { ...base, ...(name ? { name } : {}), stops };
+      return { ...base, ...(ov?.name ? { name: ov.name } : {}), ...(ov?.circle ? { circle: ov.circle } : {}), stops };
     });
   }
 
@@ -4619,8 +4619,8 @@ private buildContacts(snap: DopSnapshot): DopContact[] {
   private deletedZoneIds = new Set<string>();
   private customRoutes: DopRoute[] = [];
   private routeStopsOverride = new Map<string, DopStop[]>();
-  private routeNames = new Map<string, string>();
-  private zoneEdits = new Map<string, { name: string; lat: number; lng: number }>();
+  private routeNames = new Map<string, { name: string; circle?: string }>();
+  private zoneEdits = new Map<string, { name: string; lat: number; lng: number; circle?: string }>();
   private customTrips: DopTrip[] = [];
   private tripOverrides = new Map<string, Partial<DopTrip>>();
 
@@ -4746,12 +4746,12 @@ private buildContacts(snap: DopSnapshot): DopContact[] {
     }, 150);
   }
 
-  updateZone(zoneId: string, patch: { name: string; lat: number; lng: number }): Observable<void> {
+  updateZone(zoneId: string, patch: { name: string; lat: number; lng: number; circle?: string }): Observable<void> {
     return this.reply(() => void this.zoneEdits.set(zoneId, patch), 150);
   }
 
-  renameRoute(routeId: string, name: string): Observable<void> {
-    return this.reply(() => void this.routeNames.set(routeId, name), 150);
+  renameRoute(routeId: string, name: string, circle?: string): Observable<void> {
+    return this.reply(() => void this.routeNames.set(routeId, { name, circle }), 150);
   }
 
   private resolveStops(stops: NewRouteStopInput[]): DopStop[] {
