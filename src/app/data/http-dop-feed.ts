@@ -91,6 +91,16 @@ export class HttpDopFeed extends DopFeed {
   private readonly boson = inject(BosonTrackingService);
   private readonly dopScope = inject(DopScopeService);
   private readonly api = environment.apiUrl;
+  private readonly circleSiteIds = new Map<string, number>();
+
+  private get restRoot(): string {
+    return this.api.replace(/\/api\/?$/, '');
+  }
+
+  private siteUri(circle?: string): string | undefined {
+    const id = circle ? this.circleSiteIds.get(circle.trim()) : undefined;
+    return id != null ? `${this.restRoot}/sites/${id}` : undefined;
+  }
 
   override readonly isSample = false;
   /** Seconds between fleet polls right now: BASE_POLL_S, or LIVE_POLL_S while the live WebSocket is open. */
@@ -118,9 +128,15 @@ export class HttpDopFeed extends DopFeed {
   /** Populates circle picker from backend sites, with fleet vehicles as fallback if Site:READ is restricted. */
   syncCircles(): void {
     this.http
-      .get<Array<{ name?: string | null }>>(`${this.api}/site/`)
+      .get<Array<{ id?: number | string; name?: string | null }>>(`${this.api}/site/`)
       .pipe(catchError(() => of([])))
       .subscribe(sites => {
+        this.circleSiteIds.clear();
+        for (const s of sites) {
+          const name = s.name?.trim();
+          const id = Number(s.id);
+          if (name && Number.isFinite(id) && id > 0) this.circleSiteIds.set(name, id);
+        }
         const names = [...new Set(sites.map(s => s.name?.trim()).filter((n): n is string => !!n))].sort((a, b) =>
           a.localeCompare(b)
         );
@@ -740,11 +756,20 @@ export class HttpDopFeed extends DopFeed {
   }
 
   override updateZone(zoneId: string, patch: { name: string; lat: number; lng: number; circle?: string }): Observable<void> {
-    return this.http.put<void>(`${this.api}/dop/zones/${encodeURIComponent(zoneId)}`, patch).pipe(tap(() => this.clearAnalyticsCache()));
+    const site = this.siteUri(patch.circle);
+    // Uses existing Spring Data REST endpoint; omit radius so the default 200m stays untouched.
+    const body = {
+      name: patch.name,
+      geofenceCoordinates: [{ latitude: patch.lat, longitude: patch.lng }],
+      ...(site ? { site } : {}),
+    };
+    return this.http.patch<void>(`${this.restRoot}/geofences/${encodeURIComponent(zoneId)}`, body).pipe(tap(() => this.clearAnalyticsCache()));
   }
 
   override renameRoute(routeId: string, name: string, circle?: string): Observable<void> {
-    return this.http.put<void>(`${this.api}/dop/routes/${encodeURIComponent(routeId)}`, { name, ...(circle ? { circle } : {}) }).pipe(tap(() => this.clearAnalyticsCache()));
+    const site = this.siteUri(circle);
+    const body = { name, ...(site ? { site } : {}) };
+    return this.http.patch<void>(`${this.restRoot}/roads/${encodeURIComponent(routeId)}`, body).pipe(tap(() => this.clearAnalyticsCache()));
   }
 
   override createRoute(input: NewRouteInput): Observable<DopRoute> {

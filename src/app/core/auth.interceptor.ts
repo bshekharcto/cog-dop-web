@@ -5,7 +5,9 @@ import { catchError, map, throwError } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { AuthService } from './auth.service';
 
-const isApi = (url: string): boolean => url.startsWith(environment.apiUrl);
+const apiRoot = environment.apiUrl.replace(/\/api\/?$/, '');
+const isApi = (url: string): boolean =>
+  url.startsWith(environment.apiUrl) || url.startsWith(`${apiRoot}/geofences/`) || url.startsWith(`${apiRoot}/roads/`);
 
 /**
  * Adds the JWT to every call to cog-core-api, and signs the person out when the server says the
