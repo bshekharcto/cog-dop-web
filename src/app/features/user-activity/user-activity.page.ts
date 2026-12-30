@@ -453,6 +453,8 @@ export class UserActivityPage {
   protected readonly clientId = signal('');
   /** Users unticked in the "Roles & users" list (everyone else is shown, so anyone new is shown too). */
   protected readonly off = signal<ReadonlySet<number>>(new Set<number>());
+  /** Users already listed once: their tick is the viewer's choice from then on (see hideNewSuperusers). */
+  private readonly seenUsers = new Set<number>();
   protected readonly treeOpen = signal(false);
   protected readonly folded = signal<ReadonlySet<string>>(new Set<string>());
   protected readonly openId = signal<number | null>(null);
@@ -546,11 +548,23 @@ export class UserActivityPage {
       .subscribe(res => {
         this.loading.set(false);
         if (!res) return;
+        this.hideNewSuperusers(res[0].byUser);
         this.summary.set(res[0]);
         this.sessions.set(res[1].sessions);
         this.nextCursor.set(res[1].nextCursor);
       });
     timer(REFRESH_MS, REFRESH_MS).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.refreshTick.update(n => n + 1));
+  }
+
+  /**
+   * SUPERUSER accounts start unticked in "Roles & users", so the report shows the people being watched without the
+   * viewer having to untick themselves every time. Only users seen for the first time: once listed, ticking them
+   * again (or "Select all") is kept across refreshes.
+   */
+  private hideNewSuperusers(users: { userId: number; role: string | null }[]): void {
+    const add = users.filter(u => !this.seenUsers.has(u.userId) && (u.role ?? '').trim().toUpperCase() === 'SUPERUSER');
+    for (const u of users) this.seenUsers.add(u.userId);
+    if (add.length) this.off.update(o => new Set([...o, ...add.map(u => u.userId)]));
   }
 
   protected refresh(): void {

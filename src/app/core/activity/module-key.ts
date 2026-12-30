@@ -1,3 +1,6 @@
+/** Name of this web app in User activity (sent to /activity/start, login-time and logout-time). */
+export const APP_KEY = 'DOP_WEB';
+
 /**
  * Which Beta module a DOP screen belongs to, as the module's `path` in Beta's `module` table (the same path that
  * GET /auth/modules returns as `modulePath`). The tracker turns this path into the module's id and name from that
@@ -14,7 +17,7 @@ const ROUTES: [prefix: string, modulePath: string][] = [
   ['devices', 'dop-devices'],
   ['reports', 'report/home'],
   ['settings', 'configuration/home'],
-  ['user-activity', 'configuration/home'],
+  ['user-activity', 'user-activity/home'],
 ];
 
 export function modulePathOf(url: string): string | null {

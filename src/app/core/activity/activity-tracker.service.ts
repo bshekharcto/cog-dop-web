@@ -7,17 +7,21 @@ import { ActivityApi } from '../../data/activity.api';
 import { ReportRequest, StartRequest, StartResponse } from '../../data/activity.models';
 import { AuthService } from '../auth.service';
 import { DeviceLocationService, Place } from '../device-location.service';
-import { modulePathOf, normalizeModulePath } from './module-key';
+import { APP_KEY, modulePathOf, normalizeModulePath } from './module-key';
 import { PageClock, PageDelta } from './page-clock';
 
-/** Name of this web app in User activity. */
-export const APP_KEY = 'DOP_WEB';
+export { APP_KEY };
 const SESSION_KEY = 'dop.activity.session';
 /** Clock key of screens with no module. */
 const OTHER = '';
 /** Time is added to the open page this often, so a sleeping laptop shows up as one big gap (which is capped). */
 const TICK_MS = 15_000;
-const DEFAULT_HEARTBEAT_S = 60;
+const DEFAULT_HEARTBEAT_S = 120;
+/**
+ * A report with no new time (idle or nothing counted) is not sent, except this often, so the server does not close
+ * the session (activity.expire-seconds = 30 min) and the stored session id stays reusable (REUSE_MS = 20 min).
+ */
+const KEEPALIVE_MS = 10 * 60_000;
 /** A stored session is reused by a new tab only if some tab reported within this time (the server keeps it 30 minutes). */
 const REUSE_MS = 20 * 60_000;
 const INPUT_EVENTS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll'];
@@ -198,12 +202,13 @@ export class ActivityTrackerService {
         if (res === 'need-location') return this.block('unavailable');
       }
       if (!res) return false; // server not reachable: the next report tries again
+      // Whether this person may open the report, also when their own sign-ins are not recorded (e.g. a superuser).
+      this.auth.activityViewerRole.set(res.canView === true);
       if (!res.tracked || res.sessionId == null) {
         this.disabled = true; // tracking is off for this user: stop asking
         return false;
       }
       this.gate.set('none');
-      this.auth.activityViewerRole.set(res.canView === true);
       this.locationRequired = res.locationRequired === true;
       this.idleMs = Math.max(0, res.idleSeconds ?? 0) * 1000;
       this.sessionId = res.sessionId;
@@ -260,6 +265,9 @@ export class ActivityTrackerService {
     return sent;
   }
 
+  /** When the last report reached the server (0 = none yet in this tab). */
+  private lastSentAt = 0;
+
   /**
    * Sends what has been counted. While the tab is hidden nothing is sent unless there is time still to report,
    * so a forgotten tab does not look "active".
@@ -269,7 +277,11 @@ export class ActivityTrackerService {
     if (!clock || !this.running || this.blocked) return;
     const token = this.auth.token(); // read now: on sign-out the token is gone a moment later
     const pages = clock.drain();
-    if (pages.length === 0 && !end && document.visibilityState === 'hidden') return;
+    // Nothing new to report: skip it (fewer calls to the backend). Hidden tabs never send empty reports; visible
+    // ones only as a keep-alive every KEEPALIVE_MS. The last report on sign-out (end) always goes.
+    if (pages.length === 0 && !end) {
+      if (document.visibilityState === 'hidden' || Date.now() - this.lastSentAt < KEEPALIVE_MS) return;
+    }
     if (!(await this.ensureSession(false))) {
       clock.restore(pages);
       return;
@@ -284,8 +296,9 @@ export class ActivityTrackerService {
       if (!end && (await this.ensureSession(true, dead)) && this.running) await this.flush(false, keepalive);
     } else if (sent === 'failed') {
       clock.restore(pages);
-    } else if (this.sessionId !== null) {
-      this.touchStored(this.sessionId);
+    } else {
+      this.lastSentAt = Date.now();
+      if (this.sessionId !== null) this.touchStored(this.sessionId);
     }
   }
 

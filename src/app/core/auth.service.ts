@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, forkJoin, map, Observable, of, shareReplay, switchMap, tap } from 'rxjs';
-import { normalizeModulePath } from './activity/module-key';
+import { APP_KEY, normalizeModulePath } from './activity/module-key';
 import { environment } from '../../environments/environment';
 import { DEMO_ACCOUNTS, DEMO_ENABLED, DEMO_PASSWORD, makeDemoToken } from './demo-accounts';
 
@@ -373,7 +373,7 @@ export class AuthService {
         this.modulePerms.set(null);
         this.setToken(r.token);
         this.loadModulePermissions();
-        this.http.post(`${environment.apiUrl}/auth/login-time`, null).pipe(catchError(() => of(null))).subscribe();
+        this.http.post(`${environment.apiUrl}/auth/login-time`, null, { params: { app: APP_KEY } }).pipe(catchError(() => of(null))).subscribe();
       }),
       map(() => this.user()!),
       catchError(e => {
@@ -414,7 +414,7 @@ export class AuthService {
     // The token is still needed for the last report and for logout-time, so it is cleared only after both were sent.
     void wait.then(() => {
       if (this.isAuthenticated() && !this.isDemoSession()) {
-        this.http.post(`${environment.apiUrl}/auth/logout-time`, null).pipe(catchError(() => of(null))).subscribe();
+        this.http.post(`${environment.apiUrl}/auth/logout-time`, null, { params: { app: APP_KEY } }).pipe(catchError(() => of(null))).subscribe();
       }
       this.permsLoad$ = null;
       this.modulePerms.set(null);

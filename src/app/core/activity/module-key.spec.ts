@@ -13,7 +13,7 @@ describe('modulePathOf', () => {
 
   it('settings screens and the activity page are Configurator', () => {
     expect(modulePathOf('/settings/access-control')).toBe('configuration/home');
-    expect(modulePathOf('/user-activity')).toBe('configuration/home');
+    expect(modulePathOf('/user-activity')).toBe('user-activity/home');
   });
 
   it('sub-routes count under their parent, and other screens have no module', () => {
