@@ -9,6 +9,7 @@ import {
   Route,
   ScrollText,
   SlidersHorizontal,
+  UserCheck,
   Users,
 } from 'lucide-angular';
 
@@ -42,6 +43,7 @@ export const NAV: NavGroup[] = [
       { path: 'settings/access-control', label: 'Users & roles', icon: Users },
       { path: 'settings/alert-rules', label: 'Alert rules', icon: SlidersHorizontal },
       { path: 'settings/audit-log', label: 'Audit log', icon: ScrollText },
+      { path: 'user-activity', label: 'User activity', icon: UserCheck },
     ],
   },
 ];

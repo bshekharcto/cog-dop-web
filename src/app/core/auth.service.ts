@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, forkJoin, map, Observable, of, shareReplay, switchMap, tap } from 'rxjs';
+import { APP_KEY, normalizeModulePath } from './activity/module-key';
 import { environment } from '../../environments/environment';
 import { DEMO_ACCOUNTS, DEMO_ENABLED, DEMO_PASSWORD, makeDemoToken } from './demo-accounts';
 
@@ -99,6 +100,9 @@ export class LoginError extends Error {
  * Loads dynamic RoleSubModuleMapping permissions from GET /api/auth/modules and /api/auth/modules/{id} in live mode,
  * and falls back to JWT Roles claims when in demo mock mode.
  */
+/** How long a sign-out waits for the activity tracker's last report before it signs out anyway. */
+const LOGOUT_HOOK_WAIT_MS = 2000;
+
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly http = inject(HttpClient);
@@ -159,6 +163,25 @@ export class AuthService {
     return !this.isViewer();
   });
 
+  /** Beta says this user's role may open the report (told by POST /activity/start, see ActivityTrackerService). */
+  readonly activityViewerRole = signal(false);
+
+  /**
+   * The User activity report. Unlike most screens, an admin role does NOT open it by being an admin: the server only
+   * answers people whose role has READ on the "User Activity" sub-module (SUPERUSER always), so the menu entry and the
+   * route follow that same grant. Never in the sample (demo) build.
+   */
+  readonly canViewActivity = computed(() => {
+    if (this.isDemoSession()) return false;
+    if (this.isSuperuser()) return true;
+    if (!this.activityViewerRole()) return false; // Beta's activity.viewer-roles does not include this user's role
+    const perms = this.modulePerms();
+    return perms !== null && ['user activity', 'user-activity'].some(k => {
+      const level = perms.get(k);
+      return Boolean(level && PERM_RANK[level] >= PERM_RANK.READ);
+    });
+  });
+
   /** Alert/incident/dispatch actions: the BE needs Alert WRITE, so Fleet- or Shift-only users must not see these buttons (they would get 403). */
   readonly canWriteAlerts = computed(() => {
     if (this.isSuperuser()) return true;
@@ -217,11 +240,48 @@ export class AuthService {
     if (path === 'reports' || path.startsWith('reports/')) {
       return this.hasAnyPerm(['reports', 'report', 'dop-report-archive', 'dop-report-schedules', 'dop-mis-builder', 'fleet'], 'READ');
     }
+    if (path === 'user-activity' || path.startsWith('user-activity/')) return this.canViewActivity();
     if (path === 'settings/audit-log') return this.canViewAudit();
     if (path === 'settings/privacy') return this.hasAnyPerm(['dop-privacy', 'privacy & consent', 'role'], 'WRITE');
     if (path === 'settings/alert-rules') return this.hasAnyPerm(['dop-alert-rules', 'alert rules', 'role'], 'WRITE');
     if (path === 'settings' || path.startsWith('settings/')) return this.canViewSettings();
     return true;
+  }
+
+  /**
+   * The Beta modules this user can open, by normalised module path, with their id and name (from GET /auth/modules).
+   * The User activity tracker reports module ids and names from it. Filled by the permission load, or by
+   * {@link loadModuleCatalog} for a superuser (who skips the permission load).
+   */
+  readonly moduleCatalog = signal<ReadonlyMap<string, { id: number; name: string }>>(new Map());
+  private catalogLoad$: Observable<unknown> | null = null;
+
+  private fillCatalog(res: Record<string, ModuleDto[]> | null | undefined): void {
+    if (!res || typeof res !== 'object' || Array.isArray(res)) return;
+    const cat = new Map<string, { id: number; name: string }>();
+    for (const m of Object.values(res).flat()) {
+      const key = normalizeModulePath(m?.modulePath);
+      if (m && typeof m.moduleId === 'number' && key && !cat.has(key)) cat.set(key, { id: m.moduleId, name: m.moduleName });
+    }
+    this.moduleCatalog.set(cat);
+  }
+
+  /** Makes sure {@link moduleCatalog} is filled (one /auth/modules call per sign-in). Never fails. */
+  loadModuleCatalog(): void {
+    if (!this.isAuthenticated() || this.isDemoSession() || this.moduleCatalog().size > 0) return;
+    if (!this.isSuperuser()) {
+      this.ensurePermissionsLoaded().subscribe();
+      return;
+    }
+    this.catalogLoad$ ??= this.http.get<Record<string, ModuleDto[]>>(`${environment.apiUrl}/auth/modules`).pipe(
+      tap(res => this.fillCatalog(res)),
+      catchError(() => {
+        this.catalogLoad$ = null;
+        return of(null);
+      }),
+      shareReplay(1)
+    );
+    this.catalogLoad$.subscribe();
   }
 
   ensurePermissionsLoaded(): Observable<boolean> {
@@ -232,6 +292,7 @@ export class AuthService {
       this.permsLoad$ = this.http.get<Record<string, ModuleDto[]>>(`${environment.apiUrl}/auth/modules`).pipe(
         switchMap(res => {
           if (!res || typeof res !== 'object' || Array.isArray(res)) return of(null);
+          this.fillCatalog(res);
           const uniqueModules = new Map<number, ModuleDto>();
           for (const m of Object.values(res).flat()) {
             if (m && typeof m.moduleId === 'number' && !uniqueModules.has(m.moduleId)) {
@@ -312,7 +373,7 @@ export class AuthService {
         this.modulePerms.set(null);
         this.setToken(r.token);
         this.loadModulePermissions();
-        this.http.post(`${environment.apiUrl}/auth/login-time`, null).pipe(catchError(() => of(null))).subscribe();
+        this.http.post(`${environment.apiUrl}/auth/login-time`, null, { params: { app: APP_KEY } }).pipe(catchError(() => of(null))).subscribe();
       }),
       map(() => this.user()!),
       catchError(e => {
@@ -327,17 +388,47 @@ export class AuthService {
     );
   }
 
+  private readonly logoutHooks = new Set<() => void | Promise<void>>();
+
+  /**
+   * Runs `fn` just before a sign-out (the User activity tracker sends its last report). It may return a promise:
+   * the sign-out waits for it (at most {@link LOGOUT_HOOK_WAIT_MS}) before telling the server, so the last report
+   * reaches the server while the sign-in is still open. Returns the way to unregister.
+   */
+  registerLogoutHook(fn: () => void | Promise<void>): () => void {
+    this.logoutHooks.add(fn);
+    return () => this.logoutHooks.delete(fn);
+  }
+
   logout(returnUrl?: string): void {
-    if (this.isAuthenticated() && !this.isDemoSession()) {
-      this.http.post(`${environment.apiUrl}/auth/logout-time`, null).pipe(catchError(() => of(null))).subscribe();
-    }
-    this.permsLoad$ = null;
-    this.modulePerms.set(null);
-    this.setToken(null);
-    void this.router.navigate(['/login'], returnUrl ? { queryParams: { returnUrl } } : undefined);
+    const pending: Promise<unknown>[] = [];
+    this.logoutHooks.forEach(fn => {
+      try {
+        const r = fn();
+        if (r) pending.push(r.catch(() => undefined));
+      } catch {
+        /* never block a sign-out */
+      }
+    });
+    const wait = pending.length ? Promise.race([Promise.all(pending), new Promise(r => setTimeout(r, LOGOUT_HOOK_WAIT_MS))]) : Promise.resolve();
+    // The token is still needed for the last report and for logout-time, so it is cleared only after both were sent.
+    void wait.then(() => {
+      if (this.isAuthenticated() && !this.isDemoSession()) {
+        this.http.post(`${environment.apiUrl}/auth/logout-time`, null, { params: { app: APP_KEY } }).pipe(catchError(() => of(null))).subscribe();
+      }
+      this.permsLoad$ = null;
+      this.modulePerms.set(null);
+      this.setToken(null);
+      void this.router.navigate(['/login'], returnUrl ? { queryParams: { returnUrl } } : undefined);
+    });
   }
 
   private setToken(token: string | null): void {
+    if (!token) {
+      this.activityViewerRole.set(false);
+      this.moduleCatalog.set(new Map());
+      this.catalogLoad$ = null;
+    } // signed out (or session ended): the next user is told again by /activity/start
     try {
       token ? localStorage.setItem(TOKEN_KEY, token) : localStorage.removeItem(TOKEN_KEY);
     } catch {
