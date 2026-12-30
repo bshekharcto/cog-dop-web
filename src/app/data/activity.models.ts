@@ -69,6 +69,10 @@ export interface ActivitySession {
   lat: number | null;
   lng: number | null;
   accuracyM: number | null;
+  /** City / state / country of lat-lng, looked up by the server; missing on older servers and until known. */
+  city?: string | null;
+  state?: string | null;
+  country?: string | null;
   clientId: number | null;
   clientName: string | null;
 }

@@ -62,6 +62,19 @@ export function latLngText(s: Pick<ActivitySession, 'lat' | 'lng'>): string {
   return s.lat != null && s.lng != null ? `${s.lat.toFixed(5)}, ${s.lng.toFixed(5)}` : '–';
 }
 
+/**
+ * "Bhopal, Madhya Pradesh, India" when the server knows the place; otherwise the coordinates. A part repeated by the
+ * next one is left out ("Delhi, Delhi, India" becomes "Delhi, India").
+ */
+export function placeText(s: Pick<ActivitySession, 'lat' | 'lng' | 'city' | 'state' | 'country'>): string {
+  const parts: string[] = [];
+  for (const p of [s.city, s.state, s.country]) {
+    const v = (p ?? '').trim();
+    if (v && v.toLowerCase() !== (parts[parts.length - 1] ?? '').toLowerCase()) parts.push(v);
+  }
+  return parts.length ? parts.join(', ') : latLngText(s);
+}
+
 /** Share of the whole, as a whole percent. */
 export function share(part: number, total: number): number {
   return total > 0 ? Math.round((part / total) * 100) : 0;
