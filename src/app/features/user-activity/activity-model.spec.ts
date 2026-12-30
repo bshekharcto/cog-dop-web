@@ -1,5 +1,5 @@
 import { ActivitySession } from '../../data/activity.models';
-import { mergedShares, sessionsOfIp, sessionsOfUser, usersOfIp, usersOfModule, dayText, deviceKind, deviceText, duration, istStamp, istToday, matchesSearch, pageShares, periodRange, roleGroups, roleText, share } from './activity-model';
+import { latLngText, mergedShares, sessionsOfIp, sessionsOfUser, usersOfIp, usersOfModule, dayText, deviceKind, deviceText, duration, istStamp, istToday, matchesSearch, pageShares, periodRange, roleGroups, roleText, share } from './activity-model';
 
 const session = (o: Partial<ActivitySession> = {}): ActivitySession => ({
   id: 1, userId: 7, userName: 'asha.k', fullName: 'Asha Kumar', role: 'ROOT', app: 'DOP_WEB',
@@ -114,5 +114,10 @@ describe('activity-model', () => {
       expect(usersOfModule(list, 'Settings').map(r => r.userId)).toEqual([10]);
       expect(usersOfIp(list, '1.1.1.1').map(r => [r.userId, r.signIns])).toEqual([[10, 1], [11, 1]]);
     });
+  });
+
+  it('shows a position as lat, lng with 5 decimals', () => {
+    expect(latLngText({ lat: 28.6139, lng: 77.209 })).toBe('28.61390, 77.20900');
+    expect(latLngText({ lat: null, lng: 77.2 })).toBe('–');
   });
 });

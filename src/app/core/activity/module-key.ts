@@ -1,24 +1,29 @@
 /**
- * The module a screen is filed under in User activity. cog-core-api knows these keys (ActivityModules) and turns them
- * into names; it files anything else under OTHER. Sub-routes count under their parent (/trips/replay/123 -> TRIPS)
- * and the query string is ignored.
+ * Which Beta module a DOP screen belongs to, as the module's `path` in Beta's `module` table (the same path that
+ * GET /auth/modules returns as `modulePath`). The tracker turns this path into the module's id and name from that
+ * response, so ids are never written in the app (they can differ between databases) and the server stores ids.
+ * Sub-routes count under their parent (/trips/replay/123 -> dop-trips) and the query string is ignored.
+ * null = a screen with no module (help, sign-in...): reported as "Other".
  */
-export type ModuleKey = 'DASHBOARD' | 'CONTROL_ROOM' | 'TRIPS' | 'INCIDENTS' | 'DEVICES' | 'REPORTS' | 'CONFIGURATOR' | 'OTHER';
-
-const ROUTES: [prefix: string, key: ModuleKey][] = [
-  ['dashboard', 'DASHBOARD'],
-  ['control-room', 'CONTROL_ROOM'],
-  ['live-packets', 'CONTROL_ROOM'],
-  ['trips', 'TRIPS'],
-  ['alerts', 'INCIDENTS'],
-  ['devices', 'DEVICES'],
-  ['reports', 'REPORTS'],
-  ['settings', 'CONFIGURATOR'],
-  ['user-activity', 'CONFIGURATOR'],
+const ROUTES: [prefix: string, modulePath: string][] = [
+  ['dashboard', 'dop-dashboard'],
+  ['control-room', 'dop-live-map'],
+  ['live-packets', 'dop-live-map'],
+  ['trips', 'dop-trips'],
+  ['alerts', 'dop-incidents'],
+  ['devices', 'dop-devices'],
+  ['reports', 'report/home'],
+  ['settings', 'configuration/home'],
+  ['user-activity', 'configuration/home'],
 ];
 
-export function moduleKey(url: string): ModuleKey {
+export function modulePathOf(url: string): string | null {
   const path = (url || '').split('?')[0].split('#')[0].replace(/^\//, '');
-  for (const [prefix, key] of ROUTES) if (path === prefix || path.startsWith(prefix + '/')) return key;
-  return 'OTHER';
+  for (const [prefix, modulePath] of ROUTES) if (path === prefix || path.startsWith(prefix + '/')) return modulePath;
+  return null;
+}
+
+/** A module path as compared with the server's: trimmed, lower case, no slashes at either end. */
+export function normalizeModulePath(p: string | null | undefined): string {
+  return (p ?? '').trim().toLowerCase().replace(/^\/+|\/+$/g, '');
 }

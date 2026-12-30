@@ -1,26 +1,31 @@
-import { moduleKey } from './module-key';
+import { modulePathOf, normalizeModulePath } from './module-key';
 
-describe('moduleKey', () => {
-  it('files each menu screen under its module', () => {
-    expect(moduleKey('/dashboard')).toBe('DASHBOARD');
-    expect(moduleKey('/control-room')).toBe('CONTROL_ROOM');
-    expect(moduleKey('/live-packets')).toBe('CONTROL_ROOM');
-    expect(moduleKey('/trips')).toBe('TRIPS');
-    expect(moduleKey('/alerts?tab=active')).toBe('INCIDENTS');
-    expect(moduleKey('/devices')).toBe('DEVICES');
-    expect(moduleKey('/reports')).toBe('REPORTS');
+describe('modulePathOf', () => {
+  it('files each menu screen under its Beta module path', () => {
+    expect(modulePathOf('/dashboard')).toBe('dop-dashboard');
+    expect(modulePathOf('/control-room')).toBe('dop-live-map');
+    expect(modulePathOf('/live-packets')).toBe('dop-live-map');
+    expect(modulePathOf('/trips')).toBe('dop-trips');
+    expect(modulePathOf('/alerts?tab=active')).toBe('dop-incidents');
+    expect(modulePathOf('/devices')).toBe('dop-devices');
+    expect(modulePathOf('/reports')).toBe('report/home');
   });
 
   it('settings screens and the activity page are Configurator', () => {
-    expect(moduleKey('/settings/access-control')).toBe('CONFIGURATOR');
-    expect(moduleKey('/settings/audit-log')).toBe('CONFIGURATOR');
-    expect(moduleKey('/user-activity')).toBe('CONFIGURATOR');
+    expect(modulePathOf('/settings/access-control')).toBe('configuration/home');
+    expect(modulePathOf('/user-activity')).toBe('configuration/home');
   });
 
-  it('sub-routes count under their parent, and anything else is OTHER', () => {
-    expect(moduleKey('/trips/replay/123')).toBe('TRIPS');
-    expect(moduleKey('/tripsx')).toBe('OTHER');
-    expect(moduleKey('/help')).toBe('OTHER');
-    expect(moduleKey('')).toBe('OTHER');
+  it('sub-routes count under their parent, and other screens have no module', () => {
+    expect(modulePathOf('/trips/replay/123')).toBe('dop-trips');
+    expect(modulePathOf('/tripsx')).toBeNull();
+    expect(modulePathOf('/help')).toBeNull();
+    expect(modulePathOf('')).toBeNull();
+  });
+
+  it('compares paths the way the server stores them', () => {
+    expect(normalizeModulePath(' Report/Home/ ')).toBe('report/home');
+    expect(normalizeModulePath('/home_page')).toBe('home_page');
+    expect(normalizeModulePath(null)).toBe('');
   });
 });

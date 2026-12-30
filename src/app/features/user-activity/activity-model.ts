@@ -57,6 +57,11 @@ export function mapsUrl(s: Pick<ActivitySession, 'lat' | 'lng'>): string | null 
   return s.lat != null && s.lng != null ? `https://www.google.com/maps?q=${s.lat},${s.lng}` : null;
 }
 
+/** "28.61390, 77.20900": the position as stored (5 decimals, about 1 m). */
+export function latLngText(s: Pick<ActivitySession, 'lat' | 'lng'>): string {
+  return s.lat != null && s.lng != null ? `${s.lat.toFixed(5)}, ${s.lng.toFixed(5)}` : '–';
+}
+
 /** Share of the whole, as a whole percent. */
 export function share(part: number, total: number): number {
   return total > 0 ? Math.round((part / total) * 100) : 0;

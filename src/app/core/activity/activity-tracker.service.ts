@@ -4,15 +4,17 @@ import { NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { ActivityApi } from '../../data/activity.api';
-import { StartRequest, StartResponse } from '../../data/activity.models';
+import { ReportRequest, StartRequest, StartResponse } from '../../data/activity.models';
 import { AuthService } from '../auth.service';
 import { DeviceLocationService, Place } from '../device-location.service';
-import { moduleKey } from './module-key';
+import { modulePathOf, normalizeModulePath } from './module-key';
 import { PageClock, PageDelta } from './page-clock';
 
 /** Name of this web app in User activity. */
 export const APP_KEY = 'DOP_WEB';
 const SESSION_KEY = 'dop.activity.session';
+/** Clock key of screens with no module. */
+const OTHER = '';
 /** Time is added to the open page this often, so a sleeping laptop shows up as one big gap (which is capped). */
 const TICK_MS = 15_000;
 const DEFAULT_HEARTBEAT_S = 60;
@@ -89,9 +91,10 @@ export class ActivityTrackerService {
     const clock = new PageClock();
     this.clock = clock;
     clock.setVisible(document.visibilityState === 'visible');
-    clock.setPage(moduleKey(this.router.url));
+    clock.setPage(modulePathOf(this.router.url) ?? OTHER);
+    this.auth.loadModuleCatalog();
 
-    const sub = this.router.events.pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd)).subscribe(e => clock.setPage(moduleKey(e.urlAfterRedirects)));
+    const sub = this.router.events.pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd)).subscribe(e => clock.setPage(modulePathOf(e.urlAfterRedirects) ?? OTHER));
     this.offs.push(() => sub.unsubscribe());
     this.listen(document, 'visibilitychange', () => this.onVisibility());
     this.listen(window, 'pagehide', () => void this.flush(false, true));
@@ -286,15 +289,26 @@ export class ActivityTrackerService {
     }
   }
 
+  /** The module id and name for a clock key (a module path), from the modules GET /auth/modules returned. */
+  private moduleOf(path: string | null): { moduleId: number | null; moduleName: string | null } {
+    const m = path ? this.auth.moduleCatalog().get(normalizeModulePath(path)) : undefined;
+    return m ? { moduleId: m.id, moduleName: m.name } : { moduleId: null, moduleName: null };
+  }
+
   private async post(token: string | null, pages: PageDelta[], page: string | null, end: boolean, keepalive: boolean): Promise<'ok' | 'gone' | 'failed'> {
     const id = this.sessionId;
     if (!token || id === null) return 'failed';
     try {
+      const body: ReportRequest = {
+        pages: pages.map(p => ({ ...this.moduleOf(p.page), seconds: p.seconds, visits: p.visits })),
+        ...this.moduleOf(page),
+        end: end || undefined,
+      };
       const res = await fetch(`${environment.apiUrl}/activity/${id}/report`, {
         method: 'POST',
         keepalive,
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ pages, page: page ?? undefined, end: end || undefined }),
+        body: JSON.stringify(body),
       });
       if (res.status === 410 || res.status === 404) return 'gone';
       return res.ok ? 'ok' : 'failed';

@@ -9,7 +9,7 @@ import { ActivityQuery, ActivitySession, ActivitySummary } from '../../data/acti
 import { CardComponent, DateRange, DateRangeComponent, EmptyStateComponent, KpiComponent, Opt, SelectComponent, TabsComponent } from '../../ui';
 import { TabItem } from '../../ui/tabs.component';
 import {
-  PERIODS, Period, RoleGroup, dayText, deviceKind, deviceText, duration, istStamp, istToday, mapsUrl, matchesSearch,
+  PERIODS, Period, RoleGroup, dayText, deviceKind, deviceText, duration, istStamp, istToday, latLngText, mapsUrl, matchesSearch,
   mergedShares, pageShares, periodRange, roleGroups, roleText, sessionsOfIp, sessionsOfUser, share, usersOfIp, usersOfModule,
 } from './activity-model';
 
@@ -205,8 +205,10 @@ const KNOWN_APPS = ['DOP_WEB', 'MOBILE', 'WEB'];
                                   <dt class="text-ink-muted">Last seen</dt><dd>{{ stamp(s.lastSeenAt) }}</dd>
                                   @if (map(s); as url) {
                                     <dt class="text-ink-muted">Location</dt>
-                                    <dd><a class="inline-flex items-center gap-1 text-red underline" [href]="url" target="_blank" rel="noopener noreferrer"><lucide-icon [img]="icons.pin" class="h-4 w-4" aria-hidden="true"></lucide-icon>Open on map</a>
-                                      @if (s.accuracyM != null) { <span class="text-ink-muted"> (±{{ s.accuracyM }} m)</span> }</dd>
+                                    <dd class="inline-flex items-center gap-1.5">
+                                      <span class="font-mono text-xs tabular-nums">{{ latLng(s) }}</span>
+                                      <a class="inline-flex h-6 w-6 items-center justify-center rounded text-red hover:bg-red-wash" [href]="url" target="_blank" rel="noopener noreferrer" aria-label="Open on map" title="Open on map"><lucide-icon [img]="icons.pin" class="h-4 w-4" aria-hidden="true"></lucide-icon></a>
+                                    </dd>
                                   }
                                 </dl>
                               </div>
@@ -640,4 +642,5 @@ export class UserActivityPage {
   protected dur = duration;
   protected device = deviceText;
   protected map = mapsUrl;
+  protected latLng = latLngText;
 }

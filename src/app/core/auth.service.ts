@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, forkJoin, map, Observable, of, shareReplay, switchMap, tap } from 'rxjs';
+import { normalizeModulePath } from './activity/module-key';
 import { environment } from '../../environments/environment';
 import { DEMO_ACCOUNTS, DEMO_ENABLED, DEMO_PASSWORD, makeDemoToken } from './demo-accounts';
 
@@ -247,6 +248,42 @@ export class AuthService {
     return true;
   }
 
+  /**
+   * The Beta modules this user can open, by normalised module path, with their id and name (from GET /auth/modules).
+   * The User activity tracker reports module ids and names from it. Filled by the permission load, or by
+   * {@link loadModuleCatalog} for a superuser (who skips the permission load).
+   */
+  readonly moduleCatalog = signal<ReadonlyMap<string, { id: number; name: string }>>(new Map());
+  private catalogLoad$: Observable<unknown> | null = null;
+
+  private fillCatalog(res: Record<string, ModuleDto[]> | null | undefined): void {
+    if (!res || typeof res !== 'object' || Array.isArray(res)) return;
+    const cat = new Map<string, { id: number; name: string }>();
+    for (const m of Object.values(res).flat()) {
+      const key = normalizeModulePath(m?.modulePath);
+      if (m && typeof m.moduleId === 'number' && key && !cat.has(key)) cat.set(key, { id: m.moduleId, name: m.moduleName });
+    }
+    this.moduleCatalog.set(cat);
+  }
+
+  /** Makes sure {@link moduleCatalog} is filled (one /auth/modules call per sign-in). Never fails. */
+  loadModuleCatalog(): void {
+    if (!this.isAuthenticated() || this.isDemoSession() || this.moduleCatalog().size > 0) return;
+    if (!this.isSuperuser()) {
+      this.ensurePermissionsLoaded().subscribe();
+      return;
+    }
+    this.catalogLoad$ ??= this.http.get<Record<string, ModuleDto[]>>(`${environment.apiUrl}/auth/modules`).pipe(
+      tap(res => this.fillCatalog(res)),
+      catchError(() => {
+        this.catalogLoad$ = null;
+        return of(null);
+      }),
+      shareReplay(1)
+    );
+    this.catalogLoad$.subscribe();
+  }
+
   ensurePermissionsLoaded(): Observable<boolean> {
     if (!this.isAuthenticated() || this.isDemoSession() || this.isSuperuser() || this.modulePerms() !== null) {
       return of(true);
@@ -255,6 +292,7 @@ export class AuthService {
       this.permsLoad$ = this.http.get<Record<string, ModuleDto[]>>(`${environment.apiUrl}/auth/modules`).pipe(
         switchMap(res => {
           if (!res || typeof res !== 'object' || Array.isArray(res)) return of(null);
+          this.fillCatalog(res);
           const uniqueModules = new Map<number, ModuleDto>();
           for (const m of Object.values(res).flat()) {
             if (m && typeof m.moduleId === 'number' && !uniqueModules.has(m.moduleId)) {
@@ -386,7 +424,11 @@ export class AuthService {
   }
 
   private setToken(token: string | null): void {
-    if (!token) this.activityViewerRole.set(false); // signed out (or session ended): the next user is told again by /activity/start
+    if (!token) {
+      this.activityViewerRole.set(false);
+      this.moduleCatalog.set(new Map());
+      this.catalogLoad$ = null;
+    } // signed out (or session ended): the next user is told again by /activity/start
     try {
       token ? localStorage.setItem(TOKEN_KEY, token) : localStorage.removeItem(TOKEN_KEY);
     } catch {

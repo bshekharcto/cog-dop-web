@@ -20,13 +20,22 @@ export interface StartResponse {
   canView?: boolean;
 }
 
+/**
+ * Time per module since the last report. moduleId and moduleName come from GET /auth/modules; null = a screen with
+ * no module ("Other"). The server checks the id against its module table before storing it.
+ */
 export interface ReportRequest {
-  pages: { page: string; seconds: number; visits: number }[];
-  page?: string;
+  pages: { moduleId: number | null; moduleName: string | null; seconds: number; visits: number }[];
+  /** The module open now. */
+  moduleId?: number | null;
+  moduleName?: string | null;
   end?: boolean;
 }
 
 export interface PageTime {
+  /** Beta module id (null = Other). */
+  moduleId?: number | null;
+  /** Module name, as shown. */
   page: string;
   seconds: number;
   visits: number;
