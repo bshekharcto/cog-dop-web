@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener, computed, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
@@ -9,7 +10,7 @@ import { CardComponent, DateRange, DateRangeComponent, EmptyStateComponent, KpiC
 import { TabItem } from '../../ui/tabs.component';
 import {
   PERIODS, Period, RoleGroup, dayText, deviceKind, deviceText, duration, istStamp, istToday, mapsUrl, matchesSearch,
-  pageShares, periodRange, roleGroups, roleText, share,
+  mergedShares, pageShares, periodRange, roleGroups, roleText, sessionsOfIp, sessionsOfUser, share, usersOfIp, usersOfModule,
 } from './activity-model';
 
 /** The report is redrawn from the server this often. */
@@ -23,7 +24,7 @@ const KNOWN_APPS = ['DOP_WEB', 'MOBILE', 'WEB'];
 @Component({
   selector: 'dop-user-activity-page',
   standalone: true,
-  imports: [LucideAngularModule, CardComponent, DateRangeComponent, EmptyStateComponent, KpiComponent, SelectComponent, TabsComponent],
+  imports: [NgTemplateOutlet, LucideAngularModule, CardComponent, DateRangeComponent, EmptyStateComponent, KpiComponent, SelectComponent, TabsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: [`
     .ua-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
@@ -218,7 +219,7 @@ const KNOWN_APPS = ['DOP_WEB', 'MOBILE', 'WEB'];
                 </table>
               </div>
               <div class="flex flex-wrap items-center gap-3 px-4 py-3 text-sm text-ink-muted">
-                <span>Showing {{ shownSessions().length }} of {{ sessions().length }} loaded sign-ins. Click a row for the modules and device.</span>
+                <span>Showing {{ shownSessions().length }} of {{ sessions().length }} loaded sign-ins. Click a row for the modules and device. The other tabs open the same way.</span>
                 @if (nextCursor() !== null) {
                   <button type="button" class="btn btn-secondary ml-auto" (click)="loadMore()" [disabled]="loadingMore()">{{ loadingMore() ? 'Loading…' : 'Show more' }}</button>
                 }
@@ -229,10 +230,11 @@ const KNOWN_APPS = ['DOP_WEB', 'MOBILE', 'WEB'];
             @else {
               <div class="overflow-auto">
                 <table class="ua-table">
-                  <thead><tr><th>User</th><th>Role</th><th>Sign-ins</th><th>Time in modules</th><th>Average per sign-in</th><th>Last seen</th><th>Now</th></tr></thead>
+                  <thead><tr><th></th><th>User</th><th>Role</th><th>Sign-ins</th><th>Time in modules</th><th>Average per sign-in</th><th>Last seen</th><th>Now</th></tr></thead>
                   <tbody>
                     @for (u of userRows(); track u.userId) {
-                      <tr>
+                      <tr class="ua-row" [class.ua-row--open]="openUser() === u.userId" (click)="openUser.set(openUser() === u.userId ? null : u.userId)">
+                        <td class="w-7 text-ink-muted"><lucide-icon [img]="openUser() === u.userId ? icons.down : icons.right" class="h-3.5 w-3.5" aria-hidden="true"></lucide-icon></td>
                         <td><span class="font-semibold text-ink">{{ u.fullName }}</span><div class="text-xs text-ink-muted">{{ u.userName }}</div></td>
                         <td><span class="inline-block rounded-full border border-line bg-canvas px-2 py-px text-xs font-semibold">{{ role(u.role) }}</span></td>
                         <td>{{ u.signIns }}</td>
@@ -244,6 +246,23 @@ const KNOWN_APPS = ['DOP_WEB', 'MOBILE', 'WEB'];
                           @else { <span class="text-ink-muted">Offline</span> }
                         </td>
                       </tr>
+                      @if (openUser() === u.userId) {
+                        <tr class="ua-detail">
+                          <td></td>
+                          <td colspan="7">
+                            <div class="grid gap-6 pb-2 pt-1 md:grid-cols-[1fr_2fr]">
+                              <div>
+                                <h3 class="mb-2 text-xs font-bold uppercase tracking-wider text-ink-muted">Time on each module</h3>
+                                <ng-container [ngTemplateOutlet]="moduleBars" [ngTemplateOutletContext]="{ $implicit: mergedOf(userSessions(u.userId)) }" />
+                              </div>
+                              <div>
+                                <h3 class="mb-2 text-xs font-bold uppercase tracking-wider text-ink-muted">Sign-ins</h3>
+                                <ng-container [ngTemplateOutlet]="signinList" [ngTemplateOutletContext]="{ $implicit: userSessions(u.userId) }" />
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      }
                     }
                   </tbody>
                 </table>
@@ -254,10 +273,11 @@ const KNOWN_APPS = ['DOP_WEB', 'MOBILE', 'WEB'];
             @else {
               <div class="overflow-auto">
                 <table class="ua-table">
-                  <thead><tr><th>Module</th><th>Time open</th><th>Share</th><th>Times opened</th><th>Per visit</th></tr></thead>
+                  <thead><tr><th></th><th>Module</th><th>Time open</th><th>Share</th><th>Times opened</th><th>Per visit</th></tr></thead>
                   <tbody>
                     @for (p of pageRows(); track p.page) {
-                      <tr>
+                      <tr class="ua-row" [class.ua-row--open]="openPage() === p.page" (click)="openPage.set(openPage() === p.page ? null : p.page)">
+                        <td class="w-7 text-ink-muted"><lucide-icon [img]="openPage() === p.page ? icons.down : icons.right" class="h-3.5 w-3.5" aria-hidden="true"></lucide-icon></td>
                         <td class="font-semibold text-ink">{{ p.page }}</td>
                         <td class="whitespace-nowrap tabular-nums">{{ dur(p.seconds) }}</td>
                         <td class="whitespace-nowrap">
@@ -267,6 +287,18 @@ const KNOWN_APPS = ['DOP_WEB', 'MOBILE', 'WEB'];
                         <td>{{ p.visits }}</td>
                         <td class="whitespace-nowrap tabular-nums">{{ p.visits > 0 ? dur(p.seconds / p.visits) : '–' }}</td>
                       </tr>
+                      @if (openPage() === p.page) {
+                        <tr class="ua-detail">
+                          <td></td>
+                          <td colspan="5">
+                            <div class="pb-2 pt-1">
+                              <h3 class="mb-2 text-xs font-bold uppercase tracking-wider text-ink-muted">Who used {{ p.page }}</h3>
+                              <ng-container [ngTemplateOutlet]="people" [ngTemplateOutletContext]="{ $implicit: moduleUsers(p.page), mode: 'module' }" />
+                              @if (partial()) { <p class="mt-2 text-xs text-ink-muted">Based on the sign-ins loaded so far; press “Show more” on the Sign-ins tab to load older ones.</p> }
+                            </div>
+                          </td>
+                        </tr>
+                      }
                     }
                   </tbody>
                 </table>
@@ -277,15 +309,34 @@ const KNOWN_APPS = ['DOP_WEB', 'MOBILE', 'WEB'];
             @else {
               <div class="overflow-auto">
                 <table class="ua-table">
-                  <thead><tr><th>IP address</th><th>Sign-ins</th><th>Users</th><th>Last seen</th></tr></thead>
+                  <thead><tr><th></th><th>IP address</th><th>Sign-ins</th><th>Users</th><th>Last seen</th></tr></thead>
                   <tbody>
                     @for (i of ipRows(); track i.ip) {
-                      <tr>
+                      <tr class="ua-row" [class.ua-row--open]="openIp() === i.ip" (click)="openIp.set(openIp() === i.ip ? null : i.ip)">
+                        <td class="w-7 text-ink-muted"><lucide-icon [img]="openIp() === i.ip ? icons.down : icons.right" class="h-3.5 w-3.5" aria-hidden="true"></lucide-icon></td>
                         <td class="font-mono text-xs">{{ i.ip }}</td>
                         <td>{{ i.signIns }}</td>
                         <td>{{ i.users }}</td>
                         <td class="whitespace-nowrap">{{ stamp(i.lastSeenAt) }}</td>
                       </tr>
+                      @if (openIp() === i.ip) {
+                        <tr class="ua-detail">
+                          <td></td>
+                          <td colspan="4">
+                            <div class="grid gap-6 pb-2 pt-1 md:grid-cols-[1fr_2fr]">
+                              <div>
+                                <h3 class="mb-2 text-xs font-bold uppercase tracking-wider text-ink-muted">Who signed in from here</h3>
+                                <ng-container [ngTemplateOutlet]="people" [ngTemplateOutletContext]="{ $implicit: ipUsers(i.ip), mode: 'ip' }" />
+                              </div>
+                              <div>
+                                <h3 class="mb-2 text-xs font-bold uppercase tracking-wider text-ink-muted">Sign-ins</h3>
+                                <ng-container [ngTemplateOutlet]="signinList" [ngTemplateOutletContext]="{ $implicit: ipSessions(i.ip) }" />
+                              </div>
+                            </div>
+                            @if (partial()) { <p class="pb-2 text-xs text-ink-muted">Based on the sign-ins loaded so far; press “Show more” on the Sign-ins tab to load older ones.</p> }
+                          </td>
+                        </tr>
+                      }
                     }
                   </tbody>
                 </table>
@@ -296,6 +347,85 @@ const KNOWN_APPS = ['DOP_WEB', 'MOBILE', 'WEB'];
             <p class="border-t border-line px-4 py-2 text-xs text-ink-muted">This view counts everyone. The roles and users you unticked only change the Sign-ins and By user views and the numbers above.</p>
           }
         </ui-card>
+
+
+        <!-- Shared pieces of the row breakdowns -->
+        <ng-template #moduleBars let-list>
+          @if (list.length === 0) {
+            <p class="text-sm text-ink-muted">No module time recorded.</p>
+          } @else {
+            <ul class="space-y-1.5">
+              @for (p of list; track p.page) {
+                <li class="grid grid-cols-[minmax(6rem,10rem)_4.5rem_1fr_3rem_5rem] items-center gap-3 text-sm">
+                  <span class="truncate font-semibold">{{ p.page }}</span>
+                  <span class="tabular-nums">{{ dur(p.seconds) }}</span>
+                  <span class="h-2 rounded-full border border-line bg-surface"><span class="block h-full rounded-full bg-red" [style.width.%]="p.pct < 2 ? 2 : p.pct"></span></span>
+                  <span class="text-ink-muted">{{ p.pct }}%</span>
+                  <span class="text-ink-muted">opened {{ p.visits }}×</span>
+                </li>
+              }
+            </ul>
+          }
+        </ng-template>
+
+        <ng-template #signinList let-list>
+          @if (list.length === 0) {
+            <p class="text-sm text-ink-muted">No sign-ins loaded.</p>
+          } @else {
+            <div class="overflow-auto rounded-lg border border-line bg-surface">
+              <table class="ua-table">
+                <thead><tr><th>Signed in</th><th>Signed out</th><th>For</th><th>In modules</th><th>Device</th><th>IP address</th><th>Most used</th></tr></thead>
+                <tbody>
+                  @for (s of list; track s.id) {
+                    <tr>
+                      <td class="whitespace-nowrap">{{ stamp(s.loginAt) }}</td>
+                      <td class="whitespace-nowrap">@if (s.status === 'active') { <span class="font-semibold text-good">Active now</span> } @else { {{ stamp(s.endedAt ?? s.lastSeenAt) }} }</td>
+                      <td class="whitespace-nowrap tabular-nums">{{ dur(s.signedInSeconds) }}</td>
+                      <td class="whitespace-nowrap tabular-nums">{{ dur(s.pageSeconds) }}</td>
+                      <td class="whitespace-nowrap">{{ device(s) }}</td>
+                      <td class="whitespace-nowrap font-mono text-xs">{{ s.ip || '–' }}</td>
+                      <td class="whitespace-nowrap">{{ topPage(s) }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            @if (partial()) { <p class="mt-2 text-xs text-ink-muted">Based on the sign-ins loaded so far; press “Show more” on the Sign-ins tab to load older ones.</p> }
+          }
+        </ng-template>
+
+        <ng-template #people let-list let-mode="mode">
+          @if (list.length === 0) {
+            <p class="text-sm text-ink-muted">Nobody in the sign-ins loaded so far.</p>
+          } @else {
+            <div class="overflow-auto rounded-lg border border-line bg-surface">
+              <table class="ua-table">
+                @if (mode === 'module') {
+                  <thead><tr><th>User</th><th>Role</th><th>Sign-ins</th><th>Time open</th><th>Times opened</th><th>Per visit</th></tr></thead>
+                } @else {
+                  <thead><tr><th>User</th><th>Role</th><th>Sign-ins</th><th>Devices</th><th>Last seen</th></tr></thead>
+                }
+                <tbody>
+                  @for (r of list; track r.userId) {
+                    <tr>
+                      <td><span class="font-semibold text-ink">{{ r.fullName }}</span><div class="text-xs text-ink-muted">{{ r.userName }}</div></td>
+                      <td><span class="inline-block rounded-full border border-line bg-canvas px-2 py-px text-xs font-semibold">{{ role(r.role) }}</span></td>
+                      <td>{{ r.signIns }}</td>
+                      @if (mode === 'module') {
+                        <td class="whitespace-nowrap tabular-nums">{{ dur(r.seconds) }}</td>
+                        <td>{{ r.visits }}</td>
+                        <td class="whitespace-nowrap tabular-nums">{{ r.visits > 0 ? dur(r.seconds / r.visits) : '–' }}</td>
+                      } @else {
+                        <td>{{ r.devices }}</td>
+                        <td class="whitespace-nowrap">{{ stamp(r.lastSeenAt) }}</td>
+                      }
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </ng-template>
 
         <p class="text-xs text-ink-muted">
           "Signed in for" runs from sign-in to sign-out; if the browser was closed without signing out, it ends when the app was last heard from.
@@ -324,6 +454,10 @@ export class UserActivityPage {
   protected readonly treeOpen = signal(false);
   protected readonly folded = signal<ReadonlySet<string>>(new Set<string>());
   protected readonly openId = signal<number | null>(null);
+  /** The row opened on the By user, By module and By IP address tabs. */
+  protected readonly openUser = signal<number | null>(null);
+  protected readonly openPage = signal<string | null>(null);
+  protected readonly openIp = signal<string | null>(null);
   protected readonly search = signal('');
   protected readonly tab = signal('signins');
 
@@ -493,6 +627,13 @@ export class UserActivityPage {
     return p ? `${p.page} (${duration(p.seconds)})` : '–';
   };
   protected shares = (s: ActivitySession) => pageShares(s.pages);
+  /** The breakdowns are worked out from the sign-ins loaded in this screen (50 at a time, more with "Show more"). */
+  protected readonly partial = computed(() => this.nextCursor() !== null);
+  protected userSessions = (userId: number) => sessionsOfUser(this.sessions(), userId);
+  protected ipSessions = (ip: string) => sessionsOfIp(this.sessions(), ip);
+  protected mergedOf = mergedShares;
+  protected moduleUsers = (page: string) => usersOfModule(this.sessions(), page);
+  protected ipUsers = (ip: string) => usersOfIp(this.sessions(), ip);
   protected pageShare = (seconds: number): number => share(seconds, this.summary()?.totalPageSeconds ?? 0);
   protected role = roleText;
   protected stamp = istStamp;

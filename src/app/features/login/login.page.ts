@@ -1,10 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { ArrowLeft, ArrowRight, Eye, EyeOff, LoaderCircle, Lock, LucideAngularModule, TriangleAlert, User } from 'lucide-angular';
+import { ArrowLeft, ArrowRight, Eye, EyeOff, LoaderCircle, Lock, LucideAngularModule, MapPin, MapPinOff, TriangleAlert, User } from 'lucide-angular';
 import { AuthService } from '../../core/auth.service';
 import { DEMO_ENABLED, DEMO_PASSWORD } from '../../core/demo-accounts';
 import { DEMO_GUIDE } from '../../core/demo-guide';
+import { DeviceLocationService, LocationProblem, locationHelp } from '../../core/device-location.service';
 import { LangSwitchComponent } from '../../ui/lang-switch.component';
 
 @Component({
@@ -127,7 +128,39 @@ import { LangSwitchComponent } from '../../ui/lang-switch.component';
                 </div>
               }
 
-              <form class="mt-5 space-y-4 sm:mt-6 sm:space-y-5" (ngSubmit)="submit()" #f="ngForm" novalidate [attr.aria-busy]="busy()">
+              @if (locationProblem(); as problem) {
+                <div role="alert" class="mt-5 rounded-xl border border-line bg-canvas p-4 sm:mt-6" data-testid="location-panel">
+                  <div class="flex items-start gap-3">
+                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-wash text-red">
+                      <lucide-icon [img]="pinOffIcon" class="h-5 w-5" aria-hidden="true"></lucide-icon>
+                    </span>
+                    <div class="min-w-0">
+                      <h3 class="text-base font-semibold text-ink">Turn on location to sign in</h3>
+                      <p class="mt-1 text-sm text-ink-muted">{{ locationText(problem) }}</p>
+                      <p class="mt-1 text-xs text-ink-muted">Your location is recorded with your sign-in and shown to your administrators.</p>
+                    </div>
+                  </div>
+                  @if (problem === 'denied' || problem === 'system') {
+                    <div class="mt-3 rounded-lg border border-line bg-surface p-3 text-sm">
+                      <p class="font-semibold text-ink">
+                        @if (problem === 'denied') { {{ help.browser }} is blocking location for this site. To turn it on: }
+                        @else { This site is allowed, but {{ help.system }} is not letting {{ help.browser }} use your location. To turn it on: }
+                      </p>
+                      <ol class="mt-2 list-decimal space-y-1 pl-5 text-ink-2">
+                        @for (step of problem === 'denied' ? help.siteSteps : help.systemSteps; track step) { <li>{{ step }}</li> }
+                      </ol>
+                    </div>
+                  }
+                  <div class="mt-4 flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-primary" (click)="retryLocation()" [disabled]="busy()">
+                      <lucide-icon [img]="pinIcon" class="h-4 w-4" aria-hidden="true"></lucide-icon>
+                      {{ busy() ? 'Checking…' : problem === 'denied' || problem === 'system' ? 'Reload and try again' : 'Turn on location' }}
+                    </button>
+                  </div>
+                </div>
+              }
+
+              <form class="mt-5 space-y-4 sm:mt-6 sm:space-y-5" [class.hidden]="locationProblem()" (ngSubmit)="submit()" #f="ngForm" novalidate [attr.aria-busy]="busy()">
               <div>
                 <label for="user" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-ink-2">Username</label>
                 <div class="relative">
@@ -164,7 +197,7 @@ import { LangSwitchComponent } from '../../ui/lang-switch.component';
                 [disabled]="busy()">
                 @if (busy()) {
                   <lucide-icon [img]="loaderIcon" class="h-4 w-4 animate-spin" aria-hidden="true"></lucide-icon>
-                  <span>Signing in</span>
+                  <span>{{ checkingLocation() ? 'Checking location' : 'Signing in' }}</span>
                 } @else {
                   <span>Sign in</span>
                   <lucide-icon [img]="arrowIcon" class="h-4 w-4" aria-hidden="true"></lucide-icon>
@@ -277,10 +310,16 @@ export class LoginPage {
     this.username = user;
     this.password = this.demoPassword;
     this.error.set('');
-    this.submit();
+    void this.submit(true);
   }
   protected readonly busy = signal(false);
   protected readonly error = signal('');
+  /** Set while the browser would not give a location: the password is not sent until it does. */
+  protected readonly locationProblem = signal<LocationProblem | null>(null);
+  protected readonly checkingLocation = signal(false);
+  protected readonly help = locationHelp();
+  protected readonly pinIcon = MapPin;
+  protected readonly pinOffIcon = MapPinOff;
 
   protected readonly eye = Eye;
   protected readonly eyeOff = EyeOff;
@@ -293,10 +332,44 @@ export class LoginPage {
 
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly location = inject(DeviceLocationService);
   /** Where to go after signing in: only a path inside this app. */
   protected readonly returnUrl = this.safeUrl(inject(ActivatedRoute).snapshot.queryParamMap.get('returnUrl'));
 
-  protected submit(): void {
+  constructor() {
+    // The person switched location on in the browser settings while the panel was open: carry on by themselves.
+    const stop = this.location.onPermissionChange(() => {
+      if (this.locationProblem() && !this.busy()) void this.location.state().then(st => st === 'granted' && void this.submit());
+    });
+    inject(DestroyRef).onDestroy(stop);
+  }
+
+  /** "Try again" on the location panel: ask again and, once allowed, sign in with what was typed. */
+  protected retryLocation(): void {
+    // A browser that blocked location keeps saying no until the page is reloaded, even after the setting was changed.
+    if (this.locationProblem() === 'denied' || this.locationProblem() === 'system') {
+      this.location.reload();
+      return;
+    }
+    void this.submit();
+  }
+
+  protected locationText(problem: LocationProblem): string {
+    switch (problem) {
+      case 'denied': return 'Location is switched off for this site, so you cannot sign in yet.';
+      case 'system': return 'Location is allowed for this site, but your computer is not letting the browser use it, so you cannot sign in yet.';
+      case 'timeout': return 'Your device took too long to find its location. Check that location services are on, then try again.';
+      case 'insecure': return 'Location only works on a secure (https) connection. Open the app from its https address.';
+      case 'unsupported': return 'This browser cannot share a location. Please use an up-to-date Chrome, Edge, Firefox or Safari.';
+      default: return 'Your device could not find its location. Turn on location services for this computer and browser, then try again.';
+    }
+  }
+
+  /**
+   * The location is checked FIRST (the browser shows its Allow / Block popup); only with a position is the password
+   * sent. Demo accounts (sample data, nothing recorded) skip it.
+   */
+  protected async submit(skipLocation = false): Promise<void> {
     if (this.busy()) return;
     if (!this.username.trim() || !this.password) {
       this.error.set('Enter your username and password.');
@@ -304,6 +377,17 @@ export class LoginPage {
     }
     this.error.set('');
     this.busy.set(true);
+    if (!skipLocation) {
+      this.checkingLocation.set(true);
+      const place = await this.location.get();
+      this.checkingLocation.set(false);
+      if (typeof place === 'string') {
+        this.locationProblem.set(place);
+        this.busy.set(false);
+        return;
+      }
+      this.locationProblem.set(null);
+    }
     this.auth.login(this.username.trim(), this.password).subscribe({
       next: () => void this.router.navigateByUrl(this.returnUrl ?? '/dashboard'),
       error: (e: Error) => {

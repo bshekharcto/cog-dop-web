@@ -6,6 +6,7 @@ import { environment } from '../../../environments/environment';
 import { ActivityApi } from '../../data/activity.api';
 import { StartRequest, StartResponse } from '../../data/activity.models';
 import { AuthService } from '../auth.service';
+import { DeviceLocationService, Place } from '../device-location.service';
 import { moduleKey } from './module-key';
 import { PageClock, PageDelta } from './page-clock';
 
@@ -19,14 +20,10 @@ const DEFAULT_HEARTBEAT_S = 60;
 const REUSE_MS = 20 * 60_000;
 const INPUT_EVENTS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll'];
 
-export interface Place {
-  lat: number;
-  lng: number;
-  accuracyM: number;
-}
+export type { Place };
 
 /** What the location screen shows. 'none' = no screen. */
-export type LocationGate = 'none' | 'checking' | 'denied' | 'unavailable' | 'timeout' | 'insecure';
+export type LocationGate = 'none' | 'checking' | 'denied' | 'system' | 'unavailable' | 'timeout' | 'insecure';
 
 interface Stored {
   id: number;
@@ -34,6 +31,8 @@ interface Stored {
   /** End of the sign-in token: a new login never reuses the previous login's session. */
   tk: string;
   seen: number;
+  /** The server said this user's role may open the User activity report. */
+  view?: boolean;
 }
 
 /**
@@ -60,6 +59,7 @@ export class ActivityTrackerService {
   private readonly auth = inject(AuthService);
   private readonly api = inject(ActivityApi);
   private readonly router = inject(Router);
+  private readonly deviceLocation = inject(DeviceLocationService);
 
   /** The location screen: anything but 'none' blocks the app until the person allows location (or signs out). */
   readonly gate = signal<LocationGate>('none');
@@ -158,6 +158,7 @@ export class ActivityTrackerService {
       const stored = this.readStored();
       if (stored !== null && stored !== dead) {
         this.sessionId = stored;
+        this.auth.activityViewerRole.set(this.readStoredView());
         return true;
       }
       return this.startOnServer(resumed);
@@ -178,6 +179,10 @@ export class ActivityTrackerService {
         const place = await this.readLocation(false);
         if (typeof place === 'string') return this.block(place);
         body.location = place;
+      } else {
+        // The sign-in screen already read the position; record it with the sign-in even when the server does not insist.
+        const known = this.deviceLocation.fresh();
+        if (known) body.location = known;
       }
       let res = await this.callStart(body);
       if (res === 'need-location') {
@@ -195,6 +200,7 @@ export class ActivityTrackerService {
         return false;
       }
       this.gate.set('none');
+      this.auth.activityViewerRole.set(res.canView === true);
       this.locationRequired = res.locationRequired === true;
       this.idleMs = Math.max(0, res.idleSeconds ?? 0) * 1000;
       this.sessionId = res.sessionId;
@@ -224,17 +230,10 @@ export class ActivityTrackerService {
   }
 
   /** Asks the browser for the position (it prompts the first time). A string is the reason it could not be read. */
-  private readLocation(show: boolean): Promise<Place | Exclude<LocationGate, 'none' | 'checking'>> {
+  private async readLocation(show: boolean): Promise<Place | Exclude<LocationGate, 'none' | 'checking'>> {
     if (show) this.gate.set('checking');
-    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) return Promise.resolve('unavailable');
-    if (typeof window !== 'undefined' && window.isSecureContext === false) return Promise.resolve('insecure');
-    return new Promise(resolve =>
-      navigator.geolocation.getCurrentPosition(
-        p => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracyM: Math.round(p.coords.accuracy) }),
-        e => resolve(e.code === e.PERMISSION_DENIED ? 'denied' : e.code === e.TIMEOUT ? 'timeout' : 'unavailable'),
-        { enableHighAccuracy: false, timeout: 15_000, maximumAge: 5 * 60_000 }
-      )
-    );
+    const r = await this.deviceLocation.get();
+    return r === 'unsupported' ? 'unavailable' : r;
   }
 
   // ------------------------------------------------------------------ reporting
@@ -251,9 +250,11 @@ export class ActivityTrackerService {
     }
   }
 
-  private signOut(): void {
-    void this.flush(true, true);
+  /** Sign-out: the last report; the caller waits for it so it arrives before the server closes the sign-in. */
+  private signOut(): Promise<void> {
+    const sent = this.flush(true, true);
     this.clearStored(null);
+    return sent;
   }
 
   /**
@@ -329,9 +330,18 @@ export class ActivityTrackerService {
     }
   }
 
+  /** Whether the tab that started the session was told the user may open the report (a reload skips /start). */
+  private readStoredView(): boolean {
+    try {
+      return (JSON.parse(localStorage.getItem(SESSION_KEY) ?? '{}') as Partial<Stored>).view === true;
+    } catch {
+      return false;
+    }
+  }
+
   private store(id: number): void {
     try {
-      const v: Stored = { id, user: this.auth.user()?.userId, tk: this.tokenTail(), seen: Date.now() };
+      const v: Stored = { id, user: this.auth.user()?.userId, tk: this.tokenTail(), seen: Date.now(), view: this.auth.activityViewerRole() };
       localStorage.setItem(SESSION_KEY, JSON.stringify(v));
     } catch {
       /* storage blocked: each tab then keeps its own session */

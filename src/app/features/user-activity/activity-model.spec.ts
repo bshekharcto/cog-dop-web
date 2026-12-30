@@ -1,5 +1,5 @@
 import { ActivitySession } from '../../data/activity.models';
-import { dayText, deviceKind, deviceText, duration, istStamp, istToday, matchesSearch, pageShares, periodRange, roleGroups, roleText, share } from './activity-model';
+import { mergedShares, sessionsOfIp, sessionsOfUser, usersOfIp, usersOfModule, dayText, deviceKind, deviceText, duration, istStamp, istToday, matchesSearch, pageShares, periodRange, roleGroups, roleText, share } from './activity-model';
 
 const session = (o: Partial<ActivitySession> = {}): ActivitySession => ({
   id: 1, userId: 7, userName: 'asha.k', fullName: 'Asha Kumar', role: 'ROOT', app: 'DOP_WEB',
@@ -88,5 +88,31 @@ describe('activity-model', () => {
     expect(g.map(x => x.role)).toEqual(['Admin', 'Root']);
     expect(g[1].users.map(u => u.name)).toEqual(['Ant', 'Bee']);
     expect(g[1].signIns).toBe(3);
+  });
+
+  describe('breakdowns', () => {
+    const mk = (id: number, userId: number, ip: string, pages: { page: string; seconds: number; visits: number }[]): ActivitySession =>
+      ({ id, userId, userName: 'u' + userId, fullName: 'User ' + userId, role: 'Root', ip, pages, pageSeconds: pages.reduce((n, p) => n + p.seconds, 0), lastSeenAt: '2026-12-30T04:00:00Z', deviceType: 'desktop', os: 'macOS', browser: 'Safari' }) as unknown as ActivitySession;
+    const list = [
+      mk(1, 10, '1.1.1.1', [{ page: 'Trips', seconds: 60, visits: 1 }, { page: 'Settings', seconds: 20, visits: 1 }]),
+      mk(2, 10, '2.2.2.2', [{ page: 'Trips', seconds: 40, visits: 2 }]),
+      mk(3, 11, '1.1.1.1', [{ page: 'Trips', seconds: 10, visits: 1 }]),
+    ];
+
+    it('filters sign-ins by user and by IP', () => {
+      expect(sessionsOfUser(list, 10).map(s => s.id)).toEqual([1, 2]);
+      expect(sessionsOfIp(list, '1.1.1.1').map(s => s.id)).toEqual([1, 3]);
+    });
+
+    it('adds module time over sign-ins, longest first', () => {
+      const m = mergedShares(sessionsOfUser(list, 10));
+      expect(m.map(x => [x.page, x.seconds, x.visits])).toEqual([['Trips', 100, 3], ['Settings', 20, 1]]);
+    });
+
+    it('lists who used a module and who used an IP', () => {
+      expect(usersOfModule(list, 'Trips').map(r => [r.userId, r.seconds, r.signIns])).toEqual([[10, 100, 2], [11, 10, 1]]);
+      expect(usersOfModule(list, 'Settings').map(r => r.userId)).toEqual([10]);
+      expect(usersOfIp(list, '1.1.1.1').map(r => [r.userId, r.signIns])).toEqual([[10, 1], [11, 1]]);
+    });
   });
 });

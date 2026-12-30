@@ -99,6 +99,9 @@ export class LoginError extends Error {
  * Loads dynamic RoleSubModuleMapping permissions from GET /api/auth/modules and /api/auth/modules/{id} in live mode,
  * and falls back to JWT Roles claims when in demo mock mode.
  */
+/** How long a sign-out waits for the activity tracker's last report before it signs out anyway. */
+const LOGOUT_HOOK_WAIT_MS = 2000;
+
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly http = inject(HttpClient);
@@ -159,6 +162,9 @@ export class AuthService {
     return !this.isViewer();
   });
 
+  /** Beta says this user's role may open the report (told by POST /activity/start, see ActivityTrackerService). */
+  readonly activityViewerRole = signal(false);
+
   /**
    * The User activity report. Unlike most screens, an admin role does NOT open it by being an admin: the server only
    * answers people whose role has READ on the "User Activity" sub-module (SUPERUSER always), so the menu entry and the
@@ -167,6 +173,7 @@ export class AuthService {
   readonly canViewActivity = computed(() => {
     if (this.isDemoSession()) return false;
     if (this.isSuperuser()) return true;
+    if (!this.activityViewerRole()) return false; // Beta's activity.viewer-roles does not include this user's role
     const perms = this.modulePerms();
     return perms !== null && ['user activity', 'user-activity'].some(k => {
       const level = perms.get(k);
@@ -343,32 +350,43 @@ export class AuthService {
     );
   }
 
-  private readonly logoutHooks = new Set<() => void>();
+  private readonly logoutHooks = new Set<() => void | Promise<void>>();
 
-  /** Runs `fn` just before a sign-out (the User activity tracker sends its last report). Returns the way to unregister. */
-  registerLogoutHook(fn: () => void): () => void {
+  /**
+   * Runs `fn` just before a sign-out (the User activity tracker sends its last report). It may return a promise:
+   * the sign-out waits for it (at most {@link LOGOUT_HOOK_WAIT_MS}) before telling the server, so the last report
+   * reaches the server while the sign-in is still open. Returns the way to unregister.
+   */
+  registerLogoutHook(fn: () => void | Promise<void>): () => void {
     this.logoutHooks.add(fn);
     return () => this.logoutHooks.delete(fn);
   }
 
   logout(returnUrl?: string): void {
+    const pending: Promise<unknown>[] = [];
     this.logoutHooks.forEach(fn => {
       try {
-        fn();
+        const r = fn();
+        if (r) pending.push(r.catch(() => undefined));
       } catch {
         /* never block a sign-out */
       }
     });
-    if (this.isAuthenticated() && !this.isDemoSession()) {
-      this.http.post(`${environment.apiUrl}/auth/logout-time`, null).pipe(catchError(() => of(null))).subscribe();
-    }
-    this.permsLoad$ = null;
-    this.modulePerms.set(null);
-    this.setToken(null);
-    void this.router.navigate(['/login'], returnUrl ? { queryParams: { returnUrl } } : undefined);
+    const wait = pending.length ? Promise.race([Promise.all(pending), new Promise(r => setTimeout(r, LOGOUT_HOOK_WAIT_MS))]) : Promise.resolve();
+    // The token is still needed for the last report and for logout-time, so it is cleared only after both were sent.
+    void wait.then(() => {
+      if (this.isAuthenticated() && !this.isDemoSession()) {
+        this.http.post(`${environment.apiUrl}/auth/logout-time`, null).pipe(catchError(() => of(null))).subscribe();
+      }
+      this.permsLoad$ = null;
+      this.modulePerms.set(null);
+      this.setToken(null);
+      void this.router.navigate(['/login'], returnUrl ? { queryParams: { returnUrl } } : undefined);
+    });
   }
 
   private setToken(token: string | null): void {
+    if (!token) this.activityViewerRole.set(false); // signed out (or session ended): the next user is told again by /activity/start
     try {
       token ? localStorage.setItem(TOKEN_KEY, token) : localStorage.removeItem(TOKEN_KEY);
     } catch {

@@ -16,6 +16,8 @@ export interface StartResponse {
   locationRequired?: boolean;
   /** Stop counting after this many seconds with no mouse, key or touch. 0 = never. */
   idleSeconds?: number;
+  /** This user's role may open the User activity report (Beta setting activity.viewer-roles). */
+  canView?: boolean;
 }
 
 export interface ReportRequest {

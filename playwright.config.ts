@@ -15,6 +15,9 @@ export default defineConfig({
     ['json', { outputFile: 'test-results/results.json' }],
   ],
   use: {
+    // The sign-in screen asks for the device location first; the tests allow it (any place will do).
+    permissions: ['geolocation'],
+    geolocation: { latitude: 28.6139, longitude: 77.209 },
     baseURL: 'http://localhost:4300',
     viewport: { width: 1366, height: 768 },
     screenshot: 'only-on-failure',

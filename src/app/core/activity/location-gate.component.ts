@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { LucideAngularModule, MapPin } from 'lucide-angular';
 import { AuthService } from '../auth.service';
+import { DeviceLocationService } from '../device-location.service';
 import { ActivityTrackerService } from './activity-tracker.service';
 
 /**
@@ -26,7 +27,7 @@ import { ActivityTrackerService } from './activity-tracker.service';
             <p class="mt-2 text-sm text-ink-muted">{{ message() }}</p>
             <p class="mt-2 text-xs text-ink-muted">Your location at sign-in is recorded for security and shown to your administrators.</p>
             <div class="mt-5 flex flex-wrap justify-center gap-2">
-              <button type="button" class="btn btn-primary" (click)="tracker.retryLocation()">Try again</button>
+              <button type="button" class="btn btn-primary" (click)="tryAgain()">{{ tracker.gate() === 'denied' || tracker.gate() === 'system' ? 'Reload and try again' : 'Try again' }}</button>
               <button type="button" class="btn btn-secondary" (click)="auth.logout()">Sign out</button>
             </div>
           }
@@ -38,12 +39,21 @@ import { ActivityTrackerService } from './activity-tracker.service';
 export class LocationGateComponent {
   protected readonly tracker = inject(ActivityTrackerService);
   protected readonly auth = inject(AuthService);
+  private readonly location = inject(DeviceLocationService);
   protected readonly pin = MapPin;
+
+  /** A blocked permission only changes after the page is reloaded, so for that case reload instead of asking again. */
+  protected tryAgain(): void {
+    if (this.tracker.gate() === 'denied' || this.tracker.gate() === 'system') this.location.reload();
+    else this.tracker.retryLocation();
+  }
 
   protected message(): string {
     switch (this.tracker.gate()) {
       case 'denied':
-        return 'Location is switched off for this site. Click the lock icon next to the address, set Location to Allow, then press Try again.';
+        return 'Location is switched off for this site. Click the lock icon next to the address, set Location to Allow, then press Reload and try again.';
+      case 'system':
+        return 'Location is allowed for this site, but your computer is not letting the browser use it. Turn on Location Services for your browser in the system settings, then press Reload and try again.';
       case 'timeout':
         return 'Your device took too long to find its location. Check that location services are on, then press Try again.';
       case 'insecure':

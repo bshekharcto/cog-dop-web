@@ -115,3 +115,74 @@ export function roleGroups(users: { userId: number; userName: string; fullName: 
     .map(g => ({ ...g, users: g.users.sort((a, b) => a.name.localeCompare(b.name)) }))
     .sort((a, b) => a.role.localeCompare(b.role));
 }
+
+/** Sign-ins of one user, newest first as loaded. */
+export function sessionsOfUser(sessions: ActivitySession[], userId: number): ActivitySession[] {
+  return sessions.filter(s => s.userId === userId);
+}
+
+/** Sign-ins from one IP address. */
+export function sessionsOfIp(sessions: ActivitySession[], ip: string): ActivitySession[] {
+  return sessions.filter(s => (s.ip ?? '') === ip);
+}
+
+/** Module time added up over several sign-ins, the module open longest first, with its share. */
+export function mergedShares(sessions: ActivitySession[]): (PageTime & { pct: number })[] {
+  const by = new Map<string, PageTime>();
+  for (const s of sessions) {
+    for (const p of s.pages) {
+      const cur = by.get(p.page) ?? { page: p.page, seconds: 0, visits: 0 };
+      by.set(p.page, { page: p.page, seconds: cur.seconds + p.seconds, visits: cur.visits + p.visits });
+    }
+  }
+  return pageShares([...by.values()]);
+}
+
+export interface PersonRow {
+  userId: number;
+  fullName: string;
+  userName: string;
+  role: string | null;
+  signIns: number;
+  seconds: number;
+  visits: number;
+  lastSeenAt: string;
+  devices: string;
+}
+
+/** Who spent time in one module (a person per row, the most time first). */
+export function usersOfModule(sessions: ActivitySession[], page: string): PersonRow[] {
+  const rows = new Map<number, PersonRow>();
+  for (const s of sessions) {
+    const p = s.pages.find(x => x.page === page);
+    if (!p) continue;
+    const r = rows.get(s.userId) ?? person(s);
+    r.signIns += 1;
+    r.seconds += p.seconds;
+    r.visits += p.visits;
+    rows.set(s.userId, r);
+  }
+  return [...rows.values()].sort((a, b) => b.seconds - a.seconds);
+}
+
+/** Who signed in from one IP address (a person per row, the most sign-ins first). */
+export function usersOfIp(sessions: ActivitySession[], ip: string): PersonRow[] {
+  const rows = new Map<number, PersonRow>();
+  const devices = new Map<number, Set<string>>();
+  for (const s of sessionsOfIp(sessions, ip)) {
+    const r = rows.get(s.userId) ?? person(s);
+    r.signIns += 1;
+    r.seconds += s.pageSeconds;
+    if (s.lastSeenAt > r.lastSeenAt) r.lastSeenAt = s.lastSeenAt;
+    rows.set(s.userId, r);
+    const d = devices.get(s.userId) ?? new Set<string>();
+    d.add(deviceText(s));
+    devices.set(s.userId, d);
+  }
+  for (const [id, r] of rows) r.devices = [...(devices.get(id) ?? [])].join(', ');
+  return [...rows.values()].sort((a, b) => b.signIns - a.signIns);
+}
+
+function person(s: ActivitySession): PersonRow {
+  return { userId: s.userId, fullName: s.fullName, userName: s.userName, role: s.role, signIns: 0, seconds: 0, visits: 0, lastSeenAt: s.lastSeenAt, devices: '' };
+}
