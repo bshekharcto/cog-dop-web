@@ -1,5 +1,5 @@
 import { ActivitySession } from '../../data/activity.models';
-import { latLngText, mergedShares, sessionsOfIp, sessionsOfUser, usersOfIp, usersOfModule, dayText, deviceKind, deviceText, duration, istStamp, istToday, matchesSearch, pageShares, periodRange, roleGroups, roleText, share } from './activity-model';
+import { latLngText, placeText, mergedShares, sessionsOfIp, sessionsOfUser, usersOfIp, usersOfModule, dayText, deviceKind, deviceText, duration, istStamp, istToday, matchesSearch, pageShares, periodRange, roleGroups, roleText, share } from './activity-model';
 
 const session = (o: Partial<ActivitySession> = {}): ActivitySession => ({
   id: 1, userId: 7, userName: 'asha.k', fullName: 'Asha Kumar', role: 'ROOT', app: 'DOP_WEB',
@@ -119,5 +119,14 @@ describe('activity-model', () => {
   it('shows a position as lat, lng with 5 decimals', () => {
     expect(latLngText({ lat: 28.6139, lng: 77.209 })).toBe('28.61390, 77.20900');
     expect(latLngText({ lat: null, lng: 77.2 })).toBe('–');
+  });
+
+  it('shows the city, state and country when known, else the coordinates', () => {
+    const s = { lat: 23.25993, lng: 77.41262 };
+    expect(placeText(s)).toBe('23.25993, 77.41262');
+    expect(placeText({ ...s, city: 'Bhopal', state: 'Madhya Pradesh', country: 'India' })).toBe('Bhopal, Madhya Pradesh, India');
+    expect(placeText({ ...s, city: 'Delhi', state: 'Delhi', country: 'India' })).toBe('Delhi, India');
+    expect(placeText({ ...s, city: null, state: 'Madhya Pradesh', country: 'India' })).toBe('Madhya Pradesh, India');
+    expect(placeText({ lat: null, lng: null })).toBe('–');
   });
 });
